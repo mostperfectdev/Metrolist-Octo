@@ -1155,18 +1155,18 @@ class MusicService :
                 it.isPlayableOn(protocol)
         } ?: withContext(Dispatchers.IO) { octoCastResource(song, protocol) }
             ?: withContext(Dispatchers.IO) {
-            runCatching {
-                streamResolver.resolveRemote(
-                    song.id,
-                    song.toAndroidContentHints(wantVideo = false).copy(
-                        playbackClientOverrideId = null,
-                        sabrFirst = false,
-                    ),
-                    castAudioQuality(protocol) ?: playbackAudioQuality(),
-                    sourceSong = song,
-                )
-            }.getOrNull()
-        }
+                runCatching {
+                    streamResolver.resolveRemote(
+                        song.id,
+                        song.toAndroidContentHints(wantVideo = false).copy(
+                            playbackClientOverrideId = null,
+                            sabrFirst = false,
+                        ),
+                        castAudioQuality(protocol) ?: playbackAudioQuality(),
+                        sourceSong = song,
+                    )
+                }.getOrNull()
+            }
 
     fun disconnectCast() {
         serviceScope.launch {
