@@ -1,3 +1,6 @@
+> [!CAUTION]
+> **This is a vibefork.** Metrolist Octo is an unofficial fork of [Metrolist](https://github.com/MetrolistGroup/Metrolist), and its changes are largely written with AI assistance. It is not affiliated with or supported by the Metrolist maintainers. Please report problems with this fork here, not upstream.
+
 <div style="display: flex; gap: 1rem;">
   <img src="fastlane/metadata/android/en-US/images/icon.png" alt="Metrolist app icon" width="200" height="200" />
   <div>

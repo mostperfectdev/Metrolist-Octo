@@ -1,0 +1,394 @@
+/*
+ * Metrolist Project (C) 2026
+ * Licensed under GPL-3.0 | See git history for contributors
+ */
+
+package com.metrolist.shared.octo
+
+import com.metrolist.shared.network.bodyAsTextLimited
+import com.metrolist.shared.utils.md5Hex
+import io.ktor.client.HttpClient
+import io.ktor.client.request.header
+import io.ktor.client.request.prepareGet
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.URLBuilder
+import io.ktor.http.appendPathSegments
+import io.ktor.http.isSuccess
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.random.Random
+
+const val OCTO_API_VERSION = "1.16.1"
+private const val OCTO_CLIENT_NAME = "Metrolist"
+private const val OCTO_RESPONSE_LIMIT = 16 * 1024 * 1024
+
+// The extensions an Octo server lists in getOpenSubsonicExtensions when it supports them.
+const val OCTO_TOP_SONGS = "octoTopSongs"
+const val OCTO_STATIONS = "octoStations"
+
+/**
+ * Subsonic token credentials: md5(password + salt) and the salt. The same pair is reused for every request so
+ * signed artwork and stream URLs stay stable for caching; the password itself is never kept.
+ */
+data class OctoCredentials(
+    val username: String,
+    val token: String,
+    val salt: String,
+) {
+    companion object {
+        fun fromPassword(
+            username: String,
+            password: String,
+        ): OctoCredentials {
+            val salt = Random.nextBytes(12).joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+            return OctoCredentials(username, md5Hex(password + salt), salt)
+        }
+    }
+}
+
+/** Normalizes what a person typed as the server address: adds a scheme and drops trailing slashes and a /rest suffix. */
+fun normalizeOctoServerUrl(input: String): String? {
+    val trimmed = input.trim().trimEnd('/')
+    if (trimmed.isBlank()) return null
+    val withScheme =
+        if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+            trimmed
+        } else {
+            "https://$trimmed"
+        }
+    val withoutRest = withScheme.removeSuffix("/rest").trimEnd('/')
+    return runCatching { URLBuilder(withoutRest).buildString() }.getOrNull()?.trimEnd('/')
+}
+
+class OctoClient(
+    private val http: HttpClient,
+    val baseUrl: String,
+    val credentials: OctoCredentials,
+) {
+    private val json =
+        Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+            coerceInputValues = true
+            explicitNulls = false
+        }
+
+    fun url(
+        endpoint: String,
+        params: List<Pair<String, String>> = emptyList(),
+        json: Boolean = true,
+        signed: Boolean = true,
+    ): String =
+        URLBuilder(baseUrl)
+            .apply {
+                appendPathSegments("rest", endpoint)
+                if (signed) appendCredentials()
+                parameters.append("v", OCTO_API_VERSION)
+                parameters.append("c", OCTO_CLIENT_NAME)
+                if (json) parameters.append("f", "json")
+                params.forEach { (key, value) -> parameters.append(key, value) }
+            }.buildString()
+
+    private fun URLBuilder.appendCredentials() {
+        parameters.append("u", credentials.username)
+        parameters.append("t", credentials.token)
+        parameters.append("s", credentials.salt)
+    }
+
+    /** An artwork address without credentials, safe to store and share; [signArtworkUrl] signs it for loading. */
+    fun coverArtUrl(
+        coverArt: String,
+        size: Int = 544,
+    ): String = url("getCoverArt", listOf("id" to coverArt, "size" to "$size"), json = false, signed = false)
+
+    /** Adds this server's credentials to one of its unsigned artwork addresses; null for any other address. */
+    fun signArtworkUrl(address: String): String? {
+        val coverArtPrefix = baseUrl.trimEnd('/') + "/rest/getCoverArt"
+        if (!address.startsWith(coverArtPrefix)) return null
+        val builder = runCatching { URLBuilder(address) }.getOrNull() ?: return null
+        if (builder.parameters.contains("t") || builder.parameters.contains("apiKey")) return null
+        return builder.apply { appendCredentials() }.buildString()
+    }
+
+    /** Octo streams library files and songs it found online alike; `maxBitRate` 0 asks for the original file. */
+    fun streamUrl(
+        id: String,
+        maxBitRate: Int = 0,
+        format: String? = null,
+        estimateContentLength: Boolean = false,
+    ): String =
+        url(
+            "stream",
+            buildList {
+                add("id" to id)
+                if (maxBitRate > 0) add("maxBitRate" to "$maxBitRate")
+                format?.let { add("format" to it) }
+                if (estimateContentLength) add("estimateContentLength" to "true")
+            },
+            json = false,
+        )
+
+    /**
+     * The type and whole length the server sends a stream address as, read from its first byte. Marked as a scout
+     * read, as octo-player marks it, so Octo does not count it as a play.
+     */
+    suspend fun probeStream(address: String): OctoStreamProbe =
+        http
+            .prepareGet(address) {
+                header(HttpHeaders.Range, "bytes=0-0")
+                header(OCTO_PURPOSE_HEADER, "scout")
+            }.execute { response ->
+                if (!response.status.isSuccess()) return@execute OctoStreamProbe(null, null)
+                val type =
+                    response.headers[HttpHeaders.ContentType]
+                        ?.substringBefore(';')
+                        ?.trim()
+                        ?.lowercase()
+                        ?.takeIf { it.startsWith("audio/") }
+                val length =
+                    if (response.status == HttpStatusCode.PartialContent) {
+                        response.headers[HttpHeaders.ContentRange]
+                            ?.substringAfterLast('/')
+                            ?.trim()
+                            ?.toLongOrNull()
+                    } else {
+                        response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+                    }
+                OctoStreamProbe(type, length?.takeIf { it > 0L })
+            }
+
+    private suspend fun call(
+        endpoint: String,
+        params: List<Pair<String, String>> = emptyList(),
+    ): JsonObject {
+        val text =
+            http.prepareGet(url(endpoint, params)).execute { response ->
+                if (!response.status.isSuccess()) throw OctoException(0, "HTTP ${response.status.value}")
+                response.bodyAsTextLimited(OCTO_RESPONSE_LIMIT) ?: throw OctoException(0, "Response too large")
+            }
+        val body =
+            runCatching { json.parseToJsonElement(text).jsonObject["subsonic-response"]?.jsonObject }.getOrNull()
+                ?: throw OctoException(0, "Not a Subsonic server")
+        if (body["status"]?.jsonPrimitive?.contentOrNull != "ok") {
+            val error = body["error"]?.let { json.decodeFromJsonElement<OctoError>(it) } ?: OctoError()
+            throw OctoException(error.code, error.message)
+        }
+        return body
+    }
+
+    private suspend fun <T> get(
+        endpoint: String,
+        params: List<Pair<String, String>>,
+        key: String,
+        serializer: DeserializationStrategy<T>,
+        default: T,
+    ): T = call(endpoint, params)[key]?.let { json.decodeFromJsonElement(serializer, it) } ?: default
+
+    private suspend fun <T> require(
+        endpoint: String,
+        params: List<Pair<String, String>>,
+        key: String,
+        serializer: DeserializationStrategy<T>,
+    ): T =
+        call(endpoint, params)[key]?.let { json.decodeFromJsonElement(serializer, it) }
+            ?: throw OctoException(70, "$endpoint answered without $key")
+
+    suspend fun ping() {
+        call("ping")
+    }
+
+    suspend fun extensions(): List<OctoExtension> =
+        runCatching {
+            get("getOpenSubsonicExtensions", emptyList(), "openSubsonicExtensions", ListSerializer(OctoExtension.serializer()), emptyList())
+        }.getOrDefault(emptyList())
+
+    suspend fun search(
+        query: String,
+        artistCount: Int = 10,
+        albumCount: Int = 20,
+        songCount: Int = 40,
+        songOffset: Int = 0,
+        albumOffset: Int = 0,
+        artistOffset: Int = 0,
+    ): OctoSearchResult =
+        get(
+            "search3",
+            listOf(
+                "query" to query,
+                "artistCount" to "$artistCount",
+                "albumCount" to "$albumCount",
+                "songCount" to "$songCount",
+                "songOffset" to "$songOffset",
+                "albumOffset" to "$albumOffset",
+                "artistOffset" to "$artistOffset",
+            ),
+            "searchResult3",
+            OctoSearchResult.serializer(),
+            OctoSearchResult(),
+        )
+
+    suspend fun albumList(
+        type: String,
+        size: Int = 20,
+        offset: Int = 0,
+    ): List<OctoAlbum> =
+        get(
+            "getAlbumList2",
+            listOf("type" to type, "size" to "$size", "offset" to "$offset"),
+            "albumList2",
+            OctoAlbumList.serializer(),
+            OctoAlbumList(),
+        ).album
+
+    suspend fun album(id: String): OctoAlbum = require("getAlbum", listOf("id" to id), "album", OctoAlbum.serializer())
+
+    suspend fun artist(id: String): OctoArtist = require("getArtist", listOf("id" to id), "artist", OctoArtist.serializer())
+
+    suspend fun artists(): List<OctoArtist> =
+        get("getArtists", emptyList(), "artists", OctoArtists.serializer(), OctoArtists()).index.flatMap { it.artist }
+
+    suspend fun artistInfo(
+        id: String,
+        similar: Int = 12,
+    ): OctoArtistInfo =
+        runCatching {
+            get("getArtistInfo2", listOf("id" to id, "count" to "$similar"), "artistInfo2", OctoArtistInfo.serializer(), OctoArtistInfo())
+        }.getOrDefault(OctoArtistInfo())
+
+    suspend fun topSongs(
+        artistName: String,
+        artistId: String?,
+        count: Int = 20,
+    ): List<OctoSong> =
+        get(
+            "getTopSongs",
+            buildList {
+                add("artist" to artistName)
+                add("count" to "$count")
+                artistId?.let { add("id" to it) }
+            },
+            "topSongs",
+            OctoSongList.serializer(),
+            OctoSongList(),
+        ).song
+
+    /** Octo's ranked songs for an artist, including songs found online. Needs the octoTopSongs extension. */
+    suspend fun artistTopSongs(
+        artistName: String,
+        artistId: String?,
+        count: Int = 20,
+    ): List<OctoSong> =
+        get(
+            "getArtistTopSongs",
+            buildList {
+                add("artist" to artistName)
+                add("count" to "$count")
+                artistId?.let { add("id" to it) }
+            },
+            "topSongs",
+            OctoTopSongs.serializer(),
+            OctoTopSongs(),
+        ).entry.mapNotNull { it.song }
+
+    /** The chart of the moment. Needs the octoTopSongs extension. */
+    suspend fun topChart(count: Int = 30): OctoTopSongs =
+        get("getTopChart", listOf("count" to "$count"), "topSongs", OctoTopSongs.serializer(), OctoTopSongs())
+
+    suspend fun song(id: String): OctoSong = require("getSong", listOf("id" to id), "song", OctoSong.serializer())
+
+    suspend fun playlists(): List<OctoPlaylist> =
+        get("getPlaylists", emptyList(), "playlists", OctoPlaylists.serializer(), OctoPlaylists()).playlist
+
+    suspend fun playlist(id: String): OctoPlaylist = require("getPlaylist", listOf("id" to id), "playlist", OctoPlaylist.serializer())
+
+    /** Songs like the given one. `octoMix=client` asks Octo for its own order of fit; other servers ignore it. */
+    suspend fun similarSongs(
+        id: String,
+        count: Int = 50,
+    ): List<OctoSong> =
+        get(
+            "getSimilarSongs2",
+            listOf("id" to id, "count" to "$count", "octoMix" to "client"),
+            "similarSongs2",
+            OctoSongList.serializer(),
+            OctoSongList(),
+        ).song
+
+    suspend fun randomSongs(size: Int = 50): List<OctoSong> =
+        get("getRandomSongs", listOf("size" to "$size"), "randomSongs", OctoSongList.serializer(), OctoSongList()).song
+
+    suspend fun starred(): OctoStarred = get("getStarred2", emptyList(), "starred2", OctoStarred.serializer(), OctoStarred())
+
+    /** Starring a song Octo found online also asks Octo to download it into the library. */
+    suspend fun star(
+        songIds: List<String> = emptyList(),
+        albumIds: List<String> = emptyList(),
+        artistIds: List<String> = emptyList(),
+    ) {
+        call("star", songIds.map { "id" to it } + albumIds.map { "albumId" to it } + artistIds.map { "artistId" to it })
+    }
+
+    suspend fun unstar(
+        songIds: List<String> = emptyList(),
+        albumIds: List<String> = emptyList(),
+        artistIds: List<String> = emptyList(),
+    ) {
+        call("unstar", songIds.map { "id" to it } + albumIds.map { "albumId" to it } + artistIds.map { "artistId" to it })
+    }
+
+    suspend fun scrobble(
+        id: String,
+        timeMs: Long,
+        submission: Boolean,
+    ) {
+        call("scrobble", listOf("id" to id, "time" to "$timeMs", "submission" to "$submission"))
+    }
+
+    suspend fun lyricsBySongId(id: String): List<OctoStructuredLyrics> =
+        get("getLyricsBySongId", listOf("id" to id), "lyricsList", OctoLyricsList.serializer(), OctoLyricsList()).structuredLyrics
+
+    suspend fun createPlaylist(
+        name: String,
+        songIds: List<String>,
+    ): OctoPlaylist? =
+        call("createPlaylist", listOf("name" to name) + songIds.map { "songId" to it })["playlist"]
+            ?.let { json.decodeFromJsonElement(OctoPlaylist.serializer(), it) }
+
+    suspend fun updatePlaylist(
+        id: String,
+        name: String? = null,
+        comment: String? = null,
+        songIdsToAdd: List<String> = emptyList(),
+        songIndexesToRemove: List<Int> = emptyList(),
+    ) {
+        call(
+            "updatePlaylist",
+            buildList {
+                add("playlistId" to id)
+                name?.let { add("name" to it) }
+                comment?.let { add("comment" to it) }
+                songIdsToAdd.forEach { add("songIdToAdd" to it) }
+                songIndexesToRemove.forEach { add("songIndexToRemove" to "$it") }
+            },
+        )
+    }
+
+    suspend fun deletePlaylist(id: String) {
+        call("deletePlaylist", listOf("id" to id))
+    }
+}
+
+/** What a stream address answers with: its audio type and its whole length, when the server says. */
+data class OctoStreamProbe(
+    val mimeType: String?,
+    val contentLength: Long?,
+)
+
+private const val OCTO_PURPOSE_HEADER = "X-Octo-Purpose"

@@ -88,6 +88,7 @@ import com.metrolist.shared.cast.JvmCastManager
 import com.metrolist.shared.cast.castAudioQuality
 import com.metrolist.shared.cast.forQueueEntry
 import com.metrolist.shared.cast.isPlayableOn
+import com.metrolist.shared.cast.octoCastResource
 import com.metrolist.shared.cast.shouldHandleCastPlaybackEnd
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.deviceconnect.DcPlaybackAction
@@ -1152,7 +1153,8 @@ class MusicService :
         player.currentPlaybackResource.value?.takeIf {
             it.videoId == song.id && it.clientName != "local" && !it.isSabr && it.contentLengthBytes != null && it.mimeType != null &&
                 it.isPlayableOn(protocol)
-        } ?: withContext(Dispatchers.IO) {
+        } ?: withContext(Dispatchers.IO) { octoCastResource(song, protocol) }
+            ?: withContext(Dispatchers.IO) {
             runCatching {
                 streamResolver.resolveRemote(
                     song.id,

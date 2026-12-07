@@ -536,7 +536,7 @@ class JvmCastManager(
         val resource = media.resource
         if (!resource.isPlayableOn(protocol)) return false
         if (resource.isSabr || resource.contentLengthBytes?.let { it <= 0L } != false || resource.mimeType.isNullOrBlank()) return false
-        return runCatching { validatedGoogleVideoUrl(resource.url) }.isSuccess
+        return runCatching { validatedCastUpstreamUrl(resource.url) }.isSuccess
     }
 
     private fun resolveReceiverAddress(host: String): InetAddress {

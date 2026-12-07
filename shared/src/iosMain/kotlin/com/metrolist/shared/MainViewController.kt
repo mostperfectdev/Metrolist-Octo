@@ -65,6 +65,7 @@ import com.metrolist.shared.listentogether.ListenTogetherTrackResolver
 import com.metrolist.shared.listentogether.toSongItem
 import com.metrolist.shared.model.canEdit
 import com.metrolist.shared.network.createHttpClient
+import com.metrolist.shared.octo.OctoArtworkMapper
 import com.metrolist.shared.playback.IosPlaybackController
 import com.metrolist.shared.playback.IosPlayerPlatformServices
 import com.metrolist.shared.playback.MusicPlayer
@@ -722,6 +723,7 @@ internal fun configureIosImageLoader() {
                 .Builder(context)
                 .components {
                     add(IosPlaylistCoverMapper())
+                    add(OctoArtworkMapper())
                     add(ArtworkSizingInterceptor { imageLoader })
                     add(KtorNetworkFetcherFactory(concurrentRequestStrategy = { DeDupeConcurrentRequestStrategy() }))
                 }.diskCache {

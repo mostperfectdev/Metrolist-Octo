@@ -9,8 +9,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import com.metrolist.shared.auth.YouTubeSessionState
 import com.metrolist.shared.auth.YouTubeSyncState
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.octo_sync_failed
 import com.metrolist.shared.generated.resources.try_again
-import com.metrolist.shared.generated.resources.youtube_sync_failed
+import com.metrolist.shared.octo.OctoSession
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -23,16 +24,16 @@ fun YouTubeSyncSnackbar(snackbarHostState: SnackbarHostState) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(snackbarHostState) {
         var dismissedFailure: YouTubeSyncState.Failure? = null
-        YouTubeSyncState.failures
-            .combine(PlaybackNetworkStateStore.state) { failures, network ->
-                if (network.connected) failures.values.firstOrNull() else null
-            }.distinctUntilChanged()
+        combine(YouTubeSyncState.failures, PlaybackNetworkStateStore.state, OctoSession.clientFlow) { failures, network, server ->
+            // Without a server there is nothing to sync; the pages themselves point to Settings.
+            if (network.connected && server != null) failures.values.firstOrNull() else null
+        }.distinctUntilChanged()
             .collectLatest { current ->
                 val failure = current ?: return@collectLatest
                 if (failure === dismissedFailure || YouTubeSessionState.showExpiredSessionNotice.value) return@collectLatest
                 val result =
                     snackbarHostState.showSnackbar(
-                        message = getString(Res.string.youtube_sync_failed),
+                        message = getString(Res.string.octo_sync_failed),
                         actionLabel = getString(Res.string.try_again),
                         withDismissAction = true,
                         duration = SnackbarDuration.Long,

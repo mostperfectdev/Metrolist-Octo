@@ -369,6 +369,9 @@ sealed interface YouTubeRequestError {
     data object Network : YouTubeRequestError
 
     data object Unknown : YouTubeRequestError
+
+    // No Octo server has been connected in Settings yet.
+    data object NotConfigured : YouTubeRequestError
 }
 
 @Serializable

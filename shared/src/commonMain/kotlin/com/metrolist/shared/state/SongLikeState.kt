@@ -19,6 +19,7 @@ import com.metrolist.shared.deviceconnect.DeviceCrypto
 import com.metrolist.shared.deviceconnect.toBase64
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.moveSelection
+import com.metrolist.shared.octo.OctoSession
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.ContentUndoHints
 import com.metrolist.shared.settings.ContentUndoPage
@@ -621,7 +622,7 @@ object SongLikeState {
         force: Boolean = true,
         nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
         loadSongs: suspend (onProgress: (List<SongItem>) -> Unit) -> List<SongItem>? = { onProgress ->
-            if (GlobalYouTubeRepository.instance.isYouTubeHistoryAvailable()) {
+            if (OctoSession.isConfigured) {
                 loadLikedSongPages(
                     GlobalYouTubeRepository.instance.getPlaylistPages("VLLM", applyContentFilters = false),
                     onProgress,
@@ -993,7 +994,8 @@ object SongLikeState {
     internal suspend fun syncPendingVotes(repository: YouTubeRepository = GlobalYouTubeRepository.instance) =
         voteSyncMutex.withLock {
             val pending = remoteSyncGate.withLock { pendingVotes() }
-            if (pending.isEmpty() || !runCatching { repository.isYouTubeHistoryAvailable() }.getOrDefault(false)) {
+            // Likes are stars on the Octo server.
+            if (pending.isEmpty() || !OctoSession.isConfigured) {
                 return@withLock
             }
             if (isDelegatedSessionLookupPending()) {

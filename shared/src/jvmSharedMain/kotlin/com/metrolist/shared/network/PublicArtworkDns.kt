@@ -1,5 +1,6 @@
 package com.metrolist.shared.network
 
+import com.metrolist.shared.octo.isOctoServerHost
 import okhttp3.Dns
 import java.net.InetAddress
 import java.net.UnknownHostException
@@ -14,6 +15,8 @@ internal fun artworkAddresses(
 ): List<InetAddress> {
     val host = hostname.lowercase().removeSuffix(".")
     val isYouTubeArtworkHost = host.endsWith(".googleusercontent.com") || host.endsWith(".ggpht.com") || host.endsWith(".ytimg.com")
+    // The listener's own Octo server is commonly on a home network or VPN; only that one host is exempt.
+    if (addresses.isNotEmpty() && isOctoServerHost(host)) return addresses
     // VPN DNS can map official CDN hosts to private addresses. HTTPS still verifies their certificates.
     if (addresses.isEmpty() ||
         (!isYouTubeArtworkHost && addresses.any { !it.isPublicArtworkAddress() })
