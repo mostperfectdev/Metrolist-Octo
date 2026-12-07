@@ -161,7 +161,7 @@ fun SongMenu(
                     val intent =
                         Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, ShareUrls.song(song.id))
+                            putExtra(Intent.EXTRA_TEXT, ShareUrls.song(song))
                         }
                     val chooser = Intent.createChooser(intent, shareSongText).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
                     context.startActivitySafely(chooser)
@@ -170,7 +170,7 @@ fun SongMenu(
             onAltShare =
                 onAltShare ?: {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    clipboard?.setPrimaryClip(ClipData.newPlainText("Metrolist", ShareUrls.song(song.id)))
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("Metrolist", ShareUrls.song(song)))
                     Unit
                 },
             onSuggestToHost = {

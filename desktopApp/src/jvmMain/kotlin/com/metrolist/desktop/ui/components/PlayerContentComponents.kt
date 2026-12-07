@@ -252,7 +252,7 @@ fun PlayerTrackHeader(
             onLikeClick = { currentTrack?.let { PlayerState.toggleLike(it) } },
             onShareClick = {
                 currentTrack?.let { track ->
-                    AppState.copyToClipboard(ShareUrls.song(track.id))
+                    AppState.copyToClipboard(ShareUrls.song(track))
                 }
             },
             groupHeight = 40.dp,

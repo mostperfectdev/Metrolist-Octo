@@ -161,7 +161,7 @@ internal fun HomeItemMenu(
                     onLike = { SongLikeState.toggleLike(song) },
                     onShare = {
                         share(
-                            ShareUrls.song(song.id),
+                            ShareUrls.song(song),
                             shareSongText,
                         )
                     },
@@ -205,7 +205,7 @@ internal fun HomeItemMenu(
                         },
                         onShare = {
                             share(
-                                ShareUrls.playlist(item.id),
+                                ShareUrls.playlist(item),
                                 sharePlaylistText,
                             )
                         },
@@ -226,7 +226,7 @@ internal fun HomeItemMenu(
                     },
                     onShare = {
                         share(
-                            ShareUrls.album(item.id),
+                            ShareUrls.album(item),
                             shareAlbumText,
                         )
                     },
@@ -248,7 +248,7 @@ internal fun HomeItemMenu(
                     },
                     onShare = {
                         share(
-                            ShareUrls.artist(item.id),
+                            ShareUrls.artist(item),
                             shareArtistText,
                         )
                     },

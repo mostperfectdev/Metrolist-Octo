@@ -184,7 +184,7 @@ fun BrowseScreen(
                         .createChooser(
                             Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, ShareUrls.album(album.id))
+                                putExtra(Intent.EXTRA_TEXT, ShareUrls.album(album))
                             },
                             shareAlbumText,
                         ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
@@ -212,7 +212,7 @@ fun BrowseScreen(
                         .createChooser(
                             Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, ShareUrls.song(song.id))
+                                putExtra(Intent.EXTRA_TEXT, ShareUrls.song(song))
                             },
                             shareSongText,
                         ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }

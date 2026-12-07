@@ -503,7 +503,7 @@ fun AlbumScreen(
                         Intent.createChooser(
                             Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, ShareUrls.album(album.id))
+                                putExtra(Intent.EXTRA_TEXT, ShareUrls.album(album))
                             },
                             null,
                         ),

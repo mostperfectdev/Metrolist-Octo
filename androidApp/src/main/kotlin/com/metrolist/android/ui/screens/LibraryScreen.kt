@@ -657,7 +657,7 @@ fun LibraryScreen(
                     onPlayNext = { playerConnection?.addToQueue(item, playNext = true) },
                     onAddToQueue = { playerConnection?.addToQueue(item) },
                     onLike = { SongLikeState.toggleLike(item) },
-                    onShare = { share(ShareUrls.song(item.id), shareSongText) },
+                    onShare = { share(ShareUrls.song(item), shareSongText) },
                     onGoToAlbum = item.album?.id?.let { albumId -> { onNavigateToAlbum(albumId) } },
                     onGoToArtist = onNavigateToArtist,
                     onHideFromLibrary = hideFromLibrary,
@@ -681,7 +681,7 @@ fun LibraryScreen(
                     onShuffle = {
                         playerConnection?.playAlbum(item.id, item.title, shuffle = true)
                     },
-                    onShare = { share(ShareUrls.album(item.id), shareAlbumText) },
+                    onShare = { share(ShareUrls.album(item), shareAlbumText) },
                     onPlayNext = { queue(item, playNext = true) },
                     onAddToQueue = { queue(item, playNext = false) },
                     onGoToArtist = onNavigateToArtist,
@@ -699,7 +699,7 @@ fun LibraryScreen(
                             playerConnection?.shuffleQueue(it, queueTitle = item.title)
                         }
                     },
-                    onShare = { share(ShareUrls.artist(item.id), shareArtistText) },
+                    onShare = { share(ShareUrls.artist(item), shareArtistText) },
                     onHideFromLibrary = hideFromLibrary,
                 )
             }
@@ -727,7 +727,7 @@ fun LibraryScreen(
                         item.takeUnless { it.isLocal }?.let {
                             {
                                 share(
-                                    ShareUrls.playlist(item.id),
+                                    ShareUrls.playlist(item),
                                     sharePlaylistText,
                                 )
                             }

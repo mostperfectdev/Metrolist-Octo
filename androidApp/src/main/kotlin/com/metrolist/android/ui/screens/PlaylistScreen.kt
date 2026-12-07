@@ -1068,7 +1068,7 @@ fun PlaylistScreen(
                                 type = "text/plain"
                                 putExtra(
                                     Intent.EXTRA_TEXT,
-                                    ShareUrls.playlist(playlist.id),
+                                    ShareUrls.playlist(playlist),
                                 )
                             }
                         context.startActivity(Intent.createChooser(intent, sharePlaylistText))

@@ -92,7 +92,6 @@ import com.metrolist.shared.generated.resources.menu_set_volume_minimum
 import com.metrolist.shared.generated.resources.menu_share
 import com.metrolist.shared.generated.resources.menu_show_album_in_library
 import com.metrolist.shared.generated.resources.menu_show_artist_in_library
-import com.metrolist.shared.generated.resources.menu_show_in_youtube_music
 import com.metrolist.shared.generated.resources.menu_show_lyrics
 import com.metrolist.shared.generated.resources.menu_show_playing_next
 import com.metrolist.shared.generated.resources.menu_shuffle
@@ -327,7 +326,7 @@ fun FrameWindowScope.DesktopMenuBar(
                     text = stringResource(Res.string.menu_copy_link),
                     icon = menuIcon(sharePainter),
                     onClick = {
-                        currentTrack?.let { AppState.copyToClipboard(ShareUrls.song(it.id)) }
+                        currentTrack?.let { AppState.copyToClipboard(ShareUrls.song(it)) }
                     },
                 )
             }
@@ -376,19 +375,6 @@ fun FrameWindowScope.DesktopMenuBar(
                     }
                 },
                 enabled = currentTrack?.album?.id != null,
-            )
-            Item(
-                text = stringResource(Res.string.menu_show_in_youtube_music),
-                icon = menuIcon(musicNotePainter),
-                onClick = {
-                    currentTrack?.let {
-                        try {
-                            Desktop.getDesktop().browse(URI(ShareUrls.youtubeMusicSong(it.id)))
-                        } catch (_: Exception) {
-                        }
-                    }
-                },
-                enabled = isTrackActive,
             )
             Separator()
             Item(

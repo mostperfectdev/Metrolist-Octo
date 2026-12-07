@@ -721,12 +721,12 @@ fun StandardBottomPlayer(
                             onLikeClick = { PlayerState.currentTrack?.let { PlayerState.toggleLike(it) } },
                             onShareClick = {
                                 PlayerState.currentTrack?.let { track ->
-                                    AppState.shareLink(ShareUrls.song(track.id), track.title)
+                                    AppState.copyToClipboard(ShareUrls.song(track))
                                 }
                             },
                             onAltShareClick = { onCopied ->
                                 PlayerState.currentTrack?.let { track ->
-                                    AppState.shareLink(ShareUrls.song(track.id), track.title, onCopied)
+                                    AppState.copyToClipboard(ShareUrls.song(track), onCopied)
                                 }
                             },
                             groupHeight = 36.dp,
@@ -957,12 +957,12 @@ fun StandardBottomPlayer(
                                         onLikeClick = { PlayerState.currentTrack?.let { PlayerState.toggleLike(it) } },
                                         onShareClick = {
                                             PlayerState.currentTrack?.let { track ->
-                                                AppState.shareLink(ShareUrls.song(track.id), track.title)
+                                                AppState.copyToClipboard(ShareUrls.song(track))
                                             }
                                         },
                                         onAltShareClick = { onCopied ->
                                             PlayerState.currentTrack?.let { track ->
-                                                AppState.shareLink(ShareUrls.song(track.id), track.title, onCopied)
+                                                AppState.copyToClipboard(ShareUrls.song(track), onCopied)
                                             }
                                         },
                                         onMoreClick = { playerMenu.openAnchored() },
