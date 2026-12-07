@@ -35,6 +35,7 @@ import com.metrolist.shared.model.heardInShortsItemIds
 import com.metrolist.shared.model.isDesktopHomeDiscoverySection
 import com.metrolist.shared.model.isQuickPicksSection
 import com.metrolist.shared.model.mergeAndDeduplicateHomeSections
+import com.metrolist.shared.octo.OCTO_LIBRARY_SHELF_PREFIX
 import com.metrolist.shared.viewmodels.HomeViewModel
 import com.metrolist.shared.viewmodels.uncategorizedHomeSections
 import kotlinx.coroutines.launch
@@ -158,7 +159,9 @@ internal fun HomeViewModel.HomeUiState.forDesktopDiscovery(): HomeViewModel.Home
 
     fun filterDiscovery(sections: List<HomeSection>): List<HomeSection> =
         sections
-            .filter { it.isDesktopHomeDiscoverySection(userPlaylistIds) }
+            .filter {
+                it.isDesktopHomeDiscoverySection(userPlaylistIds) && it.browseId?.startsWith(OCTO_LIBRARY_SHELF_PREFIX) != true
+            }
             .map { section ->
                 section.copy(
                     items =
