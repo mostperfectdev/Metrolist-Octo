@@ -1,5 +1,6 @@
 package com.metrolist.shared.network
 
+import com.metrolist.shared.octo.isOctoServerHost
 import okhttp3.Interceptor
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.asResponseBody
@@ -14,7 +15,9 @@ object ArtworkResponseSizeLimitInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val url = request.url
-        if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty()) {
+        // Self-hosted Octo servers often serve HTTPS on their own port, so only that host may use another port.
+        val trustedPort = url.port == 443 || isOctoServerHost(url.host)
+        if (!url.isHttps || !trustedPort || url.username.isNotEmpty() || url.password.isNotEmpty()) {
             throw IOException("Remote artwork URL is not trusted")
         }
         val response = chain.proceed(request)
