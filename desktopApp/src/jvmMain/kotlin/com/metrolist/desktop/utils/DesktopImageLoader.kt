@@ -13,7 +13,7 @@ import coil3.request.CachePolicy
 import com.metrolist.shared.network.ArtworkResponseSizeLimitInterceptor
 import com.metrolist.shared.network.PublicArtworkDns
 import com.metrolist.shared.network.sharedOkHttpClient
-import com.metrolist.shared.octo.OctoArtworkMapper
+import com.metrolist.shared.octo.OctoArtworkInterceptor
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.storage.ResizableImageDiskCache
 import com.metrolist.shared.utils.ArtworkSizingInterceptor
@@ -47,8 +47,8 @@ object DesktopImageLoader {
                 .components {
                     // Custom covers keep absolute paths; follow a moved portable directory.
                     add(Mapper<String, String> { data, _ -> PortableMode.rebase(data).takeIf { it != data } })
-                    add(OctoArtworkMapper())
                     add(ArtworkSizingInterceptor { loader })
+                    add(OctoArtworkInterceptor())
                     add(
                         OkHttpNetworkFetcherFactory(
                             concurrentRequestStrategy = { DeDupeConcurrentRequestStrategy() },

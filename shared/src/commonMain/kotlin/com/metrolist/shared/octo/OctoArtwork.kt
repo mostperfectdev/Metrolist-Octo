@@ -5,19 +5,31 @@
 
 package com.metrolist.shared.octo
 
-import coil3.map.Mapper
-import coil3.request.Options
+import coil3.intercept.Interceptor
+import coil3.request.ImageResult
 import io.ktor.http.Url
 
 /**
  * Artwork URLs are stored and shared without credentials (Discord, Listen Together and share sheets pass them on),
- * so the token is added only when the image loader fetches one from the connected server.
+ * so the token is added only when the image loader fetches one from the connected server. The caches stay keyed by
+ * the unsigned address, which is what the media session artwork provider and cache lookups ask for. Add this after
+ * interceptors that rewrite the request data.
  */
-class OctoArtworkMapper : Mapper<String, String> {
-    override fun map(
-        data: String,
-        options: Options,
-    ): String? = OctoSession.client?.signArtworkUrl(data)
+class OctoArtworkInterceptor : Interceptor {
+    override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+        val request = chain.request
+        val address = request.data as? String ?: return chain.proceed()
+        val signed = OctoSession.client?.signArtworkUrl(address) ?: return chain.proceed()
+        return chain
+            .withRequest(
+                request
+                    .newBuilder()
+                    .data(signed)
+                    .memoryCacheKey(request.memoryCacheKey ?: address)
+                    .diskCacheKey(request.diskCacheKey ?: address)
+                    .build(),
+            ).proceed()
+    }
 }
 
 /** Whether `host` is the connected Octo server's, which may be on a private network. */
