@@ -9,6 +9,7 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.albums
 import com.metrolist.shared.generated.resources.artists
 import com.metrolist.shared.generated.resources.charts
+import com.metrolist.shared.generated.resources.genres
 import com.metrolist.shared.generated.resources.octo_artist_mixes
 import com.metrolist.shared.generated.resources.octo_chart_lists
 import com.metrolist.shared.generated.resources.octo_country_mixes
@@ -32,6 +33,7 @@ import com.metrolist.shared.model.AlbumPage
 import com.metrolist.shared.model.AlbumTiny
 import com.metrolist.shared.model.ArtistItem
 import com.metrolist.shared.model.ArtistPageResult
+import com.metrolist.shared.model.BrowsePageData
 import com.metrolist.shared.model.HomePageData
 import com.metrolist.shared.model.HomeSection
 import com.metrolist.shared.model.PlaylistItem
@@ -52,6 +54,12 @@ import org.jetbrains.compose.resources.getString
 
 private const val SEARCH_PAGE_SIZE = 40
 private const val SEARCH_CONTINUATION_PREFIX = "octo-offset:"
+
+// The browse id the app's Home and Browse screens show as genre cards; its page lists every genre.
+internal const val OCTO_GENRES_BROWSE_ID = "FEmusic_moods_and_genres"
+private const val HOME_GENRE_COUNT = 24
+private const val GENRE_SONG_COUNT = 50
+private const val GENRE_ALBUM_COUNT = 40
 
 // Subsonic servers cap a page at 500; the cap on the whole keeps a runaway server from filling the database.
 private const val LIBRARY_PAGE_SIZE = 500
@@ -121,6 +129,16 @@ class OctoSource(
                 type: String,
             ) = optional { HomeSection(title = title, items = octo.albumList(type, 20).map(octo::toAlbumItem)) }
 
+            val genres =
+                async {
+                    optional {
+                        HomeSection(
+                            title = getString(Res.string.genres),
+                            items = octo.genres().sortedByDescending { it.songCount }.take(HOME_GENRE_COUNT).map { it.toBrowseItem() },
+                            browseId = OCTO_GENRES_BROWSE_ID,
+                        )
+                    }
+                }
             val recent = async { albums(getString(Res.string.recently_played), "recent") }
             val newest = async { albums(getString(Res.string.octo_recently_added), "newest") }
             val frequent = async { albums(getString(Res.string.octo_most_played), "frequent") }
@@ -159,7 +177,7 @@ class OctoSource(
                         OctoListGroup.Countries,
                     ).map(shelves::get) +
                     listOf(newest.await(), frequent.await(), favorites.await(), charts.await(), shelves[OctoListGroup.Charts]) +
-                    listOf(shelves[OctoListGroup.More], random.await())
+                    listOf(shelves[OctoListGroup.More], genres.await(), random.await())
             HomePageData(sections = sections.filterNotNull().filter { it.items.isNotEmpty() })
         }
 
@@ -173,6 +191,35 @@ class OctoSource(
             OctoListGroup.Countries -> Res.string.octo_country_mixes
             OctoListGroup.Charts -> Res.string.octo_chart_lists
             OctoListGroup.More -> Res.string.octo_more_lists
+        }
+
+    /** Every genre on the server, as cards that open [genre]. */
+    suspend fun genres(): BrowsePageData {
+        val genres = client().genres().filter { it.value.isNotBlank() }.sortedBy { it.value.lowercase() }
+        val title = getString(Res.string.genres)
+        return BrowsePageData(title = title, sections = listOf(HomeSection(title = title, items = genres.map { it.toBrowseItem() })))
+    }
+
+    /** A genre's page: songs in that genre, then its albums. */
+    suspend fun genre(genreId: String): BrowsePageData =
+        coroutineScope {
+            val octo = client()
+            val name = OctoIds.genreName(genreId)
+            val songs = async { optional { octo.songsByGenre(name, GENRE_SONG_COUNT) }.orEmpty() }
+            val albums = async { optional { octo.albumsByGenre(name, GENRE_ALBUM_COUNT) }.orEmpty() }
+            BrowsePageData(
+                title = name,
+                sections =
+                    listOf(
+                        HomeSection(
+                            title = getString(Res.string.songs),
+                            items = songs.await().map(octo::toSongItem),
+                            isListStyle = true,
+                            numItemsPerColumn = 4,
+                        ),
+                        HomeSection(title = getString(Res.string.albums), items = albums.await().map(octo::toAlbumItem)),
+                    ).filter { it.items.isNotEmpty() },
+            )
         }
 
     suspend fun searchSummary(query: String): SearchSummaryPage {

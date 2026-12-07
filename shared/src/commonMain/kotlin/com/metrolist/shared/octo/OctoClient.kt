@@ -247,6 +247,34 @@ class OctoClient(
             OctoAlbumList(),
         ).album
 
+    suspend fun albumsByGenre(
+        genre: String,
+        size: Int = 20,
+        offset: Int = 0,
+    ): List<OctoAlbum> =
+        get(
+            "getAlbumList2",
+            listOf("type" to "byGenre", "genre" to genre, "size" to "$size", "offset" to "$offset"),
+            "albumList2",
+            OctoAlbumList.serializer(),
+            OctoAlbumList(),
+        ).album
+
+    suspend fun genres(): List<OctoGenre> = get("getGenres", emptyList(), "genres", OctoGenres.serializer(), OctoGenres()).genre
+
+    suspend fun songsByGenre(
+        genre: String,
+        count: Int = 50,
+        offset: Int = 0,
+    ): List<OctoSong> =
+        get(
+            "getSongsByGenre",
+            listOf("genre" to genre, "count" to "$count", "offset" to "$offset"),
+            "songsByGenre",
+            OctoSongList.serializer(),
+            OctoSongList(),
+        ).song
+
     suspend fun album(id: String): OctoAlbum = require("getAlbum", listOf("id" to id), "album", OctoAlbum.serializer())
 
     suspend fun artist(id: String): OctoArtist = require("getArtist", listOf("id" to id), "artist", OctoArtist.serializer())
