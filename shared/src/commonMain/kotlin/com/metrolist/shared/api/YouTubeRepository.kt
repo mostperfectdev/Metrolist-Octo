@@ -2969,8 +2969,8 @@ class YouTubeRepository(
             startRadioQueue(videoId)
         }
 
-    // Octo answers a whole radio at once, so there is never a continuation to follow.
-    suspend fun continueRadioQueue(continuation: String): RadioQueuePage = RadioQueuePage(emptyList(), emptyList())
+    suspend fun continueRadioQueue(continuation: String): RadioQueuePage =
+        octo.continueRadio(continuation).let { it.copy(songs = BlockedContent.filterSongs(it.songs)) }
 
     suspend fun getMusicVideoCounterpart(
         videoId: String,
