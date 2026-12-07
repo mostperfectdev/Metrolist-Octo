@@ -146,6 +146,18 @@ data class OctoSongList(
 )
 
 @Serializable
+data class OctoGenre(
+    val value: String = "",
+    val songCount: Int = 0,
+    val albumCount: Int = 0,
+)
+
+@Serializable
+data class OctoGenres(
+    val genre: List<OctoGenre> = emptyList(),
+)
+
+@Serializable
 data class OctoSearchResult(
     val artist: List<OctoArtist> = emptyList(),
     val album: List<OctoAlbum> = emptyList(),

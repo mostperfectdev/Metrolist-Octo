@@ -9,6 +9,7 @@ import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.AlbumTiny
 import com.metrolist.shared.model.ArtistItem
 import com.metrolist.shared.model.ArtistTiny
+import com.metrolist.shared.model.BrowseItem
 import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.SongItem
 
@@ -21,12 +22,15 @@ object OctoIds {
     const val ALBUM = "octoalbum:"
     const val ARTIST = "octoartist:"
     const val PLAYLIST = "octoplaylist:"
+    const val GENRE = "octogenre:"
 
     fun album(id: String): String = ALBUM + id
 
     fun artist(id: String): String = ARTIST + id
 
     fun playlist(id: String): String = PLAYLIST + id
+
+    fun genre(name: String): String = GENRE + name
 
     private fun String.unwrapped(): String = removePrefix("VL")
 
@@ -36,11 +40,15 @@ object OctoIds {
 
     fun isPlaylist(id: String?): Boolean = id?.unwrapped()?.startsWith(PLAYLIST) == true
 
+    fun isGenre(id: String?): Boolean = id?.startsWith(GENRE) == true
+
     fun albumId(id: String): String = id.unwrapped().removePrefix(ALBUM)
 
     fun artistId(id: String): String = id.unwrapped().removePrefix(ARTIST)
 
     fun playlistId(id: String): String = id.unwrapped().removePrefix(PLAYLIST)
+
+    fun genreName(id: String): String = id.removePrefix(GENRE)
 }
 
 private const val THUMBNAIL_SIZE = 544
@@ -129,3 +137,5 @@ internal fun OctoClient.toPlaylistItem(playlist: OctoPlaylist): PlaylistItem =
         isEditable = !playlist.readonly && playlist.owner == credentials.username,
         description = playlist.comment?.takeIf(String::isNotBlank),
     )
+
+internal fun OctoGenre.toBrowseItem(): BrowseItem = BrowseItem(id = OctoIds.genre(value), title = value)

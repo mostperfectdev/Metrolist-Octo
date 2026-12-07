@@ -90,6 +90,7 @@ import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.model.parseDisplayCount
 import com.metrolist.shared.model.toSongItem
+import com.metrolist.shared.octo.OCTO_GENRES_BROWSE_ID
 import com.metrolist.shared.octo.OCTO_PLAYLIST_TRACKS
 import com.metrolist.shared.octo.OctoIds
 import com.metrolist.shared.octo.OctoSession
@@ -601,7 +602,12 @@ class YouTubeRepository(
         params: String? = null,
         title: String? = null,
         loadAllPages: Boolean = true,
-    ): BrowsePageData = BrowsePageData(title = title)
+    ): BrowsePageData =
+        when {
+            browseId == OCTO_GENRES_BROWSE_ID -> octo.genres()
+            OctoIds.isGenre(browseId) -> octo.genre(browseId).let { it.copy(sections = BlockedContent.filterSections(it.sections)) }
+            else -> BrowsePageData(title = title)
+        }
 
     suspend fun getHomeSectionsContinuation(
         token: String,
