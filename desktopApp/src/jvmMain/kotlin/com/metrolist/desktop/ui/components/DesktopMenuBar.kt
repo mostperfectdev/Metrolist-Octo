@@ -98,7 +98,6 @@ import com.metrolist.shared.generated.resources.menu_show_playing_next
 import com.metrolist.shared.generated.resources.menu_shuffle
 import com.metrolist.shared.generated.resources.menu_shuffle_off
 import com.metrolist.shared.generated.resources.menu_shuffle_on
-import com.metrolist.shared.generated.resources.menu_sign_in
 import com.metrolist.shared.generated.resources.menu_sign_out
 import com.metrolist.shared.generated.resources.menu_song
 import com.metrolist.shared.generated.resources.menu_stop
@@ -676,12 +675,6 @@ fun FrameWindowScope.DesktopMenuBar(
                             AuthState.signOut()
                         }
                     },
-                )
-            } else {
-                Item(
-                    text = stringResource(Res.string.menu_sign_in),
-                    icon = menuIcon(personPainter),
-                    onClick = { UiState.showSignIn = true },
                 )
             }
         }

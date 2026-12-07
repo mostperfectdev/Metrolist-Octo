@@ -402,7 +402,10 @@ fun List<SearchFilter>.filterAvailableSearchFilters(
     hidePodcasts: Boolean,
 ): List<SearchFilter> =
     filterNot {
-        (hideVideoSongs && it == SearchFilter.VIDEO) ||
+        // Octo has no user profiles, and its playlist search does not tell featured and community playlists apart.
+        it == SearchFilter.PROFILE ||
+            it == SearchFilter.COMMUNITY_PLAYLIST ||
+            (hideVideoSongs && it == SearchFilter.VIDEO) ||
             (hidePodcasts && (it == SearchFilter.PODCAST || it == SearchFilter.EPISODE))
     }
 

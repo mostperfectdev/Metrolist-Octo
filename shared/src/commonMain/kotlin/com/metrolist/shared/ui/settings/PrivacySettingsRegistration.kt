@@ -70,20 +70,6 @@ internal fun SettingsUiRegistryBuilder.registerPrivacySettings(host: SharedSetti
                 description = stringResource(Res.string.settings_history_playlists_desc),
                 checked = settings.historyPlaylistsEnabled,
             ) { settings.historyPlaylistsEnabled = it }
-            switch(
-                id = "queueOfflineHistory",
-                title = stringResource(Res.string.queue_youtube_history_when_offline),
-                description =
-                    stringResource(
-                        if (settings.pauseListenHistory) {
-                            Res.string.queue_youtube_history_paused_desc
-                        } else {
-                            Res.string.queue_youtube_history_when_offline_desc
-                        },
-                    ),
-                enabled = !settings.pauseListenHistory,
-                checked = settings.queueYouTubeHistoryWhenOffline,
-            ) { settings.queueYouTubeHistoryWhenOffline = it }
             if (!settings.pauseListenHistory) {
                 inlineSlider(
                     id = "historyDuration",

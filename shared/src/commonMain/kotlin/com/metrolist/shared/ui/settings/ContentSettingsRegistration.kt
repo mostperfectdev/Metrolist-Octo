@@ -13,46 +13,17 @@ package com.metrolist.shared.ui.settings
 
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextDecoration
 import com.metrolist.shared.generated.resources.*
-import com.metrolist.shared.settings.AiSlopBlocklist
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.Settings
-import com.metrolist.shared.settings.SongShareLink
-import com.metrolist.shared.settings.updateDefaultOpenTab
 import com.metrolist.shared.ui.icons.MetrolistIcons
-import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
 
 @Composable
 internal fun SettingsUiRegistryBuilder.registerContentSettings(host: SharedSettingsHost) {
     val settings = Settings.shared
-    val scope = rememberCoroutineScope()
-    val blocklistDescription = stringResource(Res.string.block_ai_slop_artists_desc)
-    val blocklistLink =
-        buildAnnotatedString {
-            append(blocklistDescription)
-            val sourceName = AiSlopBlocklist.CONTRIBUTION_URL.substringAfterLast('/')
-            val sourceIndex = blocklistDescription.indexOf(sourceName)
-            val start = if (sourceIndex >= 0) sourceIndex else length.also { append(" ") } + 1
-            if (sourceIndex < 0) append(AiSlopBlocklist.CONTRIBUTION_URL)
-            addLink(
-                LinkAnnotation.Url(
-                    AiSlopBlocklist.CONTRIBUTION_URL,
-                    TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline)),
-                ),
-                start,
-                if (sourceIndex >= 0) start + sourceName.length else length,
-            )
-        }
     page(
         id = SettingsPageId.CONTENT,
         title = stringResource(Res.string.settings_content_title),
@@ -61,43 +32,10 @@ internal fun SettingsUiRegistryBuilder.registerContentSettings(host: SharedSetti
         tone = SettingsTone.ROSE,
     ) {
         octoServerGroup()
-        host.onSwitchYouTubeChannel?.let { switchChannel ->
-            group("youtubeAccount", stringResource(Res.string.account)) {
-                action(
-                    id = "switchYouTubeChannel",
-                    title = stringResource(Res.string.switch_youtube_channel),
-                    description = settings.accountChannelHandle.ifBlank { settings.accountName },
-                    onClick = switchChannel,
-                )
-            }
-        }
-        val contentLanguageChoices = host.hostChoices[SettingsHostChoice.CONTENT_LANGUAGE].orEmpty()
-        val contentCountryChoices = host.hostChoices[SettingsHostChoice.CONTENT_COUNTRY].orEmpty()
+        // Content language and country only steered YouTube Music results, which Octo does not use.
         val appLanguageChoices = host.hostChoices[SettingsHostChoice.APP_LANGUAGE].orEmpty()
-        if (contentLanguageChoices.isNotEmpty() || contentCountryChoices.isNotEmpty() || appLanguageChoices.isNotEmpty()) {
+        if (appLanguageChoices.isNotEmpty()) {
             group("localization", stringResource(Res.string.settings_localization)) {
-                if (contentLanguageChoices.isNotEmpty()) {
-                    choice(
-                        id = "contentLanguage",
-                        title = stringResource(Res.string.settings_content_language),
-                        valueLabel =
-                            contentLanguageChoices.firstOrNull { it.id == settings.contentLanguage }?.label ?: settings.contentLanguage,
-                        choices = contentLanguageChoices,
-                        selectedChoiceId = settings.contentLanguage,
-                        description = stringResource(Res.string.settings_content_language_summary),
-                    ) { host.onHostChoiceSelected(SettingsHostChoice.CONTENT_LANGUAGE, it) }
-                }
-                if (contentCountryChoices.isNotEmpty()) {
-                    choice(
-                        id = "contentCountry",
-                        title = stringResource(Res.string.settings_content_country),
-                        valueLabel =
-                            contentCountryChoices.firstOrNull { it.id == settings.contentCountry }?.label ?: settings.contentCountry,
-                        choices = contentCountryChoices,
-                        selectedChoiceId = settings.contentCountry,
-                        description = stringResource(Res.string.settings_content_country_summary),
-                    ) { host.onHostChoiceSelected(SettingsHostChoice.CONTENT_COUNTRY, it) }
-                }
                 if (appLanguageChoices.isNotEmpty()) {
                     choice(
                         id = "appLanguage",
@@ -135,38 +73,6 @@ internal fun SettingsUiRegistryBuilder.registerContentSettings(host: SharedSetti
                 host.onSettingChanged(SettingsChangeEffect.CONTENT, null)
             }
             switch(
-                id = "blockAiArtists",
-                title = stringResource(Res.string.block_ai_slop_artists),
-                description = blocklistDescription,
-                annotatedDescription = blocklistLink,
-                checked = settings.blockAiSlopArtists,
-            ) {
-                settings.blockAiSlopArtists = it
-                BlockedContent.contentFiltersChanged()
-                if (it) scope.launch { BlockedContent.refreshAiSlopBlocklist(force = true) }
-                host.onSettingChanged(SettingsChangeEffect.CONTENT, null)
-            }
-            switch(
-                id = "hideVideoSongs",
-                title = stringResource(Res.string.hide_video_songs),
-                description = stringResource(Res.string.hide_video_songs_desc),
-                checked = settings.hideVideoSongs,
-            ) {
-                settings.hideVideoSongs = it
-                BlockedContent.contentFiltersChanged()
-                host.onSettingChanged(SettingsChangeEffect.CONTENT, null)
-            }
-            switch(
-                id = "hideNonMusicalVideos",
-                title = stringResource(Res.string.hide_non_musical_videos),
-                description = stringResource(Res.string.hide_non_musical_videos_desc),
-                checked = settings.hideNonMusicalVideos,
-            ) {
-                settings.hideNonMusicalVideos = it
-                BlockedContent.contentFiltersChanged()
-                host.onSettingChanged(SettingsChangeEffect.CONTENT, null)
-            }
-            switch(
                 id = "hideShortSongs",
                 title = stringResource(Res.string.hide_short_songs),
                 description = stringResource(Res.string.hide_short_songs_desc),
@@ -196,27 +102,6 @@ internal fun SettingsUiRegistryBuilder.registerContentSettings(host: SharedSetti
                 BlockedContent.contentFiltersChanged()
                 host.onSettingChanged(SettingsChangeEffect.CONTENT, null)
             }
-            switch(
-                id = "hidePodcasts",
-                title = stringResource(Res.string.hide_podcasts),
-                description = stringResource(Res.string.hide_podcasts_desc),
-                checked = settings.hidePodcasts,
-            ) {
-                settings.hidePodcasts = it
-                if (it && settings.defaultOpenTab == "PODCASTS") {
-                    settings.updateDefaultOpenTab("LIBRARY")
-                }
-                BlockedContent.contentFiltersChanged()
-                host.onSettingChanged(SettingsChangeEffect.CONTENT, null)
-            }
-            switch(
-                id = "hidePlaylistRecommendations",
-                title = stringResource(Res.string.hide_playlist_recommendations),
-                description = stringResource(Res.string.hide_playlist_recommendations_desc),
-                checked = settings.hidePlaylistRecommendations,
-            ) {
-                settings.hidePlaylistRecommendations = it
-            }
         }
         val artistIconSourceChoices = host.hostChoices[SettingsHostChoice.ARTIST_ICON_SOURCE].orEmpty()
         val artistBannerSourceChoices = host.hostChoices[SettingsHostChoice.ARTIST_BANNER_SOURCE].orEmpty()
@@ -244,21 +129,6 @@ internal fun SettingsUiRegistryBuilder.registerContentSettings(host: SharedSetti
                 }
             }
         }
-        val songShareLinkChoices =
-            listOf(
-                SettingsChoice(SongShareLink.YOUTUBE_MUSIC.name, stringResource(Res.string.youtube_music)),
-                SettingsChoice(SongShareLink.SONG_LINK.name, stringResource(Res.string.song_link)),
-            )
-        group("sharing", stringResource(Res.string.share)) {
-            choice(
-                id = "songShareLink",
-                title = stringResource(Res.string.song_share_link),
-                valueLabel = songShareLinkChoices.firstOrNull { it.id == settings.songShareLink }?.label,
-                choices = songShareLinkChoices,
-                selectedChoiceId = settings.songShareLink,
-                description = stringResource(Res.string.song_share_link_description),
-            ) { settings.songShareLink = it }
-        }
         group(
             "autoPlaylists",
             stringResource(Res.string.appearance_auto_playlists),
@@ -284,13 +154,6 @@ internal fun SettingsUiRegistryBuilder.registerContentSettings(host: SharedSetti
                 checked = settings.showTopPlaylist,
             ) {
                 settings.showTopPlaylist = it
-            }
-            switch(
-                "showUploaded",
-                stringResource(Res.string.appearance_show_uploaded_playlist),
-                checked = settings.showUploadedPlaylist,
-            ) {
-                settings.showUploadedPlaylist = it
             }
             switch(
                 "showCached",

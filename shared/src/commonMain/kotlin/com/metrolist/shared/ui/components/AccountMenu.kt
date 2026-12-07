@@ -67,8 +67,6 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.metrolist.shared.BuildConfig
 import com.metrolist.shared.generated.resources.Res
-import com.metrolist.shared.generated.resources.account_login_with_token
-import com.metrolist.shared.generated.resources.account_login_with_token_hint
 import com.metrolist.shared.generated.resources.account_logout_confirm
 import com.metrolist.shared.generated.resources.account_logout_message
 import com.metrolist.shared.generated.resources.account_menu_license
@@ -246,56 +244,7 @@ internal fun AccountMenuContent(
         modifier = Modifier.verticalScrollWithDrag(rememberScrollState()).then(modifier),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        AccountMenuGroup(Modifier.expressiveEntrance(0)) {
-            AccountMenuHero(
-                isSignedIn = isSignedIn,
-                accountName = accountName,
-                accountSubtitle = accountSubtitle,
-                accountImageUrl = accountImageUrl,
-                onClick = {
-                    onDismiss(if (isSignedIn) onNavigateToSettings else onSignIn)
-                },
-                onAvatarClick = {
-                    onDismiss(if (isSignedIn) onSwitchChannel else onSignIn)
-                },
-                onLogout = { showLogoutDialog = true },
-                isLoggingOut = isLoggingOut,
-                initialFocusRequester = initialFocusRequester,
-                focusModifier = focusModifier,
-            )
-            val tokenInteraction = remember { MutableInteractionSource() }
-            val tokenPressed by tokenInteraction.collectIsPressedAsState()
-            val tokenShape = segmentedGroupShape(isFirst = false, isLast = true, pressed = tokenPressed)
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .then(focusModifier(tokenShape))
-                        .clip(tokenShape)
-                        .background(colorScheme.surfaceContainer)
-                        .clickable(interactionSource = tokenInteraction, indication = ripple(), role = Role.Button) {
-                            onDismiss(onTokenLogin)
-                        }.padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    MetrolistIcons.Outlined.Token,
-                    contentDescription = null,
-                    tint = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    stringResource(
-                        if (isSignedIn) Res.string.account_login_with_token_hint else Res.string.account_login_with_token,
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
+        // YouTube Music sign-in is hidden: the library, likes and playlists come from the Octo server.
         if (showHistory || statisticsVisible) {
             AccountMenuGroup(Modifier.expressiveEntrance(2)) {
                 if (showHistory) {
@@ -358,6 +307,7 @@ internal fun AccountMenuContent(
                 onClick = {
                     onDismiss(onNavigateToSettings)
                 },
+                modifier = initialFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
                 focusModifier = focusModifier,
             )
         }

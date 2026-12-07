@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -35,7 +34,6 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.app_name
 import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.finish
-import com.metrolist.shared.generated.resources.log_in
 import com.metrolist.shared.generated.resources.logo
 import com.metrolist.shared.generated.resources.no
 import com.metrolist.shared.generated.resources.onboarding_begin_setup
@@ -152,13 +150,6 @@ internal fun IosOnboarding(onComplete: (sendCrashReports: Boolean, login: Boolea
                             Modifier.fillMaxWidth().padding(top = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            FilledTonalButton(
-                                onClick = { onComplete(consent, true, false) },
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                                shapes = ButtonDefaults.shapes(),
-                            ) {
-                                Text(stringResource(Res.string.log_in))
-                            }
                             OutlinedButton(
                                 onClick = { onComplete(consent, false, true) },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),

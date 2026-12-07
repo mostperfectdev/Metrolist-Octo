@@ -69,12 +69,10 @@ import com.metrolist.shared.generated.resources.hidden_item_type_auto
 import com.metrolist.shared.generated.resources.liked_songs
 import com.metrolist.shared.generated.resources.my_top_100
 import com.metrolist.shared.generated.resources.none
-import com.metrolist.shared.generated.resources.podcasts
 import com.metrolist.shared.generated.resources.retry
 import com.metrolist.shared.generated.resources.save
 import com.metrolist.shared.generated.resources.settings_quick_add_summary
 import com.metrolist.shared.generated.resources.shuffle
-import com.metrolist.shared.generated.resources.uploaded_playlist_name
 import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.settings.AutomotiveAutoPlaylist
 import com.metrolist.shared.settings.AutomotivePinnedPlaylist
@@ -154,16 +152,6 @@ fun AndroidAutoScreen(onNavigateBack: () -> Unit) {
                 AutomotivePlaylistSource.AUTO,
                 AutomotiveAutoPlaylist.CACHED.id,
                 stringResource(Res.string.cached_playlist),
-            ),
-            AutomotivePinnedPlaylist(
-                AutomotivePlaylistSource.AUTO,
-                AutomotiveAutoPlaylist.UPLOADED.id,
-                stringResource(Res.string.uploaded_playlist_name),
-            ),
-            AutomotivePinnedPlaylist(
-                AutomotivePlaylistSource.AUTO,
-                AutomotiveAutoPlaylist.PODCASTS.id,
-                stringResource(Res.string.podcasts),
             ),
         )
     val availablePlaylists = (automaticChoices + localChoices + youtubeChoices).distinctBy { it.source to it.id }

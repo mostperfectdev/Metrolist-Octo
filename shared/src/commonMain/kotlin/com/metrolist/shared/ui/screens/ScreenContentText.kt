@@ -43,7 +43,6 @@ import com.metrolist.shared.generated.resources.library_favorite_songs
 import com.metrolist.shared.generated.resources.library_offline_songs
 import com.metrolist.shared.generated.resources.library_sort_updated
 import com.metrolist.shared.generated.resources.library_top_songs
-import com.metrolist.shared.generated.resources.library_uploaded_songs
 import com.metrolist.shared.generated.resources.liked
 import com.metrolist.shared.generated.resources.list_view
 import com.metrolist.shared.generated.resources.loading
@@ -55,7 +54,6 @@ import com.metrolist.shared.generated.resources.more_options
 import com.metrolist.shared.generated.resources.most_viewed_videos
 import com.metrolist.shared.generated.resources.my_top_100
 import com.metrolist.shared.generated.resources.n_track
-import com.metrolist.shared.generated.resources.new_label
 import com.metrolist.shared.generated.resources.new_releases
 import com.metrolist.shared.generated.resources.other_versions
 import com.metrolist.shared.generated.resources.play
@@ -107,7 +105,6 @@ import com.metrolist.shared.generated.resources.title
 import com.metrolist.shared.generated.resources.top_results
 import com.metrolist.shared.generated.resources.track
 import com.metrolist.shared.generated.resources.tracks
-import com.metrolist.shared.generated.resources.uploaded_playlist_name
 import com.metrolist.shared.generated.resources.use_search_text
 import com.metrolist.shared.generated.resources.use_suggestion
 import com.metrolist.shared.generated.resources.verified_artists
@@ -189,9 +186,9 @@ fun libraryContentText() =
         searchNoResults = stringResource(Res.string.search_no_results),
     )
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun libraryAutoPlaylists(hasNewUploads: Boolean = false): List<LibraryAutoPlaylist> {
-    val newLabel = stringResource(Res.string.new_label)
     val playlists =
         buildList {
             if (Settings.shared.showLikedPlaylist) {
@@ -234,17 +231,7 @@ fun libraryAutoPlaylists(hasNewUploads: Boolean = false): List<LibraryAutoPlayli
                     ),
                 )
             }
-            if (Settings.shared.showUploadedPlaylist) {
-                add(
-                    LibraryAutoPlaylist(
-                        "uploaded",
-                        stringResource(Res.string.uploaded_playlist_name),
-                        stringResource(Res.string.library_uploaded_songs),
-                        MetrolistIcons.Outlined.CloudUpload,
-                        badge = newLabel.takeIf { hasNewUploads },
-                    ),
-                )
-            }
+            // Uploads are a YouTube Music feature, so the Uploaded playlist stays hidden with Octo.
         }
     return remember(playlists) { playlists }
 }

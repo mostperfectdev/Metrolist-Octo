@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -32,7 +31,6 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.animated_artwork_cache
 import com.metrolist.shared.generated.resources.cache_size_warning_message
 import com.metrolist.shared.generated.resources.cache_size_warning_title
-import com.metrolist.shared.generated.resources.cached_resolutions
 import com.metrolist.shared.generated.resources.calculating
 import com.metrolist.shared.generated.resources.change_folder
 import com.metrolist.shared.generated.resources.clear
@@ -42,8 +40,6 @@ import com.metrolist.shared.generated.resources.clear_animated_artwork_cache
 import com.metrolist.shared.generated.resources.clear_animated_artwork_cache_dialog
 import com.metrolist.shared.generated.resources.clear_image_cache
 import com.metrolist.shared.generated.resources.clear_image_cache_dialog
-import com.metrolist.shared.generated.resources.clear_music_video_cache
-import com.metrolist.shared.generated.resources.clear_music_video_cache_dialog
 import com.metrolist.shared.generated.resources.clear_song_cache
 import com.metrolist.shared.generated.resources.clear_song_cache_dialog
 import com.metrolist.shared.generated.resources.continue_action
@@ -61,7 +57,6 @@ import com.metrolist.shared.generated.resources.library_offline_songs
 import com.metrolist.shared.generated.resources.max_animated_artwork_cache_size
 import com.metrolist.shared.generated.resources.max_image_cache_size
 import com.metrolist.shared.generated.resources.max_song_cache_size
-import com.metrolist.shared.generated.resources.music_video_cache
 import com.metrolist.shared.generated.resources.ok
 import com.metrolist.shared.generated.resources.reset
 import com.metrolist.shared.generated.resources.select_download_directory
@@ -384,26 +379,6 @@ fun StorageSettingsScreen(
                         }
                     },
                     onClickLabel = clearAnimated,
-                )
-                val clearVideo = stringResource(Res.string.clear_music_video_cache)
-                val clearVideoMessage = stringResource(Res.string.clear_music_video_cache_dialog)
-                StorageSettingRow(
-                    stringResource(Res.string.music_video_cache),
-                    usage?.let { stringResource(Res.string.cached_resolutions, it.videoEntries) } ?: calculating,
-                    isLast = true,
-                    enabled = !busy,
-                    onClick = {
-                        confirmation =
-                            StorageConfirmation(clearVideo, clearVideoMessage) {
-                                withContext(Dispatchers.IO) { resolver.clearCache() }
-                            }
-                    },
-                    trailingContent = {
-                        Icon(
-                            MetrolistIcons.Outlined.Delete,
-                            contentDescription = clearVideo,
-                        )
-                    },
                 )
             }
             DesktopStorageSection(downloadsTitle, listOf("download", "storage", "directory", "folder", "path")) {
