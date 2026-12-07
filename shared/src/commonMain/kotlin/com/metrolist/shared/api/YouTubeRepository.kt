@@ -91,6 +91,7 @@ import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.model.parseDisplayCount
 import com.metrolist.shared.model.toSongItem
 import com.metrolist.shared.octo.OCTO_GENRES_BROWSE_ID
+import com.metrolist.shared.octo.OCTO_LIBRARY_SHELF_PREFIX
 import com.metrolist.shared.octo.OCTO_PLAYLIST_TRACKS
 import com.metrolist.shared.octo.OctoIds
 import com.metrolist.shared.octo.OctoSession
@@ -605,6 +606,7 @@ class YouTubeRepository(
     ): BrowsePageData =
         when {
             browseId == OCTO_GENRES_BROWSE_ID -> octo.genres()
+            browseId.startsWith(OCTO_LIBRARY_SHELF_PREFIX) -> octo.libraryShelf(browseId).copy(title = title)
             OctoIds.isGenre(browseId) -> octo.genre(browseId).let { it.copy(sections = BlockedContent.filterSections(it.sections)) }
             else -> BrowsePageData(title = title)
         }

@@ -59,6 +59,15 @@ private const val RADIO_CONTINUATION_PREFIX = "octo-radio:"
 
 // The browse id the app's Home and Browse screens show as genre cards; its page lists every genre.
 internal const val OCTO_GENRES_BROWSE_ID = "FEmusic_moods_and_genres"
+
+// Home's shelves from the listener's own library, kept off desktop Home, which shows only recommendations. Their
+// "see all" pages open through [OctoSource.libraryShelf]. The id avoids "library" so mobile Home does not merge them.
+const val OCTO_LIBRARY_SHELF_PREFIX = "octoshelf:"
+private const val LIBRARY_SHELF_STARRED = "starred"
+private const val LIBRARY_SHELF_SIZE = 100
+
+private fun octoLibraryShelf(type: String): String = OCTO_LIBRARY_SHELF_PREFIX + type
+
 private const val HOME_GENRE_COUNT = 24
 private const val GENRE_SONG_COUNT = 50
 private const val GENRE_ALBUM_COUNT = 40
@@ -129,7 +138,8 @@ class OctoSource(
             suspend fun albums(
                 title: String,
                 type: String,
-            ) = optional { HomeSection(title = title, items = octo.albumList(type, 20).map(octo::toAlbumItem)) }
+                browseId: String? = null,
+            ) = optional { HomeSection(title = title, items = octo.albumList(type, 20).map(octo::toAlbumItem), browseId = browseId) }
 
             val genres =
                 async {
@@ -146,9 +156,9 @@ class OctoSource(
                         )
                     }
                 }
-            val recent = async { albums(getString(Res.string.recently_played), "recent") }
-            val newest = async { albums(getString(Res.string.octo_recently_added), "newest") }
-            val frequent = async { albums(getString(Res.string.octo_most_played), "frequent") }
+            val recent = async { albums(getString(Res.string.recently_played), "recent", octoLibraryShelf("recent")) }
+            val newest = async { albums(getString(Res.string.octo_recently_added), "newest", octoLibraryShelf("newest")) }
+            val frequent = async { albums(getString(Res.string.octo_most_played), "frequent", octoLibraryShelf("frequent")) }
             val random = async { albums(getString(Res.string.octo_discover), "random") }
             val favorites =
                 async {
@@ -156,6 +166,7 @@ class OctoSource(
                         HomeSection(
                             title = getString(Res.string.octo_favorite_albums),
                             items = octo.starred().album.map(octo::toAlbumItem),
+                            browseId = octoLibraryShelf(LIBRARY_SHELF_STARRED),
                         )
                     }
                 }
@@ -199,6 +210,14 @@ class OctoSource(
             OctoListGroup.Charts -> Res.string.octo_chart_lists
             OctoListGroup.More -> Res.string.octo_more_lists
         }
+
+    /** All of a library shelf from Home: the listener's recent, newest, most played or starred albums. */
+    suspend fun libraryShelf(browseId: String): BrowsePageData {
+        val octo = client()
+        val type = browseId.removePrefix(OCTO_LIBRARY_SHELF_PREFIX)
+        val albums = if (type == LIBRARY_SHELF_STARRED) octo.starred().album else octo.albumList(type, LIBRARY_SHELF_SIZE)
+        return BrowsePageData(sections = listOf(HomeSection(title = "", items = albums.map(octo::toAlbumItem), hasTitle = false)))
+    }
 
     /** Every genre on the server, as cards that open [genre]. */
     suspend fun genres(): BrowsePageData {
