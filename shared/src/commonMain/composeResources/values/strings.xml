@@ -2706,6 +2706,13 @@
     <string name="recognition">Recognition</string>
     <!-- Translators: Accessibility description for a song’s saved-library state. -->
     <string name="song_saved_to_library_description">Saved to your library</string>
+    <!-- Translators: Heading for the listener's star rating of a song in the song details. -->
+    <string name="song_rating">Your rating</string>
+    <!-- Translators: Accessibility label for one star button of the song rating in the song details. %1$d is the number of stars the button sets. -->
+    <plurals name="song_rating_stars">
+        <item quantity="one">%1$d star</item>
+        <item quantity="other">%1$d stars</item>
+    </plurals>
     <!-- Translators: Label for song updated in the song menu and Home screen. -->
     <string name="song_updated">Song updated</string>
     <!-- Translators: Label for sort value; retained for translation compatibility but not currently referenced by app code. %1$s is the active sort option. -->
