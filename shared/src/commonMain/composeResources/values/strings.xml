@@ -2713,6 +2713,8 @@
         <item quantity="one">%1$d star</item>
         <item quantity="other">%1$d stars</item>
     </plurals>
+    <!-- Translators: Accessibility description for a song the music server found online and that is not in the listener's library. -->
+    <string name="song_not_in_library_description">Not in your library</string>
     <!-- Translators: Label for song updated in the song menu and Home screen. -->
     <string name="song_updated">Song updated</string>
     <!-- Translators: Label for sort value; retained for translation compatibility but not currently referenced by app code. %1$s is the active sort option. -->

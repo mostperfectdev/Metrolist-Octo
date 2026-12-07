@@ -31,6 +31,8 @@ data class SongItem(
     val musicVideoType: String? = null,
     val isUploaded: Boolean = isUploadedType(musicVideoType),
     val isLocal: Boolean = false,
+    // A song the music server found online rather than one of the listener's files.
+    val isOnline: Boolean = false,
     val uploadEntityId: String? = null,
     val playlistSetVideoId: String? = null,
     val playlistAddedOrder: Int? = null,
