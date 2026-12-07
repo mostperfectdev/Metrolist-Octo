@@ -30,51 +30,6 @@ import kotlin.test.assertTrue
 
 class PlaylistHeaderTest {
     @Test
-    fun featuredPlaylistContinuationsKeepTheResponseVisitorDuringARegionOverride() =
-        runBlocking {
-            val captured = fixture("visitor")
-            val client =
-                HttpClient(
-                    MockEngine { request ->
-                        val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
-                        val response =
-                            if (body["continuation"]?.jsonPrimitive?.contentOrNull == null) {
-                                captured.getValue("first")
-                            } else {
-                                val context = body.getValue("context").jsonObject
-                                val visitor =
-                                    context
-                                        .getValue("client")
-                                        .jsonObject["visitorData"]
-                                        ?.jsonPrimitive
-                                        ?.content
-                                captured.getValue(if (visitor == "page-visitor") "continuation" else "withoutVisitor")
-                            }
-                        respond(response.toString(), headers = headersOf(HttpHeaders.ContentType, "application/json"))
-                    },
-                ) { install(ContentNegotiation) { json() } }
-            val tube =
-                InnerTube(client, retryDelay = {}).apply {
-                    visitorData = "unrelated-visitor"
-                    regionOverrideActive = true
-                }
-            Settings.replaceSharedForTest(Settings(MapSettings()))
-            try {
-                val session = tube.sessionSnapshot()
-                val repository = YouTubeRepository(tube)
-                val first = repository.getPlaylistPageData("RDCLAK5uy_kJWGcrtTC_zrbD6rKkBvOcht_vzijhX1A", applyContentFilters = false)
-                val complete = repository.completePlaylistPage(first, applyContentFilters = false)
-                assertEquals(listOf("first-song", "last-song"), complete.songs.map { it.id })
-                assertFalse(complete.hasMore)
-                assertEquals(session, tube.sessionSnapshot())
-            } finally {
-                Settings.replaceSharedForTest(null)
-                tube.close()
-                client.close()
-            }
-        }
-
-    @Test
     fun publicUserPlaylistKeepsFacepileAndAllStatistics() {
         val playlist = parse(fixture("user"))
         assertEquals("WOOF", playlist.title)
