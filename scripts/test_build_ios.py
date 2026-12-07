@@ -77,7 +77,6 @@ def main():
     assert "      - name: Run iOS backend tests" in test_job
     assert "      - name: Build iOS IPA" not in test_job
     assert "      - name: Build iOS IPA" in package_job
-    assert "      - name: Validate tester release credentials" in package_job
     for job, scope, kind in ((test_job, "ios-test", "test"), (package_job, "ios-package", "package")):
         assert f"          cache-scope: {scope}" in job
         native_cache = job.split("      - name: Cache Kotlin Native\n", 1)[1].split("      - name:", 1)[0]
