@@ -136,7 +136,12 @@ class OctoSource(
                     optional {
                         HomeSection(
                             title = getString(Res.string.genres),
-                            items = octo.genres().sortedByDescending { it.songCount }.take(HOME_GENRE_COUNT).map { it.toBrowseItem() },
+                            items =
+                                octo
+                                    .genres()
+                                    .sortedByDescending { it.songCount }
+                                    .take(HOME_GENRE_COUNT)
+                                    .map { it.toBrowseItem() },
                             browseId = OCTO_GENRES_BROWSE_ID,
                         )
                     }
