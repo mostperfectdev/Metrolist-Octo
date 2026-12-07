@@ -7,6 +7,7 @@ import com.metrolist.shared.cast.CastProtocol
 import com.metrolist.shared.cast.CastState
 import com.metrolist.shared.cast.JvmCastManager
 import com.metrolist.shared.cast.isPlayableOn
+import com.metrolist.shared.cast.octoCastResource
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.previewThumbnailUrl
 import com.metrolist.shared.playback.MusicPlayer
@@ -174,7 +175,10 @@ internal class DesktopCastPlayback(
         song: SongItem,
         protocol: CastProtocol?,
         onFailure: (Throwable) -> Unit = {},
-    ): PlaybackResource? = transitions.resolve { fetch(song, protocol, onFailure) }
+    ): PlaybackResource? =
+        transitions.resolve {
+            protocol?.let { octoCastResource(song, it) } ?: fetch(song, protocol, onFailure)
+        }
 
     suspend fun resolveTrack(
         song: SongItem,

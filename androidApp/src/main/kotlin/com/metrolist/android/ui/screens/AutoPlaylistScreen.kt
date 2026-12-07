@@ -576,7 +576,7 @@ fun AutoPlaylistScreen(
                 songs = BlockedContent.filterSongs(SongLikeState.likedSongs.value)
                 isLoading = false
 
-                if (GlobalYouTubeRepository.instance.isYouTubeHistoryAvailable()) {
+                if (GlobalYouTubeRepository.instance.canManagePlaylists()) {
                     SongLikeState.refreshLikesFromRemote(force = false)
                 }
             }

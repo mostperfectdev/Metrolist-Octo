@@ -1,0 +1,126 @@
+/*
+ * Metrolist Project (C) 2026
+ * Licensed under GPL-3.0 | See git history for contributors
+ */
+
+package com.metrolist.shared.octo
+
+import com.metrolist.innertubex.extraction.AudioQuality
+import com.metrolist.innertubex.extraction.ContentHints
+import com.metrolist.innertubex.extraction.StreamResolveException
+import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.youtube.playback.LocalAudioSource
+import com.metrolist.shared.youtube.playback.PlaybackResource
+import com.metrolist.shared.youtube.playback.StreamResolver
+import kotlinx.coroutines.CancellationException
+
+// The bitrate asked of the server for the Low quality setting; the server transcodes to it.
+private const val LOW_QUALITY_BITRATE = 128
+
+// What a device that cannot play a song's own file gets, as in octo-player.
+private const val CAST_MP3_BITRATE = 320
+private const val CAST_MP3_TYPE = "audio/mpeg"
+
+/**
+ * Plays songs straight from the Octo server's Subsonic `stream` endpoint. Octo streams library files and songs it
+ * found online alike, so there is no extraction step: the signed URL is the stream.
+ */
+class OctoStreamResolver(
+    private val localAudioSource: LocalAudioSource? = null,
+    private val client: () -> OctoClient? = { OctoSession.client },
+) : StreamResolver {
+    override suspend fun resolve(
+        videoId: String,
+        hints: ContentHints,
+        audioQuality: AudioQuality,
+        sourceSong: SongItem?,
+    ): PlaybackResource {
+        // Downloads, cached songs and on-device files play without the server.
+        localAudioSource?.resolve(videoId, sourceSong)?.let { return it }
+        return remote(videoId, audioQuality, sourceSong)
+    }
+
+    private fun remote(
+        videoId: String,
+        audioQuality: AudioQuality,
+        sourceSong: SongItem?,
+    ): PlaybackResource {
+        val octo =
+            client() ?: throw StreamResolveException(
+                reason = StreamResolveException.Reason.UNAVAILABLE,
+                message = "No Octo server is configured.",
+            )
+        val maxBitRate = if (audioQuality == AudioQuality.LOW) LOW_QUALITY_BITRATE else 0
+        return PlaybackResource(
+            videoId = videoId,
+            url = octo.streamUrl(videoId, maxBitRate),
+            headers = emptyMap(),
+            loudnessDb = null,
+            expiresAt = null,
+            durationSeconds = sourceSong?.duration?.takeIf { it > 0 },
+            clientName = "octo",
+            profileId = "octo-stream",
+            // Transcoded Subsonic streams have no known length, so the player must not demand bounded ranges.
+            requireBoundedRange = false,
+        )
+    }
+
+    /**
+     * A stream a TV or speaker can play, as octo-player picks one: the file as it is when the device plays its type,
+     * otherwise an MP3 the server makes on the way. The cast relay needs the whole length up front, so a stream whose
+     * length the server cannot say is not castable. Null when neither works.
+     */
+    suspend fun castResource(
+        videoId: String,
+        sourceSong: SongItem?,
+        accepts: (String) -> Boolean,
+    ): PlaybackResource? {
+        val octo = client() ?: return null
+        val original = octo.streamUrl(videoId, format = "raw")
+        val originalProbe = probe(octo, original)
+        if (originalProbe?.mimeType?.let(accepts) == true && originalProbe.contentLength != null) {
+            return castable(videoId, original, originalProbe, sourceSong)
+        }
+        val mp3 = octo.streamUrl(videoId, maxBitRate = CAST_MP3_BITRATE, format = "mp3", estimateContentLength = true)
+        val mp3Probe = probe(octo, mp3) ?: return null
+        if (mp3Probe.contentLength == null || !accepts(CAST_MP3_TYPE)) return null
+        return castable(videoId, mp3, mp3Probe.copy(mimeType = CAST_MP3_TYPE), sourceSong)
+    }
+
+    private suspend fun probe(
+        octo: OctoClient,
+        address: String,
+    ): OctoStreamProbe? =
+        try {
+            octo.probeStream(address)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
+
+    private fun castable(
+        videoId: String,
+        url: String,
+        probe: OctoStreamProbe,
+        sourceSong: SongItem?,
+    ) = PlaybackResource(
+        videoId = videoId,
+        url = url,
+        headers = emptyMap(),
+        loudnessDb = null,
+        expiresAt = null,
+        contentLengthBytes = probe.contentLength,
+        mimeType = probe.mimeType,
+        durationSeconds = sourceSong?.duration?.takeIf { it > 0 },
+        clientName = "octo",
+        profileId = "octo-cast",
+    )
+
+    override suspend fun refresh(
+        videoId: String,
+        hints: ContentHints,
+        audioQuality: AudioQuality,
+        sourceSong: SongItem?,
+    ): PlaybackResource = remote(videoId, audioQuality, sourceSong)
+}

@@ -13,6 +13,8 @@ import com.metrolist.shared.api.listenbrainz.ListenBrainz
 import com.metrolist.shared.deviceconnect.DcScrobbleSession
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.isLive
+import com.metrolist.shared.octo.OctoSession
+import com.metrolist.shared.octo.OctoSource
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalInnerTube
 import com.metrolist.shared.utils.Logger
@@ -66,6 +68,9 @@ class ScrobbleManager internal constructor(
     private var currentSong: SongItem? = null
     private var isScrobbled = false
 
+    // Octo learns from plays (recently played, radio), so every played song is also reported to the server.
+    private var octoScrobbledGeneration = -1L
+
     private var hasInheritedScrobblePending = false
     private var isScrobbleInFlight = false
     private var songGeneration = 0L
@@ -76,6 +81,8 @@ class ScrobbleManager internal constructor(
     @Volatile private var reportingGeneration = 0L
 
     private val submissionMutex = Mutex()
+
+    private val octoSource = OctoSource()
 
     private val retryChanges = Channel<Unit>(Channel.CONFLATED)
 
@@ -260,7 +267,20 @@ class ScrobbleManager internal constructor(
         songStartedAtTimestamp = clock() / 1000
         if (reportingEnabled) {
             updateNowPlaying(song)
+            reportToOcto(song, submission = false)
             startTicker()
+        }
+    }
+
+    private fun reportToOcto(
+        song: SongItem,
+        submission: Boolean,
+    ) {
+        if (song.isLocal || !OctoSession.isConfigured) return
+        val time = clock()
+        scope.launch {
+            runCatching { octoSource.scrobble(song.id, time, submission) }
+                .onFailure { Logger.w(REPORTING_TAG, "octo scrobble failed submission=$submission") }
         }
     }
 
@@ -298,7 +318,7 @@ class ScrobbleManager internal constructor(
         scrobbleJob = null
         val song = currentSong ?: return
         val remainingMs = (scrobbleThresholdMs(song) ?: return) - totalPlayedMs
-        if (currentAccounts().isEmpty()) return
+        if (currentAccounts().isEmpty() && !OctoSession.isConfigured) return
         scrobbleJob =
             scope.launch {
                 delay(remainingMs.coerceAtLeast(0L).milliseconds)
@@ -318,7 +338,13 @@ class ScrobbleManager internal constructor(
         val song = currentSong ?: return
         if (!reportingEnabled || isScrobbled) return
         val thresholdMs = scrobbleThresholdMs(song) ?: return
-        if (totalPlayedMs >= thresholdMs) scrobbleSong(song)
+        if (totalPlayedMs >= thresholdMs) {
+            if (octoScrobbledGeneration != songGeneration) {
+                octoScrobbledGeneration = songGeneration
+                reportToOcto(song, submission = true)
+            }
+            scrobbleSong(song)
+        }
     }
 
     private fun scrobbleThresholdMs(song: SongItem): Long? {

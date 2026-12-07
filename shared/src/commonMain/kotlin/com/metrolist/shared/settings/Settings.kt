@@ -162,6 +162,10 @@ import com.metrolist.shared.constants.MultilineSongTitlesKey
 import com.metrolist.shared.constants.MusicVideoCacheJsonKey
 import com.metrolist.shared.constants.MusicVideoPlaybackEnabledKey
 import com.metrolist.shared.constants.MusicVideoQualityKey
+import com.metrolist.shared.constants.OctoSaltKey
+import com.metrolist.shared.constants.OctoServerUrlKey
+import com.metrolist.shared.constants.OctoTokenKey
+import com.metrolist.shared.constants.OctoUsernameKey
 import com.metrolist.shared.constants.PauseOnMuteKey
 import com.metrolist.shared.constants.PendingContinuePlaybackKey
 import com.metrolist.shared.constants.PendingRemoteLibraryRemovalKeysJsonKey
@@ -352,6 +356,13 @@ class Settings(
     var accountChannelHandle by preference("")
     var accountThumbnail by preference("")
     var spotifySession by preference("")
+
+    // The Octo server every catalog, search and playback request goes to. Only the Subsonic token and its salt are
+    // stored, never the password.
+    var octoServerUrl by preference(OctoServerUrlKey, "")
+    var octoUsername by preference(OctoUsernameKey, "")
+    var octoToken by preference(OctoTokenKey, "")
+    var octoSalt by preference(OctoSaltKey, "")
 
     private var storedAppLanguage by preference(AppLanguageKey, "SYSTEM")
     var appLanguage: String

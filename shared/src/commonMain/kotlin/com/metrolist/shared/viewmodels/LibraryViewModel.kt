@@ -28,6 +28,7 @@ import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.model.librarySearchKey
 import com.metrolist.shared.model.parseDisplayCount
 import com.metrolist.shared.network.isHttpTransportException
+import com.metrolist.shared.octo.OctoSession
 import com.metrolist.shared.playlist.LibraryBookmarkMutations
 import com.metrolist.shared.playlist.LibraryBookmarkSnapshot
 import com.metrolist.shared.playlist.LibraryDeletionTracker
@@ -35,6 +36,7 @@ import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTube
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.state.PodcastLibrary
+import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.youtube.logging.YtLogger
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.CancellationException
@@ -315,6 +317,18 @@ class LibraryViewModel(
             localActive.collectLatest { active ->
                 if (active) observeLocal()
             }
+        }
+        // Connecting, switching or leaving the Octo server changes the whole library and its likes.
+        scope.launch {
+            var first = true
+            OctoSession.clientFlow
+                .map { it?.let { client -> client.baseUrl to client.credentials.username } }
+                .distinctUntilChanged()
+                .collect { server ->
+                    if (server != null) SongLikeState.refreshLikesFromRemoteAsync()
+                    if (!first) refresh(force = true)
+                    first = false
+                }
         }
         scope.launch {
             val accountKey = currentLibraryAccountKey()

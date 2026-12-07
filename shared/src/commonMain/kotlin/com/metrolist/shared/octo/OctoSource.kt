@@ -1,0 +1,528 @@
+/*
+ * Metrolist Project (C) 2026
+ * Licensed under GPL-3.0 | See git history for contributors
+ */
+
+package com.metrolist.shared.octo
+
+import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.albums
+import com.metrolist.shared.generated.resources.artists
+import com.metrolist.shared.generated.resources.charts
+import com.metrolist.shared.generated.resources.octo_artist_mixes
+import com.metrolist.shared.generated.resources.octo_chart_lists
+import com.metrolist.shared.generated.resources.octo_country_mixes
+import com.metrolist.shared.generated.resources.octo_discover
+import com.metrolist.shared.generated.resources.octo_favorite_albums
+import com.metrolist.shared.generated.resources.octo_genre_mixes
+import com.metrolist.shared.generated.resources.octo_made_for_you
+import com.metrolist.shared.generated.resources.octo_more_lists
+import com.metrolist.shared.generated.resources.octo_most_played
+import com.metrolist.shared.generated.resources.octo_recently_added
+import com.metrolist.shared.generated.resources.octo_similar_artists
+import com.metrolist.shared.generated.resources.octo_year_mixes
+import com.metrolist.shared.generated.resources.playlists
+import com.metrolist.shared.generated.resources.quick_picks
+import com.metrolist.shared.generated.resources.radio
+import com.metrolist.shared.generated.resources.recently_played
+import com.metrolist.shared.generated.resources.songs
+import com.metrolist.shared.generated.resources.top_tracks
+import com.metrolist.shared.model.AlbumItem
+import com.metrolist.shared.model.AlbumPage
+import com.metrolist.shared.model.AlbumTiny
+import com.metrolist.shared.model.ArtistItem
+import com.metrolist.shared.model.ArtistPageResult
+import com.metrolist.shared.model.HomePageData
+import com.metrolist.shared.model.HomeSection
+import com.metrolist.shared.model.PlaylistItem
+import com.metrolist.shared.model.RadioQueuePage
+import com.metrolist.shared.model.SearchFilter
+import com.metrolist.shared.model.SearchResultPage
+import com.metrolist.shared.model.SearchSuggestions
+import com.metrolist.shared.model.SearchSummary
+import com.metrolist.shared.model.SearchSummaryPage
+import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.model.YTItem
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
+
+private const val SEARCH_PAGE_SIZE = 40
+private const val SEARCH_CONTINUATION_PREFIX = "octo-offset:"
+
+// Subsonic servers cap a page at 500; the cap on the whole keeps a runaway server from filling the database.
+private const val LIBRARY_PAGE_SIZE = 500
+private const val LIBRARY_MAX_ITEMS = 200_000
+
+// The section names YouTubeRepository's playlist pages use: the playlist's own item, then its tracks.
+internal const val OCTO_PLAYLIST_HEADER = "header"
+internal const val OCTO_PLAYLIST_TRACKS = "Tracks"
+
+// Removing a song from a Subsonic playlist goes by its position, which stands in for YouTube's set-video id.
+private const val PLAYLIST_ENTRY_PREFIX = "octo-entry:"
+
+internal fun octoPlaylistEntryIndex(setVideoId: String): Int? = setVideoId.removePrefix(PLAYLIST_ENTRY_PREFIX).toIntOrNull()
+
+/** Reads Octo's catalog into the app's models. Every call needs a configured server. */
+class OctoSource(
+    private val client: () -> OctoClient = OctoSession::requireClient,
+) {
+    private var cachedExtensions: Pair<OctoClient, Set<String>>? = null
+
+    private suspend fun extensions(octo: OctoClient): Set<String> {
+        cachedExtensions?.takeIf { it.first === octo }?.let { return it.second }
+        return octo.extensions().mapTo(mutableSetOf()) { it.name }.also { cachedExtensions = octo to it }
+    }
+
+    private suspend fun <T> optional(block: suspend () -> T): T? =
+        try {
+            block()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
+
+    suspend fun home(): HomePageData =
+        coroutineScope {
+            val octo = client()
+            val listener = octo.credentials.username
+            val serverLists = async { optional { octo.playlists() }.orEmpty() }
+            val charts =
+                async {
+                    optional {
+                        if (OCTO_TOP_SONGS !in extensions(octo)) return@optional null
+                        val chart = octo.topChart(30)
+                        HomeSection(
+                            title = chart.name?.takeIf(String::isNotBlank) ?: getString(Res.string.charts),
+                            items = chart.entry.mapNotNull { it.song }.map(octo::toSongItem),
+                            isListStyle = true,
+                            numItemsPerColumn = 4,
+                        )
+                    }
+                }
+            val quickPicks =
+                async {
+                    optional {
+                        HomeSection(
+                            title = getString(Res.string.quick_picks),
+                            items = octo.randomSongs(20).map(octo::toSongItem),
+                            isListStyle = true,
+                            numItemsPerColumn = 4,
+                        )
+                    }
+                }
+
+            suspend fun albums(
+                title: String,
+                type: String,
+            ) = optional { HomeSection(title = title, items = octo.albumList(type, 20).map(octo::toAlbumItem)) }
+
+            val recent = async { albums(getString(Res.string.recently_played), "recent") }
+            val newest = async { albums(getString(Res.string.octo_recently_added), "newest") }
+            val frequent = async { albums(getString(Res.string.octo_most_played), "frequent") }
+            val random = async { albums(getString(Res.string.octo_discover), "random") }
+            val favorites =
+                async {
+                    optional {
+                        HomeSection(
+                            title = getString(Res.string.octo_favorite_albums),
+                            items = octo.starred().album.map(octo::toAlbumItem),
+                        )
+                    }
+                }
+
+            // Octo's generated lists, a shelf per group; Liked Songs leads Made for you, as in Octo's own apps.
+            val lists = serverLists.await()
+            val groups = lists.octoListGroups(listener).toMap()
+            val liked = lists.firstOrNull { it.isLikedList }
+            val shelves =
+                OctoListGroup.entries.associateWith { group ->
+                    val playlists =
+                        if (group == OctoListGroup.ForYou) listOfNotNull(liked) + groups[group].orEmpty() else groups[group].orEmpty()
+                    playlists
+                        .takeIf { it.isNotEmpty() }
+                        ?.let { HomeSection(title = getString(group.title()), items = it.map(octo::toPlaylistItem)) }
+                }
+
+            val sections =
+                listOf(quickPicks.await(), recent.await()) +
+                    listOf(
+                        OctoListGroup.ForYou,
+                        OctoListGroup.Stations,
+                        OctoListGroup.Years,
+                        OctoListGroup.Genres,
+                        OctoListGroup.Artists,
+                        OctoListGroup.Countries,
+                    ).map(shelves::get) +
+                    listOf(newest.await(), frequent.await(), favorites.await(), charts.await(), shelves[OctoListGroup.Charts]) +
+                    listOf(shelves[OctoListGroup.More], random.await())
+            HomePageData(sections = sections.filterNotNull().filter { it.items.isNotEmpty() })
+        }
+
+    private fun OctoListGroup.title(): StringResource =
+        when (this) {
+            OctoListGroup.ForYou -> Res.string.octo_made_for_you
+            OctoListGroup.Stations -> Res.string.radio
+            OctoListGroup.Years -> Res.string.octo_year_mixes
+            OctoListGroup.Genres -> Res.string.octo_genre_mixes
+            OctoListGroup.Artists -> Res.string.octo_artist_mixes
+            OctoListGroup.Countries -> Res.string.octo_country_mixes
+            OctoListGroup.Charts -> Res.string.octo_chart_lists
+            OctoListGroup.More -> Res.string.octo_more_lists
+        }
+
+    suspend fun searchSummary(query: String): SearchSummaryPage {
+        val octo = client()
+        val result = octo.search(query, artistCount = 10, albumCount = 10, songCount = 20)
+        val songs = result.song.map(octo::toSongItem)
+        val albums = result.album.map(octo::toAlbumItem)
+        val artists = result.artist.map { octo.toArtistItem(it) }
+        val playlists = matchingPlaylists(octo, query)
+        return SearchSummaryPage(
+            listOf(
+                SearchSummary(getString(Res.string.songs), songs),
+                SearchSummary(getString(Res.string.albums), albums),
+                SearchSummary(getString(Res.string.artists), artists),
+                SearchSummary(getString(Res.string.playlists), playlists),
+            ).filter { it.items.isNotEmpty() },
+        )
+    }
+
+    suspend fun search(query: String): List<YTItem> = searchSummary(query).summaries.flatMap { it.items }
+
+    suspend fun searchFiltered(
+        query: String,
+        filter: SearchFilter,
+        continuation: String?,
+    ): SearchResultPage {
+        val octo = client()
+        val offset = continuation?.removePrefix(SEARCH_CONTINUATION_PREFIX)?.toIntOrNull() ?: 0
+
+        fun page(items: List<YTItem>): SearchResultPage =
+            SearchResultPage(
+                items = items,
+                continuation = "$SEARCH_CONTINUATION_PREFIX${offset + SEARCH_PAGE_SIZE}".takeIf { items.size >= SEARCH_PAGE_SIZE },
+            )
+        return when (filter) {
+            SearchFilter.SONG -> {
+                page(octo.search(query, 0, 0, SEARCH_PAGE_SIZE, songOffset = offset).song.map(octo::toSongItem))
+            }
+
+            SearchFilter.ALBUM -> {
+                page(octo.search(query, 0, SEARCH_PAGE_SIZE, 0, albumOffset = offset).album.map(octo::toAlbumItem))
+            }
+
+            SearchFilter.ARTIST -> {
+                page(octo.search(query, SEARCH_PAGE_SIZE, 0, 0, artistOffset = offset).artist.map { octo.toArtistItem(it) })
+            }
+
+            SearchFilter.FEATURED_PLAYLIST, SearchFilter.COMMUNITY_PLAYLIST -> {
+                SearchResultPage(if (offset == 0) matchingPlaylists(octo, query) else emptyList())
+            }
+
+            // Octo has no videos, podcasts or user profiles.
+            SearchFilter.VIDEO, SearchFilter.PODCAST, SearchFilter.EPISODE, SearchFilter.PROFILE -> {
+                SearchResultPage(emptyList())
+            }
+        }
+    }
+
+    // Subsonic has no playlist search, so the listener's playlists are matched by name.
+    private suspend fun matchingPlaylists(
+        octo: OctoClient,
+        query: String,
+    ): List<PlaylistItem> =
+        optional {
+            octo
+                .playlists()
+                .filter { it.name.contains(query.trim(), ignoreCase = true) }
+                .map(octo::toPlaylistItem)
+        }.orEmpty()
+
+    suspend fun searchSuggestions(query: String): SearchSuggestions {
+        val octo = client()
+        val result = octo.search(query, artistCount = 3, albumCount = 3, songCount = 5)
+        val queries =
+            (result.song.map { it.title } + result.artist.map { it.name } + result.album.map { it.name })
+                .filter { it.isNotBlank() }
+                .distinctBy { it.lowercase() }
+                .take(8)
+        val items = result.artist.map { octo.toArtistItem(it) } + result.album.map(octo::toAlbumItem) + result.song.map(octo::toSongItem)
+        return SearchSuggestions(queries, items)
+    }
+
+    suspend fun album(albumId: String): AlbumPage {
+        val octo = client()
+        val album = octo.album(OctoIds.albumId(albumId))
+        val item = octo.toAlbumItem(album)
+        val songs =
+            album.song.map { song ->
+                octo.toSongItem(song).let { mapped ->
+                    mapped.copy(
+                        album = mapped.album ?: AlbumTiny(item.id, item.title),
+                        thumbnail = mapped.thumbnail ?: item.thumbnail,
+                        totalTrackCount = album.song.size,
+                    )
+                }
+            }
+        val otherAlbums =
+            album.artistId
+                ?.takeIf(String::isNotBlank)
+                ?.let { artistId ->
+                    optional {
+                        octo
+                            .artist(artistId)
+                            .album
+                            .filter { it.id != album.id }
+                            .map(octo::toAlbumItem)
+                    }
+                }.orEmpty()
+        return AlbumPage(album = item.copy(songCount = songs.size), songs = songs, artistAlbums = otherAlbums)
+    }
+
+    suspend fun artist(artistId: String): ArtistPageResult =
+        coroutineScope {
+            val octo = client()
+            val id = OctoIds.artistId(artistId)
+            val artist = octo.artist(id)
+            val info = async { octo.artistInfo(id) }
+            val topSongs =
+                async {
+                    optional {
+                        if (OCTO_TOP_SONGS in extensions(octo)) {
+                            octo.artistTopSongs(artist.name, id)
+                        } else {
+                            octo.topSongs(artist.name, id)
+                        }
+                    }.orEmpty()
+                }
+            val artistInfo = info.await()
+            val header = octo.toArtistItem(artist, artistInfo)
+            val sections = linkedMapOf<String, List<YTItem>>()
+            sections["header"] = listOf(header)
+            topSongs
+                .await()
+                .map(octo::toSongItem)
+                .takeIf { it.isNotEmpty() }
+                ?.let { sections[getString(Res.string.top_tracks)] = it }
+            artist.album
+                .sortedByDescending { it.year ?: 0 }
+                .map(octo::toAlbumItem)
+                .takeIf { it.isNotEmpty() }
+                ?.let { sections[getString(Res.string.albums)] = it }
+            artistInfo.similarArtist
+                .map { octo.toArtistItem(it) }
+                .takeIf { it.isNotEmpty() }
+                ?.let { sections[getString(Res.string.octo_similar_artists)] = it }
+            ArtistPageResult(sections)
+        }
+
+    suspend fun artistSongs(artistId: String): List<SongItem> {
+        val octo = client()
+        val artist = octo.artist(OctoIds.artistId(artistId))
+        return coroutineScope {
+            artist.album
+                .map { album -> async { optional { octo.album(album.id).song }.orEmpty() } }
+                .awaitAll()
+                .flatten()
+                .map(octo::toSongItem)
+        }
+    }
+
+    /** A playlist as the section map YouTubeRepository's playlist pages carry: its header item and its tracks. */
+    suspend fun playlistSections(playlistId: String): Map<String, List<YTItem>> {
+        val octo = client()
+        val playlist = octo.playlist(OctoIds.playlistId(playlistId))
+        val tracks =
+            playlist.entry.mapIndexed { index, song ->
+                octo.toSongItem(song).copy(playlistSetVideoId = "$PLAYLIST_ENTRY_PREFIX$index", playlistAddedOrder = index)
+            }
+        return linkedMapOf(
+            OCTO_PLAYLIST_HEADER to listOf(octo.toPlaylistItem(playlist).copy(songCount = tracks.size.toString())),
+            OCTO_PLAYLIST_TRACKS to tracks,
+        )
+    }
+
+    /**
+     * Liked songs: Octo's own Liked Songs list (every hearted song, newest first) when the server makes one, otherwise
+     * the listener's starred songs. On Octo a heart is also what keeps a song in the library.
+     */
+    suspend fun likedSongSections(title: String): Map<String, List<YTItem>> {
+        val octo = client()
+        val liked = optional { octo.playlists() }?.firstOrNull { it.isLikedList }
+        val songs = (liked?.let { octo.playlist(it.id).entry } ?: octo.starred().song).map(octo::toSongItem)
+        return linkedMapOf(
+            OCTO_PLAYLIST_HEADER to
+                listOf(
+                    PlaylistItem(
+                        id = "LM",
+                        title = title,
+                        thumbnail = liked?.let { octo.thumbnail(it.coverArt ?: it.id) } ?: songs.firstOrNull()?.thumbnail,
+                        songCount = songs.size.toString(),
+                    ),
+                ),
+            OCTO_PLAYLIST_TRACKS to songs,
+        )
+    }
+
+    suspend fun userPlaylists(): List<PlaylistItem> {
+        val octo = client()
+        return octo.playlists().ownPlaylists(octo.credentials.username).map(octo::toPlaylistItem)
+    }
+
+    /**
+     * The library as the server holds it: the listener's own playlists, and every song, album and artist that is a
+     * file on the server, plus albums and artists the listener starred that Octo found online. Songs and albums are
+     * read a page at a time, as octo-player reads them.
+     */
+    suspend fun libraryItems(): List<YTItem> =
+        coroutineScope {
+            val octo = client()
+            val playlists = async { octo.playlists().ownPlaylists(octo.credentials.username) }
+            val starred = async { octo.starred() }
+            val artists = async { octo.artists() }
+            val albums = async { pagedAlbums(octo) }
+            val songs = async { pagedSongs(octo) }
+            val starredOnline = starred.await()
+            playlists.await().map(octo::toPlaylistItem) +
+                songs.await().map(octo::toSongItem) +
+                (albums.await() + starredOnline.album).distinctBy { it.id }.map(octo::toAlbumItem) +
+                (artists.await().filterNot { it.isExternal } + starredOnline.artist).distinctBy { it.id }.map { octo.toArtistItem(it) }
+        }
+
+    // Every library song, by an empty search3 query paged through to its end.
+    private suspend fun pagedSongs(octo: OctoClient): List<OctoSong> {
+        val songs = mutableListOf<OctoSong>()
+        var offset = 0
+        while (offset < LIBRARY_MAX_ITEMS) {
+            val page = octo.search("", artistCount = 0, albumCount = 0, songCount = LIBRARY_PAGE_SIZE, songOffset = offset).song
+            page.filterNotTo(songs) { it.isExternal }
+            if (page.size < LIBRARY_PAGE_SIZE) break
+            offset += LIBRARY_PAGE_SIZE
+        }
+        return songs.distinctBy { it.id }
+    }
+
+    private suspend fun pagedAlbums(octo: OctoClient): List<OctoAlbum> {
+        val albums = mutableListOf<OctoAlbum>()
+        var offset = 0
+        while (offset < LIBRARY_MAX_ITEMS) {
+            val page = octo.albumList("alphabeticalByName", LIBRARY_PAGE_SIZE, offset)
+            page.filterNotTo(albums) { it.isExternal }
+            if (page.size < LIBRARY_PAGE_SIZE) break
+            offset += LIBRARY_PAGE_SIZE
+        }
+        return albums
+    }
+
+    /** Radio from a song: Octo mixes the library with songs it finds online. */
+    suspend fun radio(songId: String): RadioQueuePage {
+        val octo = client()
+        val seed = optional { octo.song(songId) }
+        val similar = octo.similarSongs(songId, 50).filter { it.id != songId }
+        val songs = listOfNotNull(seed) + similar
+        return RadioQueuePage(songs.map(octo::toSongItem), chips = emptyList())
+    }
+
+    suspend fun artistRadio(artistId: String): List<SongItem> {
+        val octo = client()
+        val id = OctoIds.artistId(artistId)
+        val artist = octo.artist(id)
+        val top =
+            optional {
+                if (OCTO_TOP_SONGS in extensions(octo)) octo.artistTopSongs(artist.name, id) else octo.topSongs(artist.name, id)
+            }.orEmpty()
+        val seed = top.firstOrNull() ?: return emptyList()
+        return (listOf(seed) + octo.similarSongs(seed.id, 50)).distinctBy { it.id }.map(octo::toSongItem)
+    }
+
+    suspend fun songs(ids: List<String>): List<SongItem> {
+        val octo = client()
+        return coroutineScope {
+            ids
+                .distinct()
+                .map { id -> async { optional { octo.toSongItem(octo.song(id)) } } }
+                .awaitAll()
+                .filterNotNull()
+        }
+    }
+
+    suspend fun setStarred(
+        songId: String,
+        starred: Boolean,
+    ): Boolean =
+        optional {
+            val octo = client()
+            if (starred) octo.star(songIds = listOf(songId)) else octo.unstar(songIds = listOf(songId))
+            true
+        } ?: false
+
+    suspend fun setAlbumStarred(
+        albumId: String,
+        starred: Boolean,
+    ) {
+        val octo = client()
+        val id = OctoIds.albumId(albumId)
+        if (starred) octo.star(albumIds = listOf(id)) else octo.unstar(albumIds = listOf(id))
+    }
+
+    suspend fun setArtistStarred(
+        artistId: String,
+        starred: Boolean,
+    ) {
+        val octo = client()
+        val id = OctoIds.artistId(artistId)
+        if (starred) octo.star(artistIds = listOf(id)) else octo.unstar(artistIds = listOf(id))
+    }
+
+    suspend fun createPlaylist(
+        title: String,
+        songIds: List<String> = emptyList(),
+    ): String {
+        val octo = client()
+        val created = octo.createPlaylist(title, songIds)
+        val id =
+            created?.id
+                ?: octo.playlists().lastOrNull { it.name == title && it.owner == octo.credentials.username }?.id
+                ?: throw OctoException(0, "createPlaylist answered without a playlist")
+        return OctoIds.playlist(id)
+    }
+
+    suspend fun renamePlaylist(
+        playlistId: String,
+        title: String,
+    ) = client().updatePlaylist(OctoIds.playlistId(playlistId), name = title)
+
+    suspend fun setPlaylistDescription(
+        playlistId: String,
+        description: String,
+    ) = client().updatePlaylist(OctoIds.playlistId(playlistId), comment = description)
+
+    suspend fun deletePlaylist(playlistId: String) = client().deletePlaylist(OctoIds.playlistId(playlistId))
+
+    suspend fun addToPlaylist(
+        playlistId: String,
+        songIds: List<String>,
+    ) = client().updatePlaylist(OctoIds.playlistId(playlistId), songIdsToAdd = songIds)
+
+    suspend fun removeFromPlaylist(
+        playlistId: String,
+        setVideoIds: List<String>,
+    ) {
+        val indexes = setVideoIds.mapNotNull(::octoPlaylistEntryIndex)
+        require(indexes.size == setVideoIds.size) { "Unknown playlist entry" }
+        client().updatePlaylist(OctoIds.playlistId(playlistId), songIndexesToRemove = indexes.sortedDescending())
+    }
+
+    suspend fun lyrics(songId: String): List<OctoStructuredLyrics> = client().lyricsBySongId(songId)
+
+    suspend fun scrobble(
+        songId: String,
+        timeMs: Long,
+        submission: Boolean,
+    ) = client().scrobble(songId, timeMs, submission)
+}

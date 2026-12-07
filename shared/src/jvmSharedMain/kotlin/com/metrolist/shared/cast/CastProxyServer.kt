@@ -4,6 +4,7 @@ import com.metrolist.shared.network.PublicArtworkDns
 import com.metrolist.shared.network.hasHttpTransportFailureInCauseChain
 import com.metrolist.shared.network.sharedHttpTransportHandlesFailures
 import com.metrolist.shared.network.sharedOkHttpClient
+import com.metrolist.shared.octo.isOctoStreamUrl
 import com.metrolist.shared.playback.ffmpeg.DirectMediaRedirectInterceptor
 import com.metrolist.shared.utils.Logger
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
@@ -97,7 +98,7 @@ internal class CastProxyServer(
     private class Stream(
         val media: CastMedia,
     ) {
-        val upstreamUrl = validatedGoogleVideoUrl(media.resource.url)
+        val upstreamUrl = validatedCastUpstreamUrl(media.resource.url)
         val contentLength = requireNotNull(media.resource.contentLengthBytes).also { require(it > 0L) }
         val token = ByteArray(24).also(SecureRandom()::nextBytes).let(Base64.getUrlEncoder().withoutPadding()::encodeToString)
 
@@ -138,8 +139,14 @@ internal class CastProxyServer(
             .followRedirects(false)
             .followSslRedirects(false)
             // Uncached tracks redirect to another googlevideo edge; follow only trusted media endpoints.
-            .addInterceptor(DirectMediaRedirectInterceptor)
-            .dns(PublicArtworkDns)
+            // The connected Octo server's streams are fetched as they are, without following redirects.
+            .addInterceptor { chain ->
+                if (isOctoStreamUrl(chain.request().url.toString())) {
+                    chain.proceed(chain.request())
+                } else {
+                    DirectMediaRedirectInterceptor.intercept(chain)
+                }
+            }.dns(PublicArtworkDns)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()
@@ -438,6 +445,13 @@ internal fun validatedGoogleVideoUrl(value: String): String {
     require(uri.rawPath == "/videoplayback")
     return uri.toString()
 }
+
+/** A YouTube media address, or a stream address on the connected Octo server, which may be on a private network. */
+internal fun validatedCastUpstreamUrl(value: String): String =
+    runCatching { validatedGoogleVideoUrl(value) }.getOrElse { youTubeError ->
+        if (!isOctoStreamUrl(value)) throw youTubeError
+        URI(value).also { require(it.userInfo == null && it.fragment == null) }.toString()
+    }
 
 private fun readAsciiLine(
     input: BufferedInputStream,

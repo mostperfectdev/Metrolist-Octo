@@ -5,6 +5,8 @@ import com.metrolist.shared.constants.DelegatedSessionIdKey
 import com.metrolist.shared.constants.DiscordPendingAuthSessionKey
 import com.metrolist.shared.constants.LyricsOpenRouterOAuthKey
 import com.metrolist.shared.constants.LyricsOpenRouterOAuthSessionKey
+import com.metrolist.shared.constants.OctoSaltKey
+import com.metrolist.shared.constants.OctoTokenKey
 
 internal val secureSettingsKeys =
     setOf(
@@ -35,4 +37,6 @@ internal val secureSettingsKeys =
         "deviceConnectPairedDevices",
         "listenTogetherPairedRoomCode",
         "spotifySession",
+        OctoTokenKey,
+        OctoSaltKey,
     )

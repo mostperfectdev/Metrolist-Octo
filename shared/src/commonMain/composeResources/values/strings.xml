@@ -5851,4 +5851,28 @@
     <string name="diagnostics_unavailable" translatable="false">unavailable</string>
     <string name="diagnostics_android" translatable="false">Android</string>
     <string name="linux_audio_legacy_fallback">Metrolist uses PipeWire for audio on Linux. PipeWire is unavailable, so playback is using the legacy audio output. PulseAudio users can keep listening or switch to PipeWire.</string>
+    <string name="octo_most_played">Most played</string>
+    <string name="octo_discover">Discover</string>
+    <string name="octo_similar_artists">Similar artists</string>
+    <string name="octo_server_title">Octo server</string>
+    <string name="octo_server_description">Every search, page and song comes from your Octo server.</string>
+    <string name="octo_server_address">Server address</string>
+    <string name="octo_server_address_placeholder" translatable="false">https://music.example.com</string>
+    <string name="octo_connect">Connect</string>
+    <string name="octo_connecting">Connecting…</string>
+    <string name="octo_connected_as">Connected to %1$s as %2$s</string>
+    <string name="octo_not_connected">Not connected. Enter the address, username and password, then connect.</string>
+    <string name="octo_connect_failed">Could not connect: %1$s</string>
+    <string name="octo_password_needed">Enter the password to connect.</string>
+    <string name="octo_not_configured">Connect your Octo server in Settings, Content, to browse and play music.</string>
+    <string name="octo_made_for_you">Made for you</string>
+    <string name="octo_year_mixes">Year mixes</string>
+    <string name="octo_genre_mixes">Genre mixes</string>
+    <string name="octo_artist_mixes">Artist mixes</string>
+    <string name="octo_country_mixes">Country mixes</string>
+    <string name="octo_chart_lists">Chart playlists</string>
+    <string name="octo_more_lists">More from Octo</string>
+    <string name="octo_recently_added">Recently added</string>
+    <string name="octo_favorite_albums">Favorite albums</string>
+    <string name="octo_sync_failed">Could not sync with your Octo server. Check your connection or connect again in Settings.</string>
 </resources>

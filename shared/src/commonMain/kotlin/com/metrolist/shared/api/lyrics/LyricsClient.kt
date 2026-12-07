@@ -9,6 +9,10 @@ import com.metrolist.shared.model.LyricsProvider
 import com.metrolist.shared.model.LyricsTimingKind
 import com.metrolist.shared.model.LyricsWithProvider
 import com.metrolist.shared.network.QuietHttpFailures
+import com.metrolist.shared.octo.OctoLyricsText
+import com.metrolist.shared.octo.OctoSession
+import com.metrolist.shared.octo.OctoSource
+import com.metrolist.shared.octo.toLyricsText
 import com.metrolist.shared.repository.prefersLyrics
 import com.metrolist.shared.repository.usableProviderLyrics
 import com.metrolist.shared.settings.Settings
@@ -39,6 +43,8 @@ interface LyricsFetcher {
     ): List<LyricsWithProvider> = listOfNotNull(getLyrics(title, artist, duration, album, videoId, provider, isVideoContext))
 }
 
+private const val OCTO_LYRICS_PROVIDER = "Octo"
+
 class LyricsClient(
     httpClient: HttpClient,
     youtubeLyricsApi: YouTubeLyricsApi,
@@ -51,7 +57,7 @@ class LyricsClient(
     private val simpMusicProvider = SimpMusicLyricsProvider(httpClient)
     private val kuGouLyricsProvider = KuGouLyricsProvider(httpClient)
     private val paxsenixLyricsProvider = PaxsenixLyricsProvider(httpClient)
-    private val youtubeLyricsProvider = YouTubeLyricsProvider(youtubeLyricsApi)
+    private val octoSource = OctoSource()
     private val youtubeSubtitleLyricsProvider = YouTubeSubtitleLyricsProvider(youtubeLyricsApi)
 
     // Lyrics sources fail for many outside reasons; their errors and timeouts are not worth logging.
@@ -121,13 +127,28 @@ class LyricsClient(
                 result("YouTube Subtitle") { videoId?.let { youtubeSubtitleLyricsProvider.getLyricsOrNull(it) } }
             }
 
+            // Songs come from the Octo server, so its lyrics stand in for YouTube Music's.
             LyricsProvider.YOUTUBE -> {
-                result("YouTube Music") { videoId?.let { youtubeLyricsProvider.getLyrics(it) } }
+                videoId?.let { octoLyrics(it) }
             }
 
             LyricsProvider.AUTO -> {
                 var failure: Exception? = null
-                var lyrics: LyricsWithProvider? = null
+                // The server's own lyrics come first; synced ones end the search.
+                val serverLyrics =
+                    if (!isVideoContext && videoId != null) {
+                        try {
+                            octoLyricsText(videoId)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            null
+                        }
+                    } else {
+                        null
+                    }
+                if (serverLyrics?.synced == true) return LyricsWithProvider(serverLyrics.text, OCTO_LYRICS_PROVIDER)
+                var lyrics: LyricsWithProvider? = serverLyrics?.let { LyricsWithProvider(it.text, OCTO_LYRICS_PROVIDER) }
                 val providers =
                     LyricsProvider.automaticFetchOrder(
                         LyricsProvider.preferredProvidersForFetch(
@@ -190,6 +211,14 @@ class LyricsClient(
                 listOfNotNull(fetchLyrics(title, artist, duration, album, videoId, provider, isVideoContext))
             }
         }
+
+    private suspend fun octoLyricsText(songId: String): OctoLyricsText? {
+        if (!OctoSession.isConfigured) return null
+        return octoSource.lyrics(songId).toLyricsText()
+    }
+
+    private suspend fun octoLyrics(songId: String): LyricsWithProvider? =
+        octoLyricsText(songId)?.let { LyricsWithProvider(it.text, OCTO_LYRICS_PROVIDER) }
 
     private suspend fun result(
         provider: String,

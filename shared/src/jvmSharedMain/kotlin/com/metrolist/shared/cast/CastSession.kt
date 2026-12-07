@@ -2,7 +2,9 @@ package com.metrolist.shared.cast
 
 import com.metrolist.innertubex.extraction.AudioQuality
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.octo.OctoStreamResolver
 import com.metrolist.shared.playback.MusicQueueEntry
+import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import kotlinx.coroutines.flow.StateFlow
 import java.io.Closeable
@@ -41,8 +43,43 @@ data class CastMedia(
 // Sonos can't decode WebM/Opus; YouTube's AAC (m4a) rendition of the same track plays natively.
 fun castAudioQuality(protocol: CastProtocol?): AudioQuality? = AudioQuality.MP4.takeIf { protocol == CastProtocol.SONOS }
 
+/**
+ * A stream of the connected Octo server's that a device on this protocol plays, or null when this build's songs
+ * do not come from Octo or none fits. The phone relays it, so the speaker never gets the server's credentials.
+ */
+suspend fun octoCastResource(
+    song: SongItem,
+    protocol: CastProtocol?,
+): PlaybackResource? =
+    (GlobalYouTubeRepository.streamResolver as? OctoStreamResolver)?.castResource(song.id, song) { protocol.acceptsAudioType(it) }
+
 fun PlaybackResource.isPlayableOn(protocol: CastProtocol?): Boolean =
-    protocol != CastProtocol.SONOS || mimeType?.startsWith("audio/mp4", ignoreCase = true) == true
+    mimeType?.let { protocol.acceptsAudioType(it) } ?: (protocol != CastProtocol.SONOS)
+
+/**
+ * Whether a device on this protocol plays audio of this type. Sonos plays MP3, AAC, FLAC and WAV but not WebM or
+ * Opus; the others take what the server sends.
+ */
+fun CastProtocol?.acceptsAudioType(mimeType: String): Boolean {
+    if (this != CastProtocol.SONOS) return true
+    val type = mimeType.substringBefore(';').trim().lowercase()
+    return type in SONOS_AUDIO_TYPES
+}
+
+private val SONOS_AUDIO_TYPES =
+    setOf(
+        "audio/mp4",
+        "audio/x-m4a",
+        "audio/m4a",
+        "audio/aac",
+        "audio/mpeg",
+        "audio/mp3",
+        "audio/flac",
+        "audio/x-flac",
+        "audio/wav",
+        "audio/x-wav",
+        "audio/wave",
+    )
 
 internal data class CastSessionState(
     val connected: Boolean = false,

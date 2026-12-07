@@ -60,6 +60,7 @@ internal fun SettingsUiRegistryBuilder.registerContentSettings(host: SharedSetti
         icon = MetrolistIcons.Outlined.Language,
         tone = SettingsTone.ROSE,
     ) {
+        octoServerGroup()
         host.onSwitchYouTubeChannel?.let { switchChannel ->
             group("youtubeAccount", stringResource(Res.string.account)) {
                 action(
