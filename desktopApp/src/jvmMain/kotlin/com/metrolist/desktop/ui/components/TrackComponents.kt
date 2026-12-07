@@ -82,6 +82,7 @@ import com.metrolist.shared.generated.resources.playlist
 import com.metrolist.shared.generated.resources.podcast
 import com.metrolist.shared.generated.resources.queued
 import com.metrolist.shared.generated.resources.song_liked
+import com.metrolist.shared.generated.resources.song_not_in_library_description
 import com.metrolist.shared.generated.resources.song_saved_to_library_description
 import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.ArtistItem
@@ -165,6 +166,14 @@ fun SongMetadataRow(
                 contentDescription = stringResource(Res.string.song_saved_to_library_description),
                 tint = Color.Unspecified,
                 modifier = Modifier.size(10.dp),
+            )
+        }
+        if (song.isOnline && !SongMetadataState.isInLibraryAsState(song)) {
+            Icon(
+                imageVector = SongStatusIcons.Online,
+                contentDescription = stringResource(Res.string.song_not_in_library_description),
+                tint = Color.Unspecified,
+                modifier = Modifier.size(11.dp),
             )
         }
         Text(

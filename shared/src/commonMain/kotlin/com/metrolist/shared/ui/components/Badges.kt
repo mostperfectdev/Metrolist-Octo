@@ -30,6 +30,7 @@ import com.metrolist.shared.generated.resources.live
 import com.metrolist.shared.generated.resources.new_badge
 import com.metrolist.shared.generated.resources.pinned
 import com.metrolist.shared.generated.resources.saved_to_library
+import com.metrolist.shared.generated.resources.song_not_in_library_description
 import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
@@ -153,7 +154,8 @@ fun SongStatusBadges(
 ) {
     val isLiked = SongLikeState.isLikedAsState(song.id)
     val isInLibrary = SongMetadataState.isInLibraryAsState(song)
-    if (!isLiked && !isInLibrary && !isDownloaded && !(showExplicit && song.isExplicit) && !song.isNew &&
+    val isOnlineOnly = song.isOnline && !isInLibrary
+    if (!isLiked && !isInLibrary && !isOnlineOnly && !isDownloaded && !(showExplicit && song.isExplicit) && !song.isNew &&
         !song.isLive
     ) {
         return
@@ -180,6 +182,14 @@ fun SongStatusBadges(
                 contentDescription = stringResource(Res.string.saved_to_library),
                 tint = Color.Unspecified,
                 modifier = Modifier.offset(y = 1.dp).size(10.dp),
+            )
+        }
+        if (isOnlineOnly) {
+            Icon(
+                imageVector = SongStatusIcons.Online,
+                contentDescription = stringResource(Res.string.song_not_in_library_description),
+                tint = Color.Unspecified,
+                modifier = Modifier.offset(y = 1.dp).size(11.dp),
             )
         }
         if (isDownloaded) {

@@ -85,6 +85,7 @@ internal fun OctoClient.toSongItem(song: OctoSong): SongItem =
         year = song.year,
         trackNumber = song.track,
         genre = song.genre,
+        isOnline = song.isExternal,
     )
 
 internal fun OctoClient.toAlbumItem(album: OctoAlbum): AlbumItem =
