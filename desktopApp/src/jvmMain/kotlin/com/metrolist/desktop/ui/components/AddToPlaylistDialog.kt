@@ -7,7 +7,6 @@
 
 package com.metrolist.desktop.ui.components
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,10 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.Surface
@@ -35,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.metrolist.desktop.state.app.AppState
-import com.metrolist.desktop.state.app.UiState
 import com.metrolist.desktop.state.auth.AuthState
 import com.metrolist.desktop.state.content.LibraryContentState
 import com.metrolist.desktop.state.playback.PlayerState
@@ -51,8 +46,6 @@ import com.metrolist.shared.generated.resources.playlist_add_progress
 import com.metrolist.shared.generated.resources.playlist_add_stopped
 import com.metrolist.shared.generated.resources.playlist_add_uncertain
 import com.metrolist.shared.generated.resources.playlist_create_action
-import com.metrolist.shared.generated.resources.sign_in
-import com.metrolist.shared.generated.resources.sign_in_to_add_playlists
 import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.exactSongCount
 import com.metrolist.shared.model.sortedForPlaylistPicker
@@ -66,8 +59,6 @@ import com.metrolist.shared.ui.components.PlaylistChoice
 import com.metrolist.shared.ui.components.PlaylistChooserContent
 import com.metrolist.shared.ui.components.PopupVisibility
 import com.metrolist.shared.ui.components.libraryArtwork
-import com.metrolist.shared.ui.icons.MetrolistIcons
-import com.metrolist.shared.ui.theme.MdSpacing
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.stringResource
@@ -220,35 +211,6 @@ fun AddToPlaylistDialog() {
                             )
                         }
                         when {
-                            !AuthState.isSignedIn && !PlayerState.isUserPlaylistsLoading && playlists.isEmpty() -> {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = MdSpacing.sm),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(MdSpacing.sm),
-                                ) {
-                                    Icon(
-                                        MetrolistIcons.Outlined.AccountCircle,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(40.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                    )
-                                    Text(
-                                        stringResource(Res.string.sign_in_to_add_playlists),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Button(
-                                        onClick = {
-                                            dismiss()
-                                            UiState.showSignIn = true
-                                            UiState.showSwitchChannel = false
-                                        },
-                                        shapes = ButtonDefaults.shapes(),
-                                    ) {
-                                        Text(stringResource(Res.string.sign_in))
-                                    }
-                                }
-                            }
-
                             PlayerState.isUserPlaylistsLoading -> {
                                 Box(Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) {
                                     ContainedLoadingIndicator()

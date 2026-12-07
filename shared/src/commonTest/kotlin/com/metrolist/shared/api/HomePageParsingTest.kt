@@ -644,17 +644,14 @@ class HomePageParsingTest {
                             .getHomeSectionsContinuation("next-page", loadAllPages = false)
                     assertEquals(sections, visible(continued))
 
-                    val restored = HomeUiState(data = page.sections, sections = page.sections).withoutBlockedContent()
-                    assertEquals(source, restored.sections.single { it.title == "Your shows" })
-                    Settings.shared.hidePodcasts = true
+                    // Podcasts are always hidden with an Octo server.
                     assertTrue(
-                        restored
+                        HomeUiState(data = page.sections, sections = page.sections)
                             .withoutBlockedContent()
                             .sections
                             .flatMap { it.items }
                             .none { it is PodcastItem },
                     )
-                    Settings.shared.hidePodcasts = false
                 }
             }
         }

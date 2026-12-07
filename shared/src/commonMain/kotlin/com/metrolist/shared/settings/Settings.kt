@@ -377,13 +377,17 @@ class Settings(
     var lastResolvedContentLanguage by preference("")
     var hideExplicit by preference(false)
     var explicitOnly by preference(ExplicitOnlyKey, false)
-    var hideVideoSongs by preference(false)
+
+    // Octo serves no music videos or podcasts, so the YouTube switches for them stay hidden and fixed.
+    val hideVideoSongs: Boolean get() = true
     var hideNonMusicalVideos by preference(HideNonMusicalVideosKey, false)
-    var hidePodcasts by preference(false)
+    val hidePodcasts: Boolean get() = true
     var hidePlaylistRecommendations by preference(HidePlaylistRecommendationsKey, false)
     var hideShortSongs by preference(HideShortSongsKey, false)
     var minimumSongDurationSeconds by preference(MinimumSongDurationSecondsKey, 30)
-    var blockAiSlopArtists by preference(BlockAiSlopArtistsKey, true)
+
+    // The AI artist blocklist lists YouTube channels and handles, which Octo artists never match.
+    val blockAiSlopArtists: Boolean get() = false
     var aiSlopBlocklistCache by blobPreference(AiSlopBlocklistCacheKey)
     var aiSlopBlocklistUpdatedAt by preference(AiSlopBlocklistUpdatedAtKey, 0L)
     var knownUploadIdsJson by preference(KnownUploadIdsJsonKey, "")
@@ -570,7 +574,9 @@ class Settings(
     var lyricsAutoScroll by preference(true)
     var lyricsProviderOrder by preference(LyricsProvider.userConfigurable.joinToString(",") { it.name })
     var lyricsEnabledProviders by preference("")
-    var lyricsYoutubeCaptionsEnabled by preference(LyricsYoutubeCaptionsEnabledKey, true)
+
+    // YouTube captions are looked up by YouTube video ID, which Octo songs do not have.
+    val lyricsYoutubeCaptionsEnabled: Boolean get() = false
     var preferWordSyncedLyrics by preference(PreferWordSyncedLyricsKey, true)
     var canvasContentOrder by preference(CanvasContentOrderKey, "YOUTUBE_MUSIC_VIDEO,SPOTIFY_CANVAS,APPLE_MUSIC")
     var canvasEnabledSources by preference(CanvasEnabledSourcesKey, "")
@@ -826,7 +832,9 @@ class Settings(
     var animatedArtworkCacheSize by preference(AnimatedArtworkCacheSizeKey, 2048)
 
     var musicVideoCacheJson by preference(MusicVideoCacheJsonKey, "{}")
-    var musicVideoPlaybackEnabled by preference(MusicVideoPlaybackEnabledKey, true)
+
+    // Octo songs have no YouTube music videos to switch to.
+    val musicVideoPlaybackEnabled: Boolean get() = false
     var musicVideoQuality by preference(MusicVideoQualityKey, MusicVideoQuality.AUTO)
     var youtubeCanvasQuality by preference(YouTubeCanvasQualityKey, MusicVideoQuality.P480)
     var youtubeCanvasMode by preference(YouTubeCanvasModeKey, YouTubeCanvasMode.SHORT_CLIPS)
@@ -1597,6 +1605,12 @@ internal val retiredPortableSettingTypes =
         "sideMenuWelcomeSeen" to SettingType.BOOLEAN,
         "androidMiniPlayerVisible" to SettingType.BOOLEAN,
         "enableGoogleCast" to SettingType.BOOLEAN,
+        // Fixed for the Octo server; backups made before still carry them.
+        "hideVideoSongs" to SettingType.BOOLEAN,
+        "hidePodcasts" to SettingType.BOOLEAN,
+        BlockAiSlopArtistsKey to SettingType.BOOLEAN,
+        MusicVideoPlaybackEnabledKey to SettingType.BOOLEAN,
+        LyricsYoutubeCaptionsEnabledKey to SettingType.BOOLEAN,
     )
 
 private fun PortableSetting.isValidValue(): Boolean =

@@ -4,13 +4,9 @@ import androidx.compose.runtime.Composable
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.add_to_playlist
 import com.metrolist.shared.generated.resources.adjust_audio_equalizer
-import com.metrolist.shared.generated.resources.allow_song_to_be_liked_again
 import com.metrolist.shared.generated.resources.block_artist
-import com.metrolist.shared.generated.resources.dislike_song
-import com.metrolist.shared.generated.resources.dislike_this_song_on_youtube_music
 import com.metrolist.shared.generated.resources.equalizer
 import com.metrolist.shared.generated.resources.playback_speed
-import com.metrolist.shared.generated.resources.remove_dislike
 import com.metrolist.shared.generated.resources.share
 import com.metrolist.shared.generated.resources.start_radio
 import com.metrolist.shared.generated.resources.suggest_to_host
@@ -44,29 +40,15 @@ fun songPrimaryActions(
         },
     )
 
+// Octo has no dislikes: disliking only unstarred the song, which Unlike already does, so the action stays hidden.
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun dislikeMenuAction(
     isDisliked: Boolean,
     onDismiss: () -> Unit,
     onDislike: (() -> Unit)?,
     showDescription: Boolean = false,
-): PlayerMenuAction? =
-    onDislike?.let {
-        action(
-            if (isDisliked) MetrolistIcons.Filled.ThumbDown else MetrolistIcons.Outlined.ThumbDown,
-            stringResource(if (isDisliked) Res.string.remove_dislike else Res.string.dislike_song),
-            onDismiss,
-            it,
-            description =
-                if (showDescription) {
-                    stringResource(
-                        if (isDisliked) Res.string.allow_song_to_be_liked_again else Res.string.dislike_this_song_on_youtube_music,
-                    )
-                } else {
-                    null
-                },
-        )
-    }
+): PlayerMenuAction? = null
 
 @Composable
 fun blockArtistMenuAction(

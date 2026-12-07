@@ -526,7 +526,6 @@ internal class AutomotiveMediaLibrary(
                 folder(AutomotiveMediaIds.DOWNLOADS, context.getString(R.string.downloads)),
                 folder(AutomotiveMediaIds.TOP, context.getString(R.string.my_top_100)),
                 folder(AutomotiveMediaIds.CACHED, context.getString(R.string.cached_playlist)),
-                folder(AutomotiveMediaIds.UPLOADED, context.getString(R.string.uploaded_playlist_name)),
                 folder(AutomotiveMediaIds.SONGS, context.getString(R.string.songs)),
                 folder(AutomotiveMediaIds.ALBUMS, context.getString(R.string.albums), MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS),
                 folder(AutomotiveMediaIds.ARTISTS, context.getString(R.string.artists), MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS),
@@ -536,7 +535,6 @@ internal class AutomotiveMediaLibrary(
                     context.getString(R.string.youtube_playlists),
                     MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS,
                 ),
-                folder(AutomotiveMediaIds.PODCASTS, context.getString(R.string.podcasts)),
             )
     }
 
