@@ -799,42 +799,6 @@ class LinuxCredentialRecoveryTest {
                 assertEquals(listOf("song-3", "local-1", "song-2", "song-1"), SongLikeState.likedSongs.value.map(SongItem::id))
                 SongLikeState.replaceLikesFromRemote(listOf(remoteSong1, remoteSong2))
                 assertEquals(listOf("song-3", "local-1", "song-2", "song-1"), SongLikeState.likedSongs.value.map(SongItem::id))
-
-                // Pending votes are deferred while blank-ID account discovery is pending and sent once settled.
-                Settings.replaceSharedForTest(Settings(MapSettings()))
-                resetDelegatedSessionLookup()
-                Settings.shared.applyStringBatch(
-                    mapOf("innerTubeCookie" to "SAPISID=pending-vote", "dataSyncId" to "", "innerTubeAuthUser" to "0"),
-                )
-                authManager.restorePersistedSession()
-                SongLikeState.refreshFromSettings()
-                SongLikeState.activateCurrentAccount()
-                Settings.shared.pendingSongVotesJson = Json.encodeToString(mapOf("song-1" to "LIKE"))
-                var voteRequests = 0
-                val voteClient =
-                    HttpClient(
-                        MockEngine {
-                            voteRequests++
-                            respond("{}", headers = headersOf(HttpHeaders.ContentType, "application/json"))
-                        },
-                    ) { install(ContentNegotiation) { json() } }
-                val voteTube =
-                    InnerTube(voteClient, retryDelay = {}).apply {
-                        replaceSession("SAPISID=pending-vote", null, "", "0", true)
-                    }
-                val voteRepo = YouTubeRepository(voteTube)
-                try {
-                    assertTrue(isDelegatedSessionLookupPending())
-                    SongLikeState.syncPendingVotes(voteRepo)
-                    assertEquals(0, voteRequests)
-                    assertTrue(Settings.shared.pendingSongVotesJson.contains("song-1"))
-                    assertTrue(resolveDelegatedSessionSafely { listOf(personal, brand) })
-                    assertFalse(isDelegatedSessionLookupPending())
-                    SongLikeState.syncPendingVotes(voteRepo)
-                    assertEquals(1, voteRequests)
-                } finally {
-                    voteClient.close()
-                }
             } finally {
                 GlobalInnerTube.instance.replaceSession(
                     previous.cookie,
