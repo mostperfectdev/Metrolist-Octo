@@ -161,8 +161,7 @@ internal fun HomeViewModel.HomeUiState.forDesktopDiscovery(): HomeViewModel.Home
         sections
             .filter {
                 it.isDesktopHomeDiscoverySection(userPlaylistIds) && it.browseId?.startsWith(OCTO_LIBRARY_SHELF_PREFIX) != true
-            }
-            .map { section ->
+            }.map { section ->
                 section.copy(
                     items =
                         section.items.filterNot {
