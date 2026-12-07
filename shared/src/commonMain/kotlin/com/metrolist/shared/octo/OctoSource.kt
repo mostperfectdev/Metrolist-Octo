@@ -52,6 +52,8 @@ import org.jetbrains.compose.resources.getString
 
 private const val SEARCH_PAGE_SIZE = 40
 private const val SEARCH_CONTINUATION_PREFIX = "octo-offset:"
+private const val RADIO_PAGE_SIZE = 50
+private const val RADIO_CONTINUATION_PREFIX = "octo-radio:"
 
 // Subsonic servers cap a page at 500; the cap on the whole keeps a runaway server from filling the database.
 private const val LIBRARY_PAGE_SIZE = 500
@@ -423,10 +425,27 @@ class OctoSource(
     suspend fun radio(songId: String): RadioQueuePage {
         val octo = client()
         val seed = optional { octo.song(songId) }
-        val similar = octo.similarSongs(songId, 50).filter { it.id != songId }
+        val similar = octo.similarSongs(songId, RADIO_PAGE_SIZE).filter { it.id != songId }
         val songs = listOfNotNull(seed) + similar
-        return RadioQueuePage(songs.map(octo::toSongItem), chips = emptyList())
+        return RadioQueuePage(songs.map(octo::toSongItem), chips = emptyList(), continuation = radioContinuation(songId, similar))
     }
+
+    /**
+     * The next batch of a radio, so a station keeps playing: songs like the last one the previous batch ended on.
+     * The queue drops songs it already holds, and a token it has seen before ends the radio.
+     */
+    suspend fun continueRadio(continuation: String): RadioQueuePage {
+        val seedId = continuation.removePrefix(RADIO_CONTINUATION_PREFIX).takeIf { it != continuation && it.isNotBlank() }
+        if (seedId == null) return RadioQueuePage(emptyList(), chips = emptyList())
+        val octo = client()
+        val similar = octo.similarSongs(seedId, RADIO_PAGE_SIZE).filter { it.id != seedId }
+        return RadioQueuePage(similar.map(octo::toSongItem), chips = emptyList(), continuation = radioContinuation(seedId, similar))
+    }
+
+    private fun radioContinuation(
+        seedId: String,
+        songs: List<OctoSong>,
+    ): String? = songs.lastOrNull { it.id != seedId }?.let { "$RADIO_CONTINUATION_PREFIX${it.id}" }
 
     suspend fun artistRadio(artistId: String): List<SongItem> {
         val octo = client()
