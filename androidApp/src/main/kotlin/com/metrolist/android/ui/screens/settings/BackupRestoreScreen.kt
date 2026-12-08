@@ -124,6 +124,7 @@ import com.metrolist.shared.generated.resources.import_connect_deezer_account
 import com.metrolist.shared.generated.resources.import_connect_spotify_account
 import com.metrolist.shared.generated.resources.import_connect_tidal_account
 import com.metrolist.shared.generated.resources.import_destination_favorites
+import com.metrolist.shared.generated.resources.import_destination_octo_playlist
 import com.metrolist.shared.generated.resources.import_duplicate_playlist_import_anyway
 import com.metrolist.shared.generated.resources.import_duplicate_playlist_message
 import com.metrolist.shared.generated.resources.import_duplicate_playlist_skip
@@ -169,7 +170,6 @@ import com.metrolist.shared.generated.resources.liked_songs
 import com.metrolist.shared.generated.resources.local_playlist
 import com.metrolist.shared.generated.resources.n_song
 import com.metrolist.shared.generated.resources.octo_import_handoff
-import com.metrolist.shared.generated.resources.octo_import_handoff_description
 import com.metrolist.shared.generated.resources.or_choose_existing_playlist
 import com.metrolist.shared.generated.resources.playlist
 import com.metrolist.shared.generated.resources.playlist_imports_title
@@ -193,7 +193,6 @@ import com.metrolist.shared.generated.resources.restore_stage_validating_databas
 import com.metrolist.shared.generated.resources.restore_stage_verifying_database
 import com.metrolist.shared.generated.resources.spotify_import_skipped_playlists
 import com.metrolist.shared.generated.resources.unknown
-import com.metrolist.shared.generated.resources.youtube_music
 import com.metrolist.shared.playlistimport.AppleMusicPlaylistImporter
 import com.metrolist.shared.playlistimport.CsvColumnMapping
 import com.metrolist.shared.playlistimport.ImportErrorKey
@@ -212,6 +211,7 @@ import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.tidalimport.TidalImportManager
 import com.metrolist.shared.ui.components.AlertDialog
 import com.metrolist.shared.ui.components.ExpressiveFilterChip
+import com.metrolist.shared.ui.components.ImportDestinationNote
 import com.metrolist.shared.ui.components.PopupContent
 import com.metrolist.shared.ui.components.PopupVisibility
 import com.metrolist.shared.ui.menu.CsvColumnMappingDialog
@@ -1152,6 +1152,14 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                     returnToInput?.invoke()
                 }
             }
+            val chosenDestination =
+                selectedDestinationPlaylist?.let(PlaylistImportManager.Destination::EXISTING)
+                    ?: when (destinationType) {
+                        DestinationType.FAVORITES -> PlaylistImportManager.Destination.Favorites
+                        DestinationType.SYNCED -> PlaylistImportManager.Destination.NewSynced
+                        DestinationType.OCTO_IMPORT -> PlaylistImportManager.Destination.OctoImport
+                        DestinationType.LOCAL -> PlaylistImportManager.Destination.NewLocal
+                    }
             AdaptiveModalBottomSheet(
                 onDismissRequest = onBack,
                 sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
@@ -1224,7 +1232,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                                             selectedDestinationPlaylist = null
                                             destinationType = DestinationType.SYNCED
                                         },
-                                        label = { Text(stringResource(Res.string.youtube_music)) },
+                                        label = { Text(stringResource(Res.string.import_destination_octo_playlist)) },
                                     )
                                 }
                                 if (octoImportAvailable) {
@@ -1239,14 +1247,8 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                                 }
                             }
                         }
-                        if (selectedDestinationPlaylist == null && destinationType == DestinationType.OCTO_IMPORT) {
-                            item {
-                                Text(
-                                    stringResource(Res.string.octo_import_handoff_description),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                        item {
+                            ImportDestinationNote(chosenDestination)
                         }
                         if (editablePlaylists.isNotEmpty()) {
                             item {
@@ -1295,30 +1297,8 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                                     destinationType == DestinationType.FAVORITES ||
                                     customPlaylistTitle.text.isNotBlank(),
                             onClick = {
-                                val destination =
-                                    when {
-                                        selectedDestinationPlaylist != null -> {
-                                            PlaylistImportManager.Destination.EXISTING(selectedDestinationPlaylist!!)
-                                        }
-
-                                        destinationType == DestinationType.FAVORITES -> {
-                                            PlaylistImportManager.Destination.Favorites
-                                        }
-
-                                        destinationType == DestinationType.SYNCED -> {
-                                            PlaylistImportManager.Destination.NewSynced
-                                        }
-
-                                        destinationType == DestinationType.OCTO_IMPORT -> {
-                                            PlaylistImportManager.Destination.OctoImport
-                                        }
-
-                                        else -> {
-                                            PlaylistImportManager.Destination.NewLocal
-                                        }
-                                    }
                                 showDestinationPicker = false
-                                startUnifiedImport(data, destination)
+                                startUnifiedImport(data, chosenDestination)
                             },
                             shapes = ButtonDefaults.shapes(),
                         ) {

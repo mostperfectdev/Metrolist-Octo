@@ -104,6 +104,7 @@ import com.metrolist.shared.generated.resources.import_connect_deezer_account
 import com.metrolist.shared.generated.resources.import_connect_spotify_account
 import com.metrolist.shared.generated.resources.import_connect_tidal_account
 import com.metrolist.shared.generated.resources.import_destination_favorites
+import com.metrolist.shared.generated.resources.import_destination_octo_playlist
 import com.metrolist.shared.generated.resources.import_duplicate_playlist_import_anyway
 import com.metrolist.shared.generated.resources.import_duplicate_playlist_message
 import com.metrolist.shared.generated.resources.import_duplicate_playlist_skip
@@ -145,7 +146,6 @@ import com.metrolist.shared.generated.resources.local_playlist
 import com.metrolist.shared.generated.resources.menu_paste
 import com.metrolist.shared.generated.resources.n_song
 import com.metrolist.shared.generated.resources.octo_import_handoff
-import com.metrolist.shared.generated.resources.octo_import_handoff_description
 import com.metrolist.shared.generated.resources.or
 import com.metrolist.shared.generated.resources.or_choose_existing_playlist
 import com.metrolist.shared.generated.resources.playlist_imports_title
@@ -159,7 +159,6 @@ import com.metrolist.shared.generated.resources.restore_failed
 import com.metrolist.shared.generated.resources.restore_replaces_data
 import com.metrolist.shared.generated.resources.restoring_backup
 import com.metrolist.shared.generated.resources.sensitive_backup
-import com.metrolist.shared.generated.resources.youtube_music
 import com.metrolist.shared.playlistimport.ImportErrorKey
 import com.metrolist.shared.playlistimport.ImportException
 import com.metrolist.shared.playlistimport.ImportProgressState
@@ -177,6 +176,7 @@ import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.ui.components.AlertDialog
 import com.metrolist.shared.ui.components.Dialog
 import com.metrolist.shared.ui.components.ExpressiveFilterChip
+import com.metrolist.shared.ui.components.ImportDestinationNote
 import com.metrolist.shared.ui.components.PopupContent
 import com.metrolist.shared.ui.components.PopupVisibility
 import com.metrolist.shared.ui.menu.CsvColumnMappingDialog
@@ -1142,6 +1142,14 @@ fun BackupRestoreSettingsScreen(colorScheme: ColorScheme) {
                 destinationType = DesktopDestinationType.OCTO_IMPORT
             }
         }
+        val chosenDestination =
+            selectedDestinationPlaylist?.let(PlaylistImportManager.Destination::EXISTING)
+                ?: when (destinationType) {
+                    DesktopDestinationType.LOCAL -> PlaylistImportManager.Destination.NewLocal
+                    DesktopDestinationType.FAVORITES -> PlaylistImportManager.Destination.Favorites
+                    DesktopDestinationType.SYNCED -> PlaylistImportManager.Destination.NewSynced
+                    DesktopDestinationType.OCTO_IMPORT -> PlaylistImportManager.Destination.OctoImport
+                }
         AlertDialog(
             onDismissRequest = {
                 showDestinationPicker = false
@@ -1203,7 +1211,7 @@ fun BackupRestoreSettingsScreen(colorScheme: ColorScheme) {
                                     selectedDestinationPlaylist = null
                                     destinationType = DesktopDestinationType.SYNCED
                                 },
-                                label = { Text(stringResource(Res.string.youtube_music)) },
+                                label = { Text(stringResource(Res.string.import_destination_octo_playlist)) },
                             )
                         }
                         if (octoImportAvailable) {
@@ -1217,13 +1225,7 @@ fun BackupRestoreSettingsScreen(colorScheme: ColorScheme) {
                             )
                         }
                     }
-                    if (selectedDestinationPlaylist == null && destinationType == DesktopDestinationType.OCTO_IMPORT) {
-                        Text(
-                            stringResource(Res.string.octo_import_handoff_description),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    ImportDestinationNote(chosenDestination)
 
                     if (editablePlaylists.isNotEmpty()) {
                         Text(
@@ -1260,18 +1262,10 @@ fun BackupRestoreSettingsScreen(colorScheme: ColorScheme) {
                 Button(
                     enabled = !isBusy,
                     onClick = {
-                        val destination =
-                            selectedDestinationPlaylist?.let(PlaylistImportManager.Destination::EXISTING)
-                                ?: when (destinationType) {
-                                    DesktopDestinationType.LOCAL -> PlaylistImportManager.Destination.NewLocal
-                                    DesktopDestinationType.FAVORITES -> PlaylistImportManager.Destination.Favorites
-                                    DesktopDestinationType.SYNCED -> PlaylistImportManager.Destination.NewSynced
-                                    DesktopDestinationType.OCTO_IMPORT -> PlaylistImportManager.Destination.OctoImport
-                                }
                         showDestinationPicker = false
                         pendingImportData = null
                         selectedDestinationPlaylist = null
-                        startUnifiedImport(data, destination)
+                        startUnifiedImport(data, chosenDestination)
                     },
                     shapes = ButtonDefaults.shapes(),
                 ) {
