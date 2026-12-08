@@ -350,6 +350,19 @@ class OctoClient(
 
     suspend fun playlist(id: String): OctoPlaylist = require("getPlaylist", listOf("id" to id), "playlist", OctoPlaylist.serializer())
 
+    /**
+     * More songs of a station (octoStations): its own songs first, then new songs of its kind for as long as it is asked,
+     * none of the `after` ids. They go in the form so a long queue does not overflow the URL.
+     */
+    suspend fun stationSongs(
+        id: String,
+        count: Int,
+        after: List<String>,
+    ): List<OctoSong> =
+        call("getStationSongs", listOf("id" to id, "count" to "$count"), form = after.map { "after" to it })["stationSongs"]
+            ?.let { json.decodeFromJsonElement(OctoPlaylist.serializer(), it).entry }
+            .orEmpty()
+
     /** Songs like the given one. `octoMix=client` asks Octo for its own order of fit; other servers ignore it. */
     suspend fun similarSongs(
         id: String,

@@ -94,6 +94,7 @@ import com.metrolist.shared.octo.OCTO_GENRES_BROWSE_ID
 import com.metrolist.shared.octo.OCTO_LIBRARY_SHELF_PREFIX
 import com.metrolist.shared.octo.OCTO_PLAYLIST_TRACKS
 import com.metrolist.shared.octo.OctoIds
+import com.metrolist.shared.octo.OctoPlaylistContent
 import com.metrolist.shared.octo.OctoSession
 import com.metrolist.shared.octo.OctoSource
 import com.metrolist.shared.playlist.LibraryDeletionTracker
@@ -152,6 +153,9 @@ internal const val SMALL_RESPONSE_LIMIT = 2 * 1024 * 1024
 internal const val PLAYER_NEXT_RESPONSE_LIMIT = 4 * 1024 * 1024
 internal const val FEED_RESPONSE_LIMIT = 16 * 1024 * 1024
 private const val PLAYLIST_EDITABILITY_CONCURRENCY = 6
+
+// How many of the newest loaded songs a station is told about, the most Octo reads, so it never repeats them.
+private const val STATION_QUEUED_IDS = 200
 
 internal class YouTubeSessionExpiredException : Exception()
 
@@ -982,12 +986,12 @@ class YouTubeRepository(
                     )
                 }
         }
-        val sections =
+        val content =
             try {
                 if (playlistId.isLikedMusicPlaylist()) {
-                    octo.likedSongSections(getString(Res.string.liked_songs))
+                    OctoPlaylistContent(octo.likedSongSections(getString(Res.string.liked_songs)), stationContinuation = null)
                 } else {
-                    octo.playlistSections(playlistId)
+                    octo.playlistContent(playlistId)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1002,13 +1006,17 @@ class YouTubeRepository(
                     isOffline = true,
                 )
             }
+        val sections = content.sections
         return PlaylistPage(
             if (applyContentFilters) BlockedContent.filterItemSections(sections) else sections,
-            emptyList(),
+            listOfNotNull(content.stationContinuation?.let { ContinuationBranch(it, OCTO_PLAYLIST_TRACKS) }),
             emptySet(),
             requestSession,
         )
     }
+
+    // A station goes on for as long as it is asked, so its loaded pages are the whole of it.
+    private fun PlaylistPage.isStation(): Boolean = pending.any { octo.isStationContinuation(it.token) }
 
     private fun String.isLikedMusicPlaylist(): Boolean = this == "LM" || this == "VLLM"
 
@@ -1177,7 +1185,7 @@ class YouTubeRepository(
         if (!initial.hasMore) return initial.also { rememberPlaylistMembership(it, applyContentFilters) }
         // Mix continuations keep generating songs and never end, so the loaded pages are the whole mix.
         val header = initial.sections["header"]?.filterIsInstance<PlaylistItem>()?.firstOrNull()
-        if (header?.id?.isMixPlaylistId() == true) {
+        if (header?.id?.isMixPlaylistId() == true || initial.isStation()) {
             requireCurrentSession(initial.session)
             return initial.copy(pending = emptyList())
         }
@@ -1204,7 +1212,7 @@ class YouTubeRepository(
         flow {
             var page = initial
             emit(page)
-            while (page.hasMore) {
+            while (page.hasMore && !page.isStation()) {
                 page = loadPlaylistPage(page, applyContentFilters)
                 emit(page)
             }
@@ -1270,6 +1278,14 @@ class YouTubeRepository(
 
     private suspend fun loadUnfilteredPlaylistPage(page: PlaylistPage): PlaylistPage {
         val branch = page.pending.firstOrNull() ?: return page
+        if (octo.isStationContinuation(branch.token)) {
+            val songs = octo.stationSongs(branch.token, page.songs.map(SongItem::id).takeLast(STATION_QUEUED_IDS))
+            return page.copy(
+                sections = linkedMapOf((branch.sectionTitle ?: OCTO_PLAYLIST_TRACKS) to songs),
+                pending = if (songs.isEmpty()) page.pending.drop(1) else page.pending,
+                continuation = PlaylistContinuation(page.continuation.visitorData),
+            )
+        }
         val voteRevision = SongLikeState.voteObservationRevision()
         requireCurrentSession(page.session)
         val response =

@@ -83,7 +83,18 @@ internal const val OCTO_PLAYLIST_TRACKS = "Tracks"
 // Removing a song from a Subsonic playlist goes by its position, which stands in for YouTube's set-video id.
 private const val PLAYLIST_ENTRY_PREFIX = "octo-entry:"
 
+// A station playlist's continuation: getStationSongs keeps it going for as long as the app asks.
+private const val STATION_CONTINUATION_PREFIX = "octo-station:"
+private const val STATION_PAGE_SIZE = 50
+private const val STATION_GROUP = "station"
+
 internal fun octoPlaylistEntryIndex(setVideoId: String): Int? = setVideoId.removePrefix(PLAYLIST_ENTRY_PREFIX).toIntOrNull()
+
+/** A playlist's sections, and the token that keeps it going when it is a station. */
+class OctoPlaylistContent(
+    val sections: Map<String, List<YTItem>>,
+    val stationContinuation: String?,
+)
 
 /** Reads Octo's catalog into the app's models. Every call needs a configured server. */
 class OctoSource(
@@ -407,17 +418,40 @@ class OctoSource(
     }
 
     /** A playlist as the section map YouTubeRepository's playlist pages carry: its header item and its tracks. */
-    suspend fun playlistSections(playlistId: String): Map<String, List<YTItem>> {
+    suspend fun playlistSections(playlistId: String): Map<String, List<YTItem>> = playlistContent(playlistId).sections
+
+    /** A playlist's sections, and for one of Octo's stations on a server that keeps stations going, its continuation. */
+    suspend fun playlistContent(playlistId: String): OctoPlaylistContent {
         val octo = client()
         val playlist = octo.playlist(OctoIds.playlistId(playlistId))
         val tracks =
             playlist.entry.mapIndexed { index, song ->
                 octo.toSongItem(song).copy(playlistSetVideoId = "$PLAYLIST_ENTRY_PREFIX$index", playlistAddedOrder = index)
             }
-        return linkedMapOf(
-            OCTO_PLAYLIST_HEADER to listOf(octo.toPlaylistItem(playlist).copy(songCount = tracks.size.toString())),
-            OCTO_PLAYLIST_TRACKS to tracks,
+        val endless = playlist.octoGroup == STATION_GROUP && optional { OCTO_STATIONS in extensions(octo) } == true
+        return OctoPlaylistContent(
+            sections =
+                linkedMapOf(
+                    OCTO_PLAYLIST_HEADER to listOf(octo.toPlaylistItem(playlist).copy(songCount = tracks.size.toString())),
+                    OCTO_PLAYLIST_TRACKS to tracks,
+                ),
+            stationContinuation = "$STATION_CONTINUATION_PREFIX${playlist.id}".takeIf { endless },
         )
+    }
+
+    fun isStationContinuation(token: String): Boolean = token.startsWith(STATION_CONTINUATION_PREFIX)
+
+    /** The station's next songs after the ones already loaded, or none once it has nothing new. */
+    suspend fun stationSongs(
+        continuation: String,
+        loadedIds: List<String>,
+    ): List<SongItem> {
+        val stationId = continuation.removePrefix(STATION_CONTINUATION_PREFIX)
+        val octo = client()
+        return octo.stationSongs(stationId, STATION_PAGE_SIZE, loadedIds).mapIndexed { index, song ->
+            val position = loadedIds.size + index
+            octo.toSongItem(song).copy(playlistSetVideoId = "$PLAYLIST_ENTRY_PREFIX$position", playlistAddedOrder = position)
+        }
     }
 
     /**
