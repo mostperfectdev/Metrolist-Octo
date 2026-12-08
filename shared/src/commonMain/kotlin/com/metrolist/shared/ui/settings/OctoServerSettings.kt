@@ -78,17 +78,21 @@ internal fun SettingsPageRegistryBuilder.octoServerGroup() {
         text(
             id = "octoServerAddress",
             title = stringResource(Res.string.octo_server_address),
+            description = address.ifBlank { null },
             value = address,
             placeholder = stringResource(Res.string.octo_server_address_placeholder),
         ) { address = it.trim() }
         text(
             id = "octoUsername",
             title = stringResource(Res.string.username),
+            description = username.ifBlank { null },
             value = username,
         ) { username = it.trim() }
         text(
             id = "octoPassword",
             title = stringResource(Res.string.password),
+            // Masked so a typed password is visible as entered without showing it.
+            description = "\u2022".repeat(password.length).ifBlank { null },
             value = password,
             secret = true,
         ) { password = it }
