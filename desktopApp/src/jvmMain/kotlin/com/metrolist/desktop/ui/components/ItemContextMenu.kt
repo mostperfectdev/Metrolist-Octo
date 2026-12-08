@@ -416,7 +416,7 @@ fun AlbumContextMenu(
             isPinned = isPinned,
             onPlay = playbackActions::play,
             onShuffle = playbackActions::shuffle,
-            onShare = { AppState.copyToClipboard(ShareUrls.album(album.id)) },
+            onShare = { AppState.copyToClipboard(ShareUrls.album(album)) },
             onPlayNext = playbackActions::playNext,
             onAddToQueue = playbackActions::addToQueue,
             onAddToPlaylist = { withMediaSongs(album, songs) { PlayerState.showAddToPlaylistSongs = it } },
@@ -461,7 +461,7 @@ fun ArtistContextMenu(
             isSubscribed = isSubscribed,
             onPlay = playbackActions::play,
             onShuffle = playbackActions::shuffle,
-            onShare = { AppState.copyToClipboard(ShareUrls.artist(artist.id)) },
+            onShare = { AppState.copyToClipboard(ShareUrls.artist(artist)) },
             onPlayNext = playbackActions::playNext,
             onAddToQueue = playbackActions::addToQueue,
             onTogglePin = {
@@ -594,7 +594,7 @@ fun PlaylistContextMenu(
                 if (isLocal) {
                     null
                 } else {
-                    { AppState.copyToClipboard(ShareUrls.playlist(playlist.id)) }
+                    { AppState.copyToClipboard(ShareUrls.playlist(playlist)) }
                 },
             onPlayNext = {
                 launchTrackedMenuQueueAction(playlist, actionSongs, playback, MediaMenuPlaybackActions::playNext)
@@ -918,7 +918,7 @@ private fun showAddToPlaylist(song: SongItem) {
 }
 
 private fun shareSong(song: SongItem) {
-    AppState.copyToClipboard(ShareUrls.song(song.id))
+    AppState.copyToClipboard(ShareUrls.song(song))
 }
 
 private fun suggestToHost(song: SongItem) {

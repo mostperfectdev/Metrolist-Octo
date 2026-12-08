@@ -591,8 +591,7 @@ fun PlayerMenuPanel(
                 onShare =
                     currentTrack?.let { track ->
                         {
-                            val url = ShareUrls.song(track.id)
-                            AppState.shareLink(url, track.title)
+                            AppState.copyToClipboard(ShareUrls.song(track))
                         }
                     },
             ),

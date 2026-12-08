@@ -608,7 +608,7 @@ fun SearchScreen(
                 val shareIntent =
                     Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, ShareUrls.song(song.id))
+                        putExtra(Intent.EXTRA_TEXT, ShareUrls.song(song))
                     }
                 val chooser = Intent.createChooser(shareIntent, shareSongText)
                 chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -640,7 +640,7 @@ fun SearchScreen(
             },
             onShare = {
                 showAlbumMenu = null
-                context.copyToClipboard(albumLinkText, ShareUrls.album(album.id))
+                context.copyToClipboard(albumLinkText, ShareUrls.album(album))
             },
         )
     }
@@ -659,7 +659,7 @@ fun SearchScreen(
             },
             onShare = {
                 showArtistMenu = null
-                context.copyToClipboard(artistLinkText, ShareUrls.artist(artist.id))
+                context.copyToClipboard(artistLinkText, ShareUrls.artist(artist))
             },
         )
     }
@@ -703,7 +703,7 @@ fun SearchScreen(
                 showPlaylistMenu = null
                 context.copyToClipboard(
                     playlistLinkText,
-                    ShareUrls.playlist(playlist.id),
+                    ShareUrls.playlist(playlist),
                 )
             },
         )

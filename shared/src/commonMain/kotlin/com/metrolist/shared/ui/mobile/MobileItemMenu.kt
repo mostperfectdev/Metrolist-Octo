@@ -205,10 +205,10 @@ internal fun MobileItemMenu(
                             onDislike = { playerSession.toggleDislike(song) },
                             onStartRadio = { playbackController.startRadio(song) },
                             onShare = {
-                                (onShareText ?: onCopyText).invoke(ShareUrls.song(song.id))
+                                (onShareText ?: onCopyText).invoke(ShareUrls.song(song))
                             },
                             onAltShare = {
-                                onCopyText(ShareUrls.song(song.id))
+                                onCopyText(ShareUrls.song(song))
                             },
                             onPlayNext = { playbackController.playNext(listOf(song)) },
                             onAddToQueue = { playbackController.addToQueue(listOf(song)) },
@@ -330,7 +330,7 @@ internal fun MobileItemMenu(
                                 } else {
                                     {
                                         onDismiss()
-                                        onCopyText(ShareUrls.playlist(item.id))
+                                        onCopyText(ShareUrls.playlist(item))
                                     }
                                 },
                             additionalActions =
@@ -425,7 +425,7 @@ internal fun MobileItemMenu(
                             onTogglePin = pin.toggle,
                             onShare = {
                                 onDismiss()
-                                onCopyText(ShareUrls.album(item.id))
+                                onCopyText(ShareUrls.album(item))
                             },
                             onGoToArtist = { artistId ->
                                 onDismiss()
@@ -474,7 +474,7 @@ internal fun MobileItemMenu(
                             onTogglePin = pin.toggle,
                             onShare = {
                                 onDismiss()
-                                onCopyText(ShareUrls.artist(item.id))
+                                onCopyText(ShareUrls.artist(item))
                             },
                         ),
                     )

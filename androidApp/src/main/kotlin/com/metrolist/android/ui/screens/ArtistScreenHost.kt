@@ -302,7 +302,7 @@ fun ArtistScreenHost(
                             Intent.createChooser(
                                 Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, ShareUrls.artist(artist.id))
+                                    putExtra(Intent.EXTRA_TEXT, ShareUrls.artist(artist))
                                 },
                                 shareArtistText,
                             ),
@@ -321,7 +321,7 @@ fun ArtistScreenHost(
                             Intent.createChooser(
                                 Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, ShareUrls.playlist(playlist.id))
+                                    putExtra(Intent.EXTRA_TEXT, ShareUrls.playlist(playlist))
                                 },
                                 sharePlaylistText,
                             ),
@@ -340,7 +340,7 @@ fun ArtistScreenHost(
                                 .createChooser(
                                     Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, ShareUrls.artist(artistId))
+                                        putExtra(Intent.EXTRA_TEXT, ShareUrls.artist(displayArtist))
                                     },
                                     shareArtistText,
                                 ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
@@ -360,7 +360,7 @@ fun ArtistScreenHost(
                                 .createChooser(
                                     Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, ShareUrls.album(album.id))
+                                        putExtra(Intent.EXTRA_TEXT, ShareUrls.album(album))
                                     },
                                     shareAlbumText,
                                 ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }

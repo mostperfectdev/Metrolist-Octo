@@ -18,7 +18,7 @@ object DiscordTemplateRenderer {
         val songUrl = if (songId.isNotEmpty()) "${DiscordDefaults.YOUTUBE_WATCH_URL}$songId" else ""
         val albumUrl =
             when {
-                albumId.isAlbumBrowseId() -> ShareUrls.album(albumId)
+                albumId.isAlbumBrowseId() -> ShareUrls.youtubeMusicAlbum(albumId)
                 albumId.isNotEmpty() -> "https://music.youtube.com/playlist?list=$albumId"
                 else -> songUrl
             }

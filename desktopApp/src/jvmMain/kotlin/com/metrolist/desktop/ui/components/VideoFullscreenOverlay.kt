@@ -768,11 +768,11 @@ private fun FullscreenVideoControls(
                                         },
                                         onShareClick = {
                                             onUserInteract()
-                                            AppState.shareLink(ShareUrls.song(track.id), track.title)
+                                            AppState.copyToClipboard(ShareUrls.song(track))
                                         },
                                         onAltShareClick = { onCopied ->
                                             onUserInteract()
-                                            AppState.shareLink(ShareUrls.song(track.id), track.title, onCopied)
+                                            AppState.copyToClipboard(ShareUrls.song(track), onCopied)
                                         },
                                         onMoreClick = {
                                             onUserInteract()
@@ -1112,7 +1112,7 @@ fun VideoContextMenu(
                 },
                 onClick = {
                     val sec = (PlayerState.player.currentPosition.value / 1000L).coerceAtLeast(0L)
-                    AppState.copyToClipboard(ShareUrls.song(track.id, startSeconds = sec))
+                    AppState.copyToClipboard(ShareUrls.youtubeMusicSong(track.id, startSeconds = sec))
                     onDismiss()
                 },
             )
