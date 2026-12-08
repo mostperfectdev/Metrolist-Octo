@@ -17,6 +17,7 @@ import com.metrolist.android.models.decodePersistPlayerState
 import com.metrolist.shared.api.PlaylistPage
 import com.metrolist.shared.cast.CastDevice
 import com.metrolist.shared.cast.CastState
+import com.metrolist.shared.cast.SonosSpeaker
 import com.metrolist.shared.deviceconnect.DcPlaybackAction
 import com.metrolist.shared.deviceconnect.DcPlaybackCommand
 import com.metrolist.shared.deviceconnect.DcSyncError
@@ -346,6 +347,9 @@ class PlayerConnection(
     private val _castState = MutableStateFlow(CastState())
     override val castState: StateFlow<CastState> = _castState.asStateFlow()
 
+    private val _sonosSpeakers = MutableStateFlow<List<SonosSpeaker>>(emptyList())
+    val sonosSpeakers: StateFlow<List<SonosSpeaker>> = _sonosSpeakers.asStateFlow()
+
     val videoPlayer: Player?
         get() = musicService?.media3Player
 
@@ -655,6 +659,9 @@ class PlayerConnection(
         }
         scope.launch {
             service.castManager.devices.collect { _castDevices.value = it }
+        }
+        scope.launch {
+            service.castManager.sonosSpeakers.collect { _sonosSpeakers.value = it }
         }
         scope.launch {
             service.castManager.state.collect { state ->
@@ -1259,6 +1266,20 @@ class PlayerConnection(
     override fun disconnectCast() {
         if (bindingRequested && deferUntilConnected { disconnectCast() }) return
         musicService?.disconnectCast()
+    }
+
+    fun setSonosSpeakerGrouped(
+        speaker: SonosSpeaker,
+        grouped: Boolean,
+    ) {
+        musicService?.castManager?.setSonosSpeakerGrouped(speaker, grouped)
+    }
+
+    fun setSonosSpeakerVolume(
+        speaker: SonosSpeaker,
+        volume: Float,
+    ) {
+        musicService?.castManager?.setSonosSpeakerVolume(speaker, volume)
     }
 
     override fun skipToNext() = skipToNext(expectedSongId = null)

@@ -19,6 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -82,6 +83,13 @@ class JvmCastManager(
     private var session: CastSession? = null
     private var proxy: CastProxyServer? = null
     private var mediaGeneration = 0L
+    private val _sonosSpeakers = MutableStateFlow<List<SonosSpeaker>>(emptyList())
+
+    /** Rooms of the connected Sonos household, refreshed while device discovery runs. Empty when not casting to Sonos. */
+    val sonosSpeakers: StateFlow<List<SonosSpeaker>> = _sonosSpeakers.asStateFlow()
+    private val sonosGroupLock = Mutex()
+    private var sonosRooms: List<SonosRoom> = emptyList()
+    private var sonosGroupJob: Job? = null
 
     private val enabledJob =
         scope.launch {
@@ -141,12 +149,23 @@ class JvmCastManager(
                     withContext(NonCancellable + Dispatchers.IO) { mdnsDiscovery?.stop() }
                 }
             }
+        sonosGroupJob?.cancel()
+        sonosGroupJob =
+            scope.launch(Dispatchers.IO) {
+                while (discovering.get() && settings.castEnabled) {
+                    sonosGroupLock.withLock { refreshSonosSpeakersLocked() }
+                    delay(SONOS_GROUP_REFRESH_INTERVAL_MS.milliseconds)
+                }
+            }
     }
 
     fun stopDiscovery() {
         discovering.set(false)
         discoveryGeneration.incrementAndGet()
         discoveryJob?.cancel()
+        sonosGroupJob?.cancel()
+        sonosGroupJob = null
+        _sonosSpeakers.value = emptyList()
         synchronized(devicesLock) {
             devicesById.clear()
             publishDevices()
@@ -381,6 +400,97 @@ class JvmCastManager(
         }
 
     suspend fun setVolume(volume: Float) = control { it.setVolume(volume.coerceIn(0f, 1f)) }
+
+    /** Adds a room to, or removes it from, the Sonos group being cast to. The group's leader always stays. */
+    fun setSonosSpeakerGrouped(
+        speaker: SonosSpeaker,
+        grouped: Boolean,
+    ) {
+        scope.launch(Dispatchers.IO) {
+            sonosGroupLock.withLock {
+                val coordinatorId = activeSonosDevice()?.let(::sonosPlayerId) ?: return@withLock
+                val room = sonosRooms.firstOrNull { it.id == speaker.id && it.id != coordinatorId } ?: return@withLock
+                _sonosSpeakers.update { speakers ->
+                    speakers.map { if (it.id == room.id) it.copy(inGroup = grouped, volume = null) else it }
+                }
+                try {
+                    if (grouped) joinSonosGroup(room, coordinatorId) else leaveSonosGroup(room)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    PlaybackEventLog.error(PlaybackEventKind.NETWORK, "Cast", "Sonos group change failed", error)
+                }
+                (session as? DlnaSession)?.invalidateGroupVolumeSnapshot()
+                refreshSonosSpeakersLocked()
+            }
+        }
+    }
+
+    /** Sets one room's own volume; the player volume control then scales the whole group from the new balance. */
+    fun setSonosSpeakerVolume(
+        speaker: SonosSpeaker,
+        volume: Float,
+    ) {
+        val target = volume.coerceIn(0f, 1f)
+        _sonosSpeakers.update { speakers -> speakers.map { if (it.id == speaker.id && it.inGroup) it.copy(volume = target) else it } }
+        scope.launch(Dispatchers.IO) {
+            sonosGroupLock.withLock {
+                val coordinatorId = activeSonosDevice()?.let(::sonosPlayerId) ?: return@withLock
+                val room = sonosRooms.firstOrNull { it.id == speaker.id && it.coordinatorId == coordinatorId } ?: return@withLock
+                try {
+                    setSonosRoomVolume(room, target)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    PlaybackEventLog.error(PlaybackEventKind.NETWORK, "Cast", "Sonos room volume change failed", error)
+                }
+                (session as? DlnaSession)?.invalidateGroupVolumeSnapshot()
+            }
+        }
+    }
+
+    private fun activeSonosDevice(): CastDevice? =
+        _state.value
+            .takeIf { it.isConnected }
+            ?.device
+            ?.takeIf { it.protocol == CastProtocol.SONOS }
+
+    private suspend fun refreshSonosSpeakersLocked() {
+        val device = activeSonosDevice()
+        val coordinatorId = device?.let(::sonosPlayerId)
+        val endpoint = device?.endpoint
+        if (coordinatorId == null || endpoint == null) {
+            sonosRooms = emptyList()
+            _sonosSpeakers.value = emptyList()
+            return
+        }
+        val rooms =
+            try {
+                fetchSonosRooms(endpoint)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Logger.w(TAG, "Sonos topology refresh failed: ${error::class.simpleName}")
+                return
+            }
+        // The connected speaker no longer leads a group, e.g. after it joined another room in the Sonos app.
+        val groupRooms = rooms.takeIf { list -> list.any { it.coordinatorId == coordinatorId } }.orEmpty()
+        val speakers =
+            groupRooms
+                .map { room ->
+                    val inGroup = room.coordinatorId == coordinatorId
+                    SonosSpeaker(
+                        id = room.id,
+                        name = room.name,
+                        inGroup = inGroup,
+                        isLeader = room.id == coordinatorId,
+                        volume = if (inGroup) readSonosRoomVolume(room) else null,
+                    )
+                }.sortedWith(compareByDescending<SonosSpeaker> { it.isLeader }.thenBy { it.name.lowercase() })
+        if (activeSonosDevice()?.id != device.id || !discovering.get()) return
+        sonosRooms = groupRooms
+        _sonosSpeakers.value = speakers
+    }
 
     suspend fun disconnect(stopRemote: Boolean = true) {
         operationLock.withLock { disconnectLocked(stopRemote) }
@@ -708,6 +818,7 @@ class JvmCastManager(
     private companion object {
         const val TAG = "JvmCastManager"
         const val DISCOVERY_INTERVAL_MS = 15_000L
+        const val SONOS_GROUP_REFRESH_INTERVAL_MS = 3_000L
         const val SSDP_TIMEOUT_MS = 3_000
         const val MAX_DLNA_DEVICES = 32
 

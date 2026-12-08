@@ -182,6 +182,7 @@ private fun DeviceConnectPanelSurface(
     val syncState by manager.remote.state.collectAsState()
     val castState by PlayerState.castManager.state.collectAsState()
     val castDevices by PlayerState.castManager.devices.collectAsState()
+    val sonosSpeakers by PlayerState.castManager.sonosSpeakers.collectAsState()
     DisposableEffect(Settings.shared.castEnabled) {
         if (Settings.shared.castEnabled) PlayerState.startCastDiscovery()
         onDispose(PlayerState::stopCastDiscovery)
@@ -220,6 +221,9 @@ private fun DeviceConnectPanelSurface(
                 UiState.showIntegrationsSettings = true
             },
             closeButtonModifier = closeButtonModifier,
+            sonosSpeakers = sonosSpeakers,
+            onSonosSpeakerGroupedChange = PlayerState.castManager::setSonosSpeakerGrouped,
+            onSonosSpeakerVolumeChange = PlayerState.castManager::setSonosSpeakerVolume,
         )
     }
 }

@@ -50,6 +50,12 @@ fun PlayerDeviceConnectSheet(
             ?.collectAsState()
             ?.value
             .orEmpty()
+    val sonosSpeakers =
+        playerConnection
+            ?.sonosSpeakers
+            ?.collectAsState()
+            ?.value
+            .orEmpty()
     LifecycleStartEffect(playerConnection, Settings.shared.castEnabled) {
         if (Settings.shared.castEnabled) playerConnection?.startCastDiscovery()
         onStopOrDispose { playerConnection?.stopCastDiscovery() }
@@ -101,6 +107,9 @@ fun PlayerDeviceConnectSheet(
             onClose = onDismissRequest,
             permissionRequired = !permissionGranted && requiredPermission != null,
             onOpenIntegrations = onNavigateToIntegrations,
+            sonosSpeakers = sonosSpeakers,
+            onSonosSpeakerGroupedChange = { speaker, grouped -> playerConnection?.setSonosSpeakerGrouped(speaker, grouped) },
+            onSonosSpeakerVolumeChange = { speaker, volume -> playerConnection?.setSonosSpeakerVolume(speaker, volume) },
         )
     }
 }

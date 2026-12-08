@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -28,6 +30,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,13 +43,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.cast.CastConnectionStatus
 import com.metrolist.shared.cast.CastDevice
+import com.metrolist.shared.cast.CastProtocol
 import com.metrolist.shared.cast.CastState
+import com.metrolist.shared.cast.SonosSpeaker
 import com.metrolist.shared.deviceconnect.DcSyncState
 import com.metrolist.shared.deviceconnect.DeviceConnectManager
 import com.metrolist.shared.deviceconnect.DeviceConnectPlaybackStatus
@@ -68,6 +74,8 @@ import com.metrolist.shared.generated.resources.no_device_found
 import com.metrolist.shared.generated.resources.no_other_devices_nearby
 import com.metrolist.shared.generated.resources.none
 import com.metrolist.shared.generated.resources.scrobble_connecting
+import com.metrolist.shared.generated.resources.sonos_group_speakers
+import com.metrolist.shared.generated.resources.sonos_speaker_volume
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.utils.toPolygonShape
@@ -89,8 +97,22 @@ fun ConnectedDevicesContent(
     permissionRequired: Boolean = false,
     onOpenIntegrations: (() -> Unit)? = null,
     closeButtonModifier: Modifier = Modifier,
+    sonosSpeakers: List<SonosSpeaker> = emptyList(),
+    onSonosSpeakerGroupedChange: (SonosSpeaker, Boolean) -> Unit = { _, _ -> },
+    onSonosSpeakerVolumeChange: (SonosSpeaker, Float) -> Unit = { _, _ -> },
 ) {
     val activeCast = castState.device.takeIf { Settings.shared.castEnabled && castState.status != CastConnectionStatus.DISCONNECTED }
+    val groupSpeakers =
+        sonosSpeakers
+            .takeIf { activeCast?.protocol == CastProtocol.SONOS && castState.isConnected && it.size > 1 }
+            .orEmpty()
+    // Matches the "Kitchen + Living Room" names discovery gives Sonos groups, which go stale once rooms change here.
+    val activeCastName =
+        groupSpeakers
+            .filter { it.inGroup }
+            .takeIf { it.isNotEmpty() }
+            ?.joinToString(" + ") { it.name }
+            ?: activeCast?.name
     val availableCast = devices.filter { Settings.shared.castEnabled && it.id != activeCast?.id }
     val peers = deviceState?.peers.orEmpty().filter { it.state == DeviceConnectManager.PeerState.CONNECTED }
     val activePeer = peers.firstOrNull { it.id == syncState.targetId && it.id != deviceState?.localDeviceId }
@@ -143,7 +165,7 @@ fun ConnectedDevicesContent(
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     activeCast?.let { device ->
                         ConnectedDeviceRow(
-                            name = device.name,
+                            name = activeCastName ?: device.name,
                             subtitle =
                                 if (castState.status ==
                                     CastConnectionStatus.CONNECTING
@@ -169,6 +191,20 @@ fun ConnectedDevicesContent(
                             count = count,
                             connected = true,
                             onClick = { deviceState?.localDeviceId?.let(onTransferTo) },
+                        )
+                    }
+                }
+            }
+            if (groupSpeakers.isNotEmpty()) {
+                DeviceSectionTitle(stringResource(Res.string.sonos_group_speakers))
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    groupSpeakers.forEachIndexed { index, speaker ->
+                        SonosSpeakerRow(
+                            speaker = speaker,
+                            index = index,
+                            count = groupSpeakers.size,
+                            onGroupedChange = { onSonosSpeakerGroupedChange(speaker, it) },
+                            onVolumeChange = { onSonosSpeakerVolumeChange(speaker, it) },
                         )
                     }
                 }
@@ -319,6 +355,75 @@ private fun EmptyDeviceSection(label: String) {
 }
 
 @Composable
+private fun SonosSpeakerRow(
+    speaker: SonosSpeaker,
+    index: Int,
+    count: Int,
+    onGroupedChange: (Boolean) -> Unit,
+    onVolumeChange: (Float) -> Unit,
+) {
+    // Holds the value while dragging so refreshes from the speaker don't move the thumb; sent once on release.
+    var draggedVolume by remember(speaker.id) { mutableStateOf<Float?>(null) }
+    val volumeLabel = stringResource(Res.string.sonos_speaker_volume, speaker.name)
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shape = deviceRowShape(index, count),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = speaker.inGroup,
+                        enabled = !speaker.isLeader,
+                        role = Role.Checkbox,
+                        onValueChange = onGroupedChange,
+                    ).padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Checkbox(checked = speaker.inGroup, onCheckedChange = null, enabled = !speaker.isLeader)
+                Text(speaker.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            }
+            val volume = speaker.volume
+            if (speaker.inGroup && volume != null) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        MetrolistIcons.AutoMirrored.Outlined.VolumeUp,
+                        null,
+                        Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Slider(
+                        value = draggedVolume ?: volume,
+                        onValueChange = { draggedVolume = it },
+                        onValueChangeFinished = {
+                            draggedVolume?.let(onVolumeChange)
+                            draggedVolume = null
+                        },
+                        modifier = Modifier.weight(1f).semantics { contentDescription = volumeLabel },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun deviceRowShape(
+    index: Int,
+    count: Int,
+) = RoundedCornerShape(
+    topStart = if (index == 0) 20.dp else 5.dp,
+    topEnd = if (index == 0) 20.dp else 5.dp,
+    bottomStart = if (index == count - 1) 20.dp else 5.dp,
+    bottomEnd = if (index == count - 1) 20.dp else 5.dp,
+)
+
+@Composable
 private fun ConnectedDeviceRow(
     name: String,
     subtitle: String,
@@ -334,13 +439,7 @@ private fun ConnectedDeviceRow(
         onClick = onClick,
         enabled = enabled,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        shape =
-            RoundedCornerShape(
-                topStart = if (index == 0) 20.dp else 5.dp,
-                topEnd = if (index == 0) 20.dp else 5.dp,
-                bottomStart = if (index == count - 1) 20.dp else 5.dp,
-                bottomEnd = if (index == count - 1) 20.dp else 5.dp,
-            ),
+        shape = deviceRowShape(index, count),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),

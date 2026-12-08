@@ -19,6 +19,15 @@ data class CastDevice(
     val endpoint: String? = null,
 )
 
+/** A visible Sonos room in the household of the speaker being cast to. [volume] is known only for rooms in its group. */
+data class SonosSpeaker(
+    val id: String,
+    val name: String,
+    val inGroup: Boolean,
+    val isLeader: Boolean,
+    val volume: Float? = null,
+)
+
 enum class CastConnectionStatus {
     DISCONNECTED,
     CONNECTING,

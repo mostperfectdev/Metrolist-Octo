@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 fun DesktopCastDialog(onDismiss: () -> Unit) {
     val devices by PlayerState.castManager.devices.collectAsState()
     val state by PlayerState.castManager.state.collectAsState()
+    val sonosSpeakers by PlayerState.castManager.sonosSpeakers.collectAsState()
     val manager = DesktopDeviceConnect.manager
     val deviceState by manager.state.collectAsState()
     val syncState by manager.remote.state.collectAsState()
@@ -31,5 +32,8 @@ fun DesktopCastDialog(onDismiss: () -> Unit) {
         onStopDiscovery = PlayerState::stopCastDiscovery,
         onDeviceClick = PlayerState::castTo,
         onDisconnect = PlayerState::disconnectCast,
+        sonosSpeakers = sonosSpeakers,
+        onSonosSpeakerGroupedChange = PlayerState.castManager::setSonosSpeakerGrouped,
+        onSonosSpeakerVolumeChange = PlayerState.castManager::setSonosSpeakerVolume,
     )
 }

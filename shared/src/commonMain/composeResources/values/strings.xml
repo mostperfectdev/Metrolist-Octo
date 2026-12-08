@@ -3207,6 +3207,10 @@
     <!-- Translators: Label for DLNA in the Cast device dialog. -->
     <string name="dlna" translatable="false">DLNA</string>
     <string name="sonos" translatable="false">Sonos</string>
+    <!-- Translators: Heading above the list of Sonos rooms that can be added to or removed from the group the music is playing on. -->
+    <string name="sonos_group_speakers">Play on these speakers</string>
+    <!-- Translators: Accessibility label for the volume slider of one Sonos room. %1$s is the room name, such as Kitchen. -->
+    <string name="sonos_speaker_volume">Volume for %1$s</string>
     <!-- Translators: Supporting text beneath the google cast option; retained for translation compatibility but not currently referenced by app code. -->
     <!-- Translators: Imperative action label for romanize as main in the lyrics. -->
     <string name="lyrics_romanize_as_main">Romanized lyrics as main</string>

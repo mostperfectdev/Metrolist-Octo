@@ -14,6 +14,7 @@ import com.metrolist.shared.cast.CastDevice
 import com.metrolist.shared.cast.CastError
 import com.metrolist.shared.cast.CastProtocol
 import com.metrolist.shared.cast.CastState
+import com.metrolist.shared.cast.SonosSpeaker
 import com.metrolist.shared.deviceconnect.DcSyncState
 import com.metrolist.shared.deviceconnect.DeviceConnectManager
 import com.metrolist.shared.generated.resources.Res
@@ -45,6 +46,9 @@ fun CastDeviceDialog(
     syncState: DcSyncState = DcSyncState(),
     onEnableDeviceConnect: (() -> Unit)? = null,
     onTransferTo: (String) -> Unit = {},
+    sonosSpeakers: List<SonosSpeaker> = emptyList(),
+    onSonosSpeakerGroupedChange: (SonosSpeaker, Boolean) -> Unit = { _, _ -> },
+    onSonosSpeakerVolumeChange: (SonosSpeaker, Float) -> Unit = { _, _ -> },
 ) {
     if (!Settings.shared.castEnabled) return
     val visible by LocalVisualWorkActive.current.collectAsState()
@@ -71,6 +75,9 @@ fun CastDeviceDialog(
                 syncState = syncState,
                 onEnableDeviceConnect = onEnableDeviceConnect,
                 onTransferTo = onTransferTo,
+                sonosSpeakers = sonosSpeakers,
+                onSonosSpeakerGroupedChange = onSonosSpeakerGroupedChange,
+                onSonosSpeakerVolumeChange = onSonosSpeakerVolumeChange,
                 modifier = Modifier.heightIn(max = 640.dp),
             )
         }

@@ -809,6 +809,39 @@ class CastProtocolTest {
     }
 
     @Test
+    fun sonosRoomsListVisibleRoomsWithTheirGroupCoordinator() {
+        fun location(host: Int) = "http://192.168.1.$host:1400/xml/device_description.xml"
+
+        fun member(
+            id: String,
+            host: Int,
+            name: String,
+            invisible: Boolean = false,
+        ) = """UUID="$id" Location="${location(host)}" ZoneName="$name"""" + if (invisible) """ Invisible="1"""" else ""
+
+        val state =
+            """<ZoneGroupState><ZoneGroups><ZoneGroup Coordinator="RINCON_A" ID="RINCON_A:1">""" +
+                """<ZoneGroupMember ${member("RINCON_A", 20, "Kitchen")}/>""" +
+                """<ZoneGroupMember ${member("RINCON_B", 21, "Living Room")}>""" +
+                """<Satellite ${member("RINCON_S", 23, "Living Room", invisible = true)}/></ZoneGroupMember></ZoneGroup>""" +
+                """<ZoneGroup Coordinator="RINCON_C" ID="RINCON_C:2">""" +
+                """<ZoneGroupMember ${member("RINCON_C", 22, "Office")}/>""" +
+                """<ZoneGroupMember ${member("RINCON_D", 24, "Office", invisible = true)}/>""" +
+                """</ZoneGroup></ZoneGroups></ZoneGroupState>"""
+
+        val rooms = parseSonosRooms(state)
+
+        assertEquals(
+            listOf(
+                SonosRoom("RINCON_A", "Kitchen", location(20), "RINCON_A"),
+                SonosRoom("RINCON_B", "Living Room", location(21), "RINCON_A"),
+                SonosRoom("RINCON_C", "Office", location(22), "RINCON_C"),
+            ),
+            rooms,
+        )
+    }
+
+    @Test
     fun unexpectedDisconnectRetainsTheLastReceiverPositionAndPlayIntent() {
         val state =
             CastState(
