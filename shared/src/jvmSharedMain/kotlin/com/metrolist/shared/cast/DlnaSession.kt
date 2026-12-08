@@ -91,7 +91,9 @@ internal class DlnaSession(
 ) : CastSession {
     private val _state = MutableStateFlow(CastSessionState())
     override val state: StateFlow<CastSessionState> = _state.asStateFlow()
+
     @Volatile private lateinit var descriptor: DlnaDescriptor
+
     private var pollingJob: Job? = null
     private var lastPoll: TimeMark? = null
     private var lastVolumePoll: TimeMark? = null
