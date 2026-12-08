@@ -5935,4 +5935,12 @@
     <string name="octo_import_remove">Remove import</string>
     <!-- Translators: Confirmation before removing an imported list. %1$s is the list's name. -->
     <string name="octo_import_remove_confirm">Remove the import of %1$s? A playlist made from it stays.</string>
+    <!-- Translators: Switch on the Octo imports page. When on, playlists imported from Spotify and other services are sent to the Octo server's own import. -->
+    <string name="octo_import_handoff">Send imports to Octo</string>
+    <string name="octo_import_handoff_description">Playlists you import from other services go to the server's own import, which keeps them as playlists, downloads missing songs and updates them when you import them again under the same name</string>
+    <!-- Translators: Shown after a playlist was sent to the Octo server's import. %1$d songs of %2$d are already in the library. -->
+    <plurals name="octo_import_handoff_done">
+        <item quantity="one">Sent to Octo: %1$d of %2$d song is in your library, Octo downloads the rest</item>
+        <item quantity="other">Sent to Octo: %1$d of %2$d songs are in your library, Octo downloads the rest</item>
+    </plurals>
 </resources>
