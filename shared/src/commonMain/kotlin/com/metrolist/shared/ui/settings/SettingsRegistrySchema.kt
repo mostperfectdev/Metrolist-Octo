@@ -36,6 +36,7 @@ enum class SettingsPageId {
     CONTENT,
     CONTENT_HOME,
     CONTENT_OCTO_IMPORTS,
+    CONTENT_OCTO_DOWNLOADS,
     LYRICS,
     PRIVACY,
     ANDROID_AUTO,

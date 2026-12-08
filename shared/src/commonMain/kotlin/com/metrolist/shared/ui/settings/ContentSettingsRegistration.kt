@@ -33,6 +33,7 @@ internal fun SettingsUiRegistryBuilder.registerContentSettings(host: SharedSetti
     ) {
         octoServerGroup()
         octoImportGroups()
+        octoDownloadGroups()
         // Content language and country only steered YouTube Music results, which Octo does not use.
         val appLanguageChoices = host.hostChoices[SettingsHostChoice.APP_LANGUAGE].orEmpty()
         if (appLanguageChoices.isNotEmpty()) {

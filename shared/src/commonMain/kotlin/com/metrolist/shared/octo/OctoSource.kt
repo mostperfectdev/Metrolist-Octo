@@ -676,6 +676,27 @@ class OctoSource(
     /** Forgets an import; a playlist made from it stays. */
     suspend fun removeImport(listId: String): OctoImportResult = client().importAction("remove", listId)
 
+    /** Whether the server shows its downloads and runs Find songs (octoAcquisitions). */
+    suspend fun downloadsAvailable(): Boolean = OCTO_ACQUISITIONS in extensions(client())
+
+    suspend fun downloads(): List<OctoAcquisition> = client().acquisitions()
+
+    suspend fun clearFinishedDownloads() = client().clearAcquisitions()
+
+    suspend fun removeDownload(key: String) = client().removeAcquisition(key)
+
+    suspend fun keepDownloadAnyway(key: String) = client().keepAcquisitionAnyway(key)
+
+    suspend fun findSongs(songId: String): OctoFoundSongs = client().findSongs(songId)
+
+    suspend fun foundSongs(search: String): OctoFoundSongs = client().foundSongs(search)
+
+    suspend fun pickFoundSong(
+        search: String,
+        copy: String,
+        anyway: Boolean,
+    ): OctoPick = client().pickFoundSong(search, copy, anyway)
+
     suspend fun scrobble(
         songId: String,
         timeMs: Long,

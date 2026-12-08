@@ -2,6 +2,8 @@ package com.metrolist.shared.ui.settings
 
 import androidx.compose.runtime.Composable
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.octo_downloads_description
+import com.metrolist.shared.generated.resources.octo_downloads_title
 import com.metrolist.shared.generated.resources.octo_imports_description
 import com.metrolist.shared.generated.resources.octo_imports_title
 import com.metrolist.shared.generated.resources.queue
@@ -49,6 +51,18 @@ internal fun organizeSettingsRegistry(registry: SettingsUiRegistry): SettingsUiR
                     ?.groups
                     ?.map(SettingsGroupRegistration::id)
                     ?.filterTo(mutableSetOf()) { it.startsWith(OCTO_IMPORT_GROUP_PREFIX) }
+                    .orEmpty(),
+        ).withSubpage(
+            SettingsPageId.CONTENT,
+            SettingsPageId.CONTENT_OCTO_DOWNLOADS,
+            stringResource(Res.string.octo_downloads_title),
+            stringResource(Res.string.octo_downloads_description),
+            moreSettings,
+            groupIds =
+                registry[SettingsPageId.CONTENT]
+                    ?.groups
+                    ?.map(SettingsGroupRegistration::id)
+                    ?.filterTo(mutableSetOf()) { it.startsWith(OCTO_DOWNLOAD_GROUP_PREFIX) }
                     .orEmpty(),
         )
 }

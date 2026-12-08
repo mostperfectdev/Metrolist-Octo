@@ -104,6 +104,7 @@ import com.metrolist.shared.ui.components.loadingShimmer
 import com.metrolist.shared.ui.components.playbackMarquee
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.screens.statisticsDuration
+import com.metrolist.shared.ui.settings.OctoFindSongsSection
 import com.metrolist.shared.ui.statistics.StatisticsFormatter
 import com.metrolist.shared.ui.theme.currentAppLocaleList
 import com.metrolist.shared.ui.utils.rememberFileSizeFormatter
@@ -344,6 +345,7 @@ fun SongDetailsContent(
                             }
                         }
                     }
+                    OctoFindSongsSection(song.id, title)
                     Spacer(Modifier.height(16.dp))
                     sections.forEachIndexed { index, (sectionTitle, icon, rows) ->
                         if (index > 0) Spacer(Modifier.height(4.dp))

@@ -33,7 +33,7 @@ internal const val OCTO_IMPORT_GROUP_PREFIX = "octoImport"
 // How often the page reads the server again while it is open, to follow matching and downloads.
 private const val IMPORT_REFRESH_MS = 15_000L
 
-private suspend fun <T> attempt(block: suspend () -> T): Result<T> =
+internal suspend fun <T> octoAttempt(block: suspend () -> T): Result<T> =
     try {
         Result.success(block())
     } catch (error: CancellationException) {
@@ -61,11 +61,11 @@ internal fun SettingsPageRegistryBuilder.octoImportGroups() {
     var message by remember { mutableStateOf<String?>(null) }
 
     suspend fun reload() {
-        attempt { source.imports() }.onSuccess { overview = it }
+        octoAttempt { source.imports() }.onSuccess { overview = it }
     }
 
     LaunchedEffect(source) {
-        available = attempt { source.importsAvailable() }.getOrDefault(false)
+        available = octoAttempt { source.importsAvailable() }.getOrDefault(false)
         while (available) {
             reload()
             delay(IMPORT_REFRESH_MS)
@@ -81,7 +81,7 @@ internal fun SettingsPageRegistryBuilder.octoImportGroups() {
     ) {
         busy = true
         scope.launch {
-            attempt(action)
+            octoAttempt(action)
                 .onSuccess { result ->
                     message = result.message.takeIf(String::isNotBlank)
                     if (result.ok) clear()

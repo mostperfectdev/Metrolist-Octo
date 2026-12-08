@@ -5947,4 +5947,35 @@
         <item quantity="one">Sent to Octo: %1$d of %2$d song is in your library, Octo downloads the rest</item>
         <item quantity="other">Sent to Octo: %1$d of %2$d songs are in your library, Octo downloads the rest</item>
     </plurals>
+    <!-- Octo downloads: what the Octo server is downloading for the listener, and Find songs. -->
+    <string name="octo_downloads_title">Downloads on Octo</string>
+    <string name="octo_downloads_description">What your Octo server is downloading for you, and other copies of a song</string>
+    <string name="octo_downloads_empty">Nothing is downloading</string>
+    <string name="octo_downloads_hint">Tap a song to look for other copies of it</string>
+    <string name="octo_downloads_clear">Clear finished</string>
+    <!-- Translators: A download waiting for its turn on the Octo server. -->
+    <string name="octo_download_waiting">Waiting</string>
+    <plurals name="octo_download_waiting_ahead">
+        <item quantity="one">Waiting, %1$d download ahead</item>
+        <item quantity="other">Waiting, %1$d downloads ahead</item>
+    </plurals>
+    <string name="octo_download_searching">Looking for a copy</string>
+    <!-- Translators: The Octo server checks that the downloaded file is the right song. -->
+    <string name="octo_download_verifying">Checking the file</string>
+    <string name="octo_download_importing">Adding to your library</string>
+    <string name="octo_download_failed">Failed</string>
+    <!-- Translators: Keeps a download whose check was not sure it is the right song. -->
+    <string name="octo_download_keep_anyway">Keep anyway</string>
+    <string name="octo_download_remove">Cancel download</string>
+    <string name="octo_download_remove_confirm">Cancel the download of %1$s?</string>
+    <!-- Translators: Find songs searches the Octo server's download sources again and lists every copy found. -->
+    <string name="octo_find_songs">Find songs</string>
+    <string name="octo_find_songs_title">Find songs: %1$s</string>
+    <string name="octo_find_songs_searching">Searching your download sources</string>
+    <string name="octo_find_songs_none">No copies found</string>
+    <!-- Translators: %1$s is the quality of the copy already in the library, such as FLAC 16/44.1. -->
+    <string name="octo_find_songs_yours">Your copy: %1$s</string>
+    <string name="octo_find_songs_pick_confirm">Download this copy?</string>
+    <string name="octo_find_songs_replace_anyway">Replace anyway</string>
+    <string name="octo_find_songs_close">Close search</string>
 </resources>

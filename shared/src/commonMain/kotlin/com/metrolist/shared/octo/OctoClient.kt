@@ -350,6 +350,45 @@ class OctoClient(
 
     suspend fun playlist(id: String): OctoPlaylist = require("getPlaylist", listOf("id" to id), "playlist", OctoPlaylist.serializer())
 
+    /** What Octo is downloading for the listener, newest first (octoAcquisitions). */
+    suspend fun acquisitions(): List<OctoAcquisition> =
+        get("getAcquisitions", emptyList(), "acquisitions", OctoAcquisitions.serializer(), OctoAcquisitions()).acquisition
+
+    /** Takes the listener's finished downloads off their list. */
+    suspend fun clearAcquisitions() {
+        call("clearAcquisitions")
+    }
+
+    /** Takes back the listener's own heart on a download that still waits. */
+    suspend fun removeAcquisition(key: String) {
+        call("removeAcquisition", listOf("key" to key))
+    }
+
+    /** Keeps a held download anyway, one whose check was not sure of it. */
+    suspend fun keepAcquisitionAnyway(key: String) {
+        call("keepAcquisitionAnyway", listOf("key" to key))
+    }
+
+    /** Starts a Find songs search for a library or outside song; it runs on and getFoundSongs follows it. */
+    suspend fun findSongs(songId: String): OctoFoundSongs =
+        require("findSongs", listOf("id" to songId), "foundSongs", OctoFoundSongs.serializer())
+
+    suspend fun foundSongs(search: String): OctoFoundSongs =
+        require("getFoundSongs", listOf("search" to search), "foundSongs", OctoFoundSongs.serializer())
+
+    /** Fetches one copy a search listed. Without `anyway` a copy that would replace a better library one asks first. */
+    suspend fun pickFoundSong(
+        search: String,
+        copy: String,
+        anyway: Boolean,
+    ): OctoPick =
+        require(
+            "pickFoundSong",
+            listOf("search" to search, "copy" to copy, "anyway" to "$anyway"),
+            "pick",
+            OctoPick.serializer(),
+        )
+
     /**
      * More songs of a station (octoStations): its own songs first, then new songs of its kind for as long as it is asked,
      * none of the `after` ids. They go in the form so a long queue does not overflow the URL.
