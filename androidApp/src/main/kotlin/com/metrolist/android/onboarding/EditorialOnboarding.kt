@@ -98,7 +98,9 @@ internal fun OnboardingContent(
             )
         },
         featureContent = { page ->
-            if (page == OnboardingPage.LANGUAGE_LYRICS || page == OnboardingPage.PLAYBACK) preferences(page)
+            if (page == OnboardingPage.OCTO_SERVER || page == OnboardingPage.LANGUAGE_LYRICS || page == OnboardingPage.PLAYBACK) {
+                preferences(page)
+            }
             EditorialFeature(page, accounts, onRestore)
             if (content.isWorking) {
                 ContainedLoadingIndicator(Modifier.padding(top = 28.dp).size(48.dp))
@@ -124,6 +126,7 @@ private fun EditorialFeature(
             FinishActions(onRestore)
         }
 
+        OnboardingPage.OCTO_SERVER,
         OnboardingPage.LANGUAGE_LYRICS,
         OnboardingPage.PLAYBACK,
         OnboardingPage.WELCOME,

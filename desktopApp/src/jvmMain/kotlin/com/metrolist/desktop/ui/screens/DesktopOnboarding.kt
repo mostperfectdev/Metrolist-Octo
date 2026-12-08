@@ -30,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +60,7 @@ import com.metrolist.shared.generated.resources.continue_action
 import com.metrolist.shared.generated.resources.finish
 import com.metrolist.shared.generated.resources.logo
 import com.metrolist.shared.generated.resources.no
+import com.metrolist.shared.generated.resources.octo_server_title
 import com.metrolist.shared.generated.resources.onboarding_backup_picker_error
 import com.metrolist.shared.generated.resources.onboarding_backup_picker_title
 import com.metrolist.shared.generated.resources.onboarding_backup_restore_failed
@@ -68,6 +70,7 @@ import com.metrolist.shared.generated.resources.onboarding_crash_reports_title
 import com.metrolist.shared.generated.resources.onboarding_finish_description
 import com.metrolist.shared.generated.resources.onboarding_finish_title
 import com.metrolist.shared.generated.resources.onboarding_language_lyrics_description
+import com.metrolist.shared.generated.resources.onboarding_octo_server_description
 import com.metrolist.shared.generated.resources.onboarding_playback_description
 import com.metrolist.shared.generated.resources.onboarding_sentry_diagnostics
 import com.metrolist.shared.generated.resources.onboarding_sentry_opt_in
@@ -80,7 +83,9 @@ import com.metrolist.shared.generated.resources.restore_from_backup
 import com.metrolist.shared.generated.resources.settings_localization
 import com.metrolist.shared.generated.resources.settings_playback
 import com.metrolist.shared.generated.resources.side_menu_welcome
+import com.metrolist.shared.generated.resources.skip
 import com.metrolist.shared.generated.resources.yes
+import com.metrolist.shared.octo.OctoSession
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.ContainedLoadingIndicator
 import com.metrolist.shared.ui.components.GroupedListItem
@@ -109,6 +114,7 @@ fun DesktopOnboarding(onComplete: (sendCrashReports: Boolean, openLogin: Boolean
         remember {
             buildList {
                 add(OnboardingPage.WELCOME)
+                add(OnboardingPage.OCTO_SERVER)
                 if (isCrashReportingAvailable()) add(OnboardingPage.CRASH_REPORTS)
                 add(OnboardingPage.LANGUAGE_LYRICS)
                 add(OnboardingPage.PLAYBACK)
@@ -120,6 +126,7 @@ fun DesktopOnboarding(onComplete: (sendCrashReports: Boolean, openLogin: Boolean
     var sendCrashReports by rememberSaveable { mutableStateOf(false) }
     var isWorking by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val octoClient by OctoSession.clientFlow.collectAsState()
     val scope = rememberCoroutineScope()
 
     val restorePickerTitle = stringResource(Res.string.onboarding_backup_picker_title)
@@ -174,6 +181,7 @@ fun DesktopOnboarding(onComplete: (sendCrashReports: Boolean, openLogin: Boolean
             title =
                 when (page) {
                     OnboardingPage.WELCOME -> stringResource(Res.string.side_menu_welcome)
+                    OnboardingPage.OCTO_SERVER -> stringResource(Res.string.octo_server_title)
                     OnboardingPage.CRASH_REPORTS -> stringResource(Res.string.onboarding_crash_reports_title)
                     OnboardingPage.LANGUAGE_LYRICS -> stringResource(Res.string.settings_localization)
                     OnboardingPage.PLAYBACK -> stringResource(Res.string.settings_playback)
@@ -184,6 +192,10 @@ fun DesktopOnboarding(onComplete: (sendCrashReports: Boolean, openLogin: Boolean
                 when (page) {
                     OnboardingPage.WELCOME -> {
                         stringResource(Res.string.onboarding_welcome_privacy_description)
+                    }
+
+                    OnboardingPage.OCTO_SERVER -> {
+                        stringResource(Res.string.onboarding_octo_server_description)
                     }
 
                     OnboardingPage.CRASH_REPORTS -> {
@@ -205,6 +217,7 @@ fun DesktopOnboarding(onComplete: (sendCrashReports: Boolean, openLogin: Boolean
             icon =
                 when (page) {
                     OnboardingPage.WELCOME -> MetrolistIcons.Outlined.MusicNote
+                    OnboardingPage.OCTO_SERVER -> MetrolistIcons.Outlined.Storage
                     OnboardingPage.CRASH_REPORTS -> MetrolistIcons.Outlined.Security
                     OnboardingPage.LANGUAGE_LYRICS -> MetrolistIcons.Outlined.Language
                     OnboardingPage.PLAYBACK -> MetrolistIcons.Outlined.PlayArrow
@@ -214,7 +227,14 @@ fun DesktopOnboarding(onComplete: (sendCrashReports: Boolean, openLogin: Boolean
             stepCount = pages.size,
             primaryLabel =
                 when (page) {
-                    OnboardingPage.WELCOME -> stringResource(Res.string.onboarding_begin_setup)
+                    OnboardingPage.WELCOME -> {
+                        stringResource(Res.string.onboarding_begin_setup)
+                    }
+
+                    OnboardingPage.OCTO_SERVER -> {
+                        stringResource(if (octoClient != null) Res.string.continue_action else Res.string.skip)
+                    }
+
                     OnboardingPage.CRASH_REPORTS -> stringResource(Res.string.yes)
                     OnboardingPage.LANGUAGE_LYRICS, OnboardingPage.PLAYBACK -> stringResource(Res.string.continue_action)
                     OnboardingPage.FINISH -> stringResource(Res.string.finish)
@@ -251,7 +271,11 @@ fun DesktopOnboarding(onComplete: (sendCrashReports: Boolean, openLogin: Boolean
     val previousContent = if (pageIndex > 0) pageContent(pageIndex - 1) else null
 
     DesktopOnboardingCard(content, previousContent) { targetPage ->
-        if (targetPage == OnboardingPage.LANGUAGE_LYRICS || targetPage == OnboardingPage.PLAYBACK) {
+        if (
+            targetPage == OnboardingPage.OCTO_SERVER ||
+            targetPage == OnboardingPage.LANGUAGE_LYRICS ||
+            targetPage == OnboardingPage.PLAYBACK
+        ) {
             OnboardingPreferences(
                 page = targetPage,
                 host =

@@ -19,6 +19,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,14 +34,17 @@ import androidx.compose.ui.unit.dp
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.app_name
 import com.metrolist.shared.generated.resources.back
+import com.metrolist.shared.generated.resources.continue_action
 import com.metrolist.shared.generated.resources.finish
 import com.metrolist.shared.generated.resources.logo
 import com.metrolist.shared.generated.resources.no
+import com.metrolist.shared.generated.resources.octo_server_title
 import com.metrolist.shared.generated.resources.onboarding_begin_setup
 import com.metrolist.shared.generated.resources.onboarding_crash_reports_description
 import com.metrolist.shared.generated.resources.onboarding_crash_reports_title
 import com.metrolist.shared.generated.resources.onboarding_finish_description
 import com.metrolist.shared.generated.resources.onboarding_finish_title
+import com.metrolist.shared.generated.resources.onboarding_octo_server_description
 import com.metrolist.shared.generated.resources.onboarding_sentry_diagnostics
 import com.metrolist.shared.generated.resources.onboarding_sentry_opt_in
 import com.metrolist.shared.generated.resources.onboarding_sentry_private
@@ -49,8 +53,12 @@ import com.metrolist.shared.generated.resources.onboarding_welcome_privacy_descr
 import com.metrolist.shared.generated.resources.privacy_policy
 import com.metrolist.shared.generated.resources.restore_from_backup
 import com.metrolist.shared.generated.resources.side_menu_welcome
+import com.metrolist.shared.generated.resources.skip
 import com.metrolist.shared.generated.resources.yes
+import com.metrolist.shared.octo.OctoSession
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.settings.SettingsPlatform
+import com.metrolist.shared.ui.settings.SharedSettingsHost
 import com.metrolist.shared.utils.isCrashReportingAvailable
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -60,11 +68,13 @@ internal fun IosOnboarding(onComplete: (sendCrashReports: Boolean, login: Boolea
     val pages =
         buildList {
             add(OnboardingPage.WELCOME)
+            add(OnboardingPage.OCTO_SERVER)
             if (isCrashReportingAvailable()) add(OnboardingPage.CRASH_REPORTS)
             add(OnboardingPage.FINISH)
         }
     var pageIndex by rememberSaveable { mutableIntStateOf(0) }
     var consent by rememberSaveable { mutableStateOf(false) }
+    val octoClient by OctoSession.clientFlow.collectAsState()
     val page = pages[pageIndex]
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -76,6 +86,7 @@ internal fun IosOnboarding(onComplete: (sendCrashReports: Boolean, login: Boolea
                         stringResource(
                             when (page) {
                                 OnboardingPage.WELCOME -> Res.string.side_menu_welcome
+                                OnboardingPage.OCTO_SERVER -> Res.string.octo_server_title
                                 OnboardingPage.CRASH_REPORTS -> Res.string.onboarding_crash_reports_title
                                 else -> Res.string.onboarding_finish_title
                             },
@@ -84,6 +95,7 @@ internal fun IosOnboarding(onComplete: (sendCrashReports: Boolean, login: Boolea
                         stringResource(
                             when (page) {
                                 OnboardingPage.WELCOME -> Res.string.onboarding_welcome_privacy_description
+                                OnboardingPage.OCTO_SERVER -> Res.string.onboarding_octo_server_description
                                 OnboardingPage.CRASH_REPORTS -> Res.string.onboarding_crash_reports_description
                                 else -> Res.string.onboarding_finish_description
                             },
@@ -91,6 +103,7 @@ internal fun IosOnboarding(onComplete: (sendCrashReports: Boolean, login: Boolea
                     icon =
                         when (page) {
                             OnboardingPage.WELCOME -> MetrolistIcons.Outlined.MusicNote
+                            OnboardingPage.OCTO_SERVER -> MetrolistIcons.Outlined.Storage
                             OnboardingPage.CRASH_REPORTS -> MetrolistIcons.Outlined.Security
                             else -> MetrolistIcons.Filled.Check
                         },
@@ -100,6 +113,7 @@ internal fun IosOnboarding(onComplete: (sendCrashReports: Boolean, login: Boolea
                         stringResource(
                             when (page) {
                                 OnboardingPage.WELCOME -> Res.string.onboarding_begin_setup
+                                OnboardingPage.OCTO_SERVER -> if (octoClient != null) Res.string.continue_action else Res.string.skip
                                 OnboardingPage.CRASH_REPORTS -> Res.string.yes
                                 else -> Res.string.finish
                             },
@@ -110,7 +124,7 @@ internal fun IosOnboarding(onComplete: (sendCrashReports: Boolean, login: Boolea
                     backLabel = stringResource(Res.string.back),
                     onPrimary = {
                         when (page) {
-                            OnboardingPage.WELCOME -> {
+                            OnboardingPage.WELCOME, OnboardingPage.OCTO_SERVER -> {
                                 pageIndex++
                             }
 
@@ -145,6 +159,13 @@ internal fun IosOnboarding(onComplete: (sendCrashReports: Boolean, login: Boolea
             },
             featureContent = { featurePage ->
                 when (featurePage) {
+                    OnboardingPage.OCTO_SERVER -> {
+                        OnboardingPreferences(
+                            page = featurePage,
+                            host = SharedSettingsHost(platform = SettingsPlatform.IOS, onClose = {}),
+                        )
+                    }
+
                     OnboardingPage.FINISH -> {
                         Column(
                             Modifier.fillMaxWidth().padding(top = 24.dp),
