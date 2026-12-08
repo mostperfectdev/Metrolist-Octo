@@ -286,6 +286,12 @@ android {
             keyAliasName.isNotBlank() &&
             keyPasswordVal.isNotBlank()
 
+    // CI runners generate a new debug key on every run, which keeps a newer debug APK from installing over an older one.
+    signingConfigs.getByName("debug") {
+        val sharedDebugKeystore = file("debug.keystore")
+        if (sharedDebugKeystore.exists()) storeFile = sharedDebugKeystore
+    }
+
     if (hasReleaseSigning) {
         signingConfigs {
             create("release")
