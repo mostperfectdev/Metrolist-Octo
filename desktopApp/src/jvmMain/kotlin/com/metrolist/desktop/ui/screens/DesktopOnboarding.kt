@@ -235,9 +235,17 @@ fun DesktopOnboarding(onComplete: (sendCrashReports: Boolean, openLogin: Boolean
                         stringResource(if (octoClient != null) Res.string.continue_action else Res.string.skip)
                     }
 
-                    OnboardingPage.CRASH_REPORTS -> stringResource(Res.string.yes)
-                    OnboardingPage.LANGUAGE_LYRICS, OnboardingPage.PLAYBACK -> stringResource(Res.string.continue_action)
-                    OnboardingPage.FINISH -> stringResource(Res.string.finish)
+                    OnboardingPage.CRASH_REPORTS -> {
+                        stringResource(Res.string.yes)
+                    }
+
+                    OnboardingPage.LANGUAGE_LYRICS, OnboardingPage.PLAYBACK -> {
+                        stringResource(Res.string.continue_action)
+                    }
+
+                    OnboardingPage.FINISH -> {
+                        stringResource(Res.string.finish)
+                    }
                 },
             secondaryLabel = if (page == OnboardingPage.CRASH_REPORTS) stringResource(Res.string.no) else null,
             isWorking = isWorking,
