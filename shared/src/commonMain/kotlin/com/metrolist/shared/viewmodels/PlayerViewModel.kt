@@ -1274,7 +1274,7 @@ class PlayerViewModel(
 
     fun shareSong() {
         val song = _uiState.value.currentSong ?: return
-        platform.shareText(ShareUrls.song(song))
+        platform.shareText(ShareUrls.song(song.title, song.artists))
     }
 
     fun shareSong(song: SongItem) {
@@ -1283,13 +1283,12 @@ class PlayerViewModel(
 
     fun copySongLink(): String? {
         val song = _uiState.value.currentSong ?: return null
-        return copySongLink(song)
+        return copySongText(ShareUrls.song(song.title, song.artists))
     }
 
-    fun copySongLink(song: SongItem): String? {
-        val text = ShareUrls.song(song)
-        return text.takeIf { platform.copyText(it) }
-    }
+    fun copySongLink(song: SongItem): String? = copySongText(ShareUrls.song(song))
+
+    private fun copySongText(text: String): String? = text.takeIf { platform.copyText(it) }
 
     fun toggleShuffle() {
         playerConnection.toggleShuffle()

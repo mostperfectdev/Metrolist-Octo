@@ -2,6 +2,7 @@ package com.metrolist.shared.utils
 
 import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.ArtistItem
+import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.SongItem
 
@@ -10,7 +11,12 @@ object ShareUrls {
 
     // Octo songs, albums and playlists live on a private server with no public page, so sharing hands out
     // the title and artists instead of a link, which anyone can look up in the music app they use.
-    fun song(song: SongItem): String = describe(song.title, song.artists.map { it.name })
+    fun song(song: SongItem): String = song(song.title, song.artists)
+
+    fun song(
+        title: String,
+        artists: List<ArtistTiny>,
+    ): String = describe(title, artists.map { it.name })
 
     fun album(album: AlbumItem): String = describe(album.title, album.artists.map { it.name })
 
