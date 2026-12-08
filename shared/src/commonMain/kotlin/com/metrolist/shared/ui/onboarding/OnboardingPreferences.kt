@@ -25,6 +25,12 @@ fun OnboardingPreferences(
     val registry = rememberMetrolistSettingsRegistry(host, settingsRevision)
     val entries =
         when (page) {
+            OnboardingPage.OCTO_SERVER -> {
+                mapOf(
+                    SettingsPageId.CONTENT to setOf("octoServerAddress", "octoUsername", "octoPassword", "octoConnect", "octoSignOut"),
+                )
+            }
+
             OnboardingPage.LANGUAGE_LYRICS -> {
                 mapOf(
                     SettingsPageId.CONTENT to setOf("appLanguage"),

@@ -30,6 +30,7 @@ import com.metrolist.shared.generated.resources.brand_lastfm
 import com.metrolist.shared.generated.resources.continue_action
 import com.metrolist.shared.generated.resources.finish
 import com.metrolist.shared.generated.resources.no
+import com.metrolist.shared.generated.resources.octo_server_title
 import com.metrolist.shared.generated.resources.onboarding_begin_setup
 import com.metrolist.shared.generated.resources.onboarding_continue_without_migration
 import com.metrolist.shared.generated.resources.onboarding_crash_reports_description
@@ -49,12 +50,15 @@ import com.metrolist.shared.generated.resources.onboarding_migration_title
 import com.metrolist.shared.generated.resources.onboarding_notifications_denied
 import com.metrolist.shared.generated.resources.onboarding_notifications_description
 import com.metrolist.shared.generated.resources.onboarding_notifications_title
+import com.metrolist.shared.generated.resources.onboarding_octo_server_description
 import com.metrolist.shared.generated.resources.onboarding_playback_description
 import com.metrolist.shared.generated.resources.onboarding_welcome_description
 import com.metrolist.shared.generated.resources.settings_localization
 import com.metrolist.shared.generated.resources.settings_playback
 import com.metrolist.shared.generated.resources.side_menu_welcome
+import com.metrolist.shared.generated.resources.skip
 import com.metrolist.shared.generated.resources.yes
+import com.metrolist.shared.octo.OctoSession
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.icons.MetrolistIconsBrand
@@ -88,6 +92,7 @@ internal fun OnboardingScreen(
                 add(OnboardingPage.WELCOME)
                 if (hasLegacyInstallation && !libraryStartedFresh) add(OnboardingPage.MIGRATION)
                 if (hasLegacyInstallation && !libraryStartedFresh) add(OnboardingPage.MIGRATION_COMPLETE)
+                add(OnboardingPage.OCTO_SERVER)
                 if (isCrashReportingAvailable()) add(OnboardingPage.CRASH_REPORTS)
                 add(OnboardingPage.NOTIFICATIONS)
                 add(OnboardingPage.LANGUAGE_LYRICS)
@@ -103,6 +108,7 @@ internal fun OnboardingScreen(
     val migrationInProgress by migration.operationInProgress.collectAsState()
     val migrationResult by migration.operationResult.collectAsState()
     val working = migrationInProgress
+    val octoClient by OctoSession.clientFlow.collectAsState()
 
     fun nextPage() {
         error = null
@@ -140,8 +146,7 @@ internal fun OnboardingScreen(
                 if (startingFresh) {
                     libraryStartedFresh = true
                     error = null
-                    currentPageName =
-                        if (isCrashReportingAvailable()) OnboardingPage.CRASH_REPORTS.name else OnboardingPage.NOTIFICATIONS.name
+                    currentPageName = OnboardingPage.OCTO_SERVER.name
                 } else {
                     nextPage()
                 }
@@ -175,6 +180,7 @@ internal fun OnboardingScreen(
                     OnboardingPage.WELCOME -> MetrolistIcons.Outlined.MusicNote
                     OnboardingPage.MIGRATION -> MetrolistIcons.Outlined.LibraryMusic
                     OnboardingPage.MIGRATION_COMPLETE -> MetrolistIcons.Filled.Check
+                    OnboardingPage.OCTO_SERVER -> MetrolistIcons.Outlined.Storage
                     OnboardingPage.CRASH_REPORTS -> MetrolistIcons.Outlined.Security
                     OnboardingPage.NOTIFICATIONS -> MetrolistIcons.Outlined.NotificationsNone
                     OnboardingPage.LANGUAGE_LYRICS -> MetrolistIcons.Outlined.Language
@@ -195,6 +201,10 @@ internal fun OnboardingScreen(
 
                     OnboardingPage.MIGRATION_COMPLETE -> {
                         stringResource(Res.string.continue_action)
+                    }
+
+                    OnboardingPage.OCTO_SERVER -> {
+                        stringResource(if (octoClient != null) Res.string.continue_action else Res.string.skip)
                     }
 
                     OnboardingPage.CRASH_REPORTS -> {
@@ -223,7 +233,7 @@ internal fun OnboardingScreen(
                         if (pageError != null) stringResource(Res.string.onboarding_continue_without_migration) else null
                     }
 
-                    OnboardingPage.MIGRATION_COMPLETE -> {
+                    OnboardingPage.MIGRATION_COMPLETE, OnboardingPage.OCTO_SERVER -> {
                         null
                     }
 
@@ -256,7 +266,7 @@ internal fun OnboardingScreen(
                         runMigration()
                     }
 
-                    OnboardingPage.MIGRATION_COMPLETE -> {
+                    OnboardingPage.MIGRATION_COMPLETE, OnboardingPage.OCTO_SERVER -> {
                         nextPage()
                     }
 
@@ -302,7 +312,7 @@ internal fun OnboardingScreen(
                         }
                     }
 
-                    OnboardingPage.MIGRATION_COMPLETE -> {
+                    OnboardingPage.MIGRATION_COMPLETE, OnboardingPage.OCTO_SERVER -> {
                         null
                     }
 
@@ -387,6 +397,7 @@ private fun OnboardingPage.title(): String =
             OnboardingPage.WELCOME -> Res.string.side_menu_welcome
             OnboardingPage.MIGRATION -> Res.string.onboarding_migration_title
             OnboardingPage.MIGRATION_COMPLETE -> Res.string.onboarding_migration_complete_title
+            OnboardingPage.OCTO_SERVER -> Res.string.octo_server_title
             OnboardingPage.CRASH_REPORTS -> Res.string.onboarding_crash_reports_title
             OnboardingPage.NOTIFICATIONS -> Res.string.onboarding_notifications_title
             OnboardingPage.LANGUAGE_LYRICS -> Res.string.settings_localization
@@ -402,6 +413,7 @@ private fun OnboardingPage.description(): String =
             OnboardingPage.WELCOME -> Res.string.onboarding_welcome_description
             OnboardingPage.MIGRATION -> Res.string.onboarding_migration_description
             OnboardingPage.MIGRATION_COMPLETE -> Res.string.onboarding_migration_complete_description
+            OnboardingPage.OCTO_SERVER -> Res.string.onboarding_octo_server_description
             OnboardingPage.CRASH_REPORTS -> Res.string.onboarding_crash_reports_description
             OnboardingPage.NOTIFICATIONS -> Res.string.onboarding_notifications_description
             OnboardingPage.LANGUAGE_LYRICS -> Res.string.onboarding_language_lyrics_description

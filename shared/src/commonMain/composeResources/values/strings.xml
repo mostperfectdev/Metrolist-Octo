@@ -5881,6 +5881,7 @@
     <string name="octo_connected_as">Connected to %1$s as %2$s</string>
     <string name="octo_not_connected">Not connected. Enter the address, username and password, then connect.</string>
     <string name="octo_connect_failed">Could not connect: %1$s</string>
+    <string name="onboarding_octo_server_description">Connect the Octo server your music comes from. You can also do this later in Settings, Content.</string>
     <string name="octo_password_needed">Enter the password to connect.</string>
     <string name="octo_not_configured">Connect your Octo server in Settings, Content, to browse and play music.</string>
     <string name="octo_made_for_you">Made for you</string>
