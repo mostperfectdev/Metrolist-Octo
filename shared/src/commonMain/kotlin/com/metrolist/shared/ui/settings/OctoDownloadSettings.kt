@@ -341,13 +341,14 @@ internal fun OctoFindSongsSection(
                 Text(stringResource(Res.string.octo_find_songs))
             }
         } else {
+            val yourCopy = found.song.quality?.let { stringResource(Res.string.octo_find_songs_yours, it) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text =
                         when {
                             found.searching -> stringResource(Res.string.octo_find_songs_searching)
                             found.candidate.isEmpty() -> found.error ?: stringResource(Res.string.octo_find_songs_none)
-                            else -> found.song.quality?.let { stringResource(Res.string.octo_find_songs_yours, it) }.orEmpty()
+                            else -> yourCopy.orEmpty()
                         },
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
