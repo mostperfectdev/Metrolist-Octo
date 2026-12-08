@@ -5893,4 +5893,45 @@
     <string name="octo_recently_added">Recently added</string>
     <string name="octo_favorite_albums">Favorite albums</string>
     <string name="octo_sync_failed">Could not sync with your Octo server. Check your connection or connect again in Settings.</string>
+    <!-- Translators: Title of the settings page and group for importing playlists into the Octo music server. -->
+    <string name="octo_imports_title">Imports</string>
+    <!-- Translators: Description of the Octo imports settings page. -->
+    <string name="octo_imports_description">Bring playlists into your Octo server from Spotify links or song lists</string>
+    <!-- Translators: Field title for a Spotify playlist or album link to import into the Octo server. -->
+    <string name="octo_import_link">Spotify link</string>
+    <!-- Translators: Placeholder for the Spotify link field in the Octo imports settings. Keep the address as is. -->
+    <string name="octo_import_link_placeholder">https://open.spotify.com/playlist/…</string>
+    <!-- Translators: Action that imports the entered Spotify link into the Octo server. -->
+    <string name="octo_import_link_action">Import link</string>
+    <!-- Translators: Field title for a pasted list of songs to import into the Octo server. -->
+    <string name="octo_import_text">Song list</string>
+    <!-- Translators: Description of the pasted song list field in the Octo imports settings. -->
+    <string name="octo_import_text_description">One song a line, such as Artist - Title</string>
+    <!-- Translators: Field title for the name given to a pasted song list in the Octo imports settings. -->
+    <string name="octo_import_text_name">List name</string>
+    <!-- Translators: Action that imports the pasted song list into the Octo server. -->
+    <string name="octo_import_text_action">Import list</string>
+    <!-- Translators: Title of the row showing the Octo server's download progress for imported lists. -->
+    <string name="octo_import_downloads">Downloads</string>
+    <!-- Translators: Message shown when an Octo import action could not reach the server. -->
+    <string name="octo_import_failed">Could not reach your Octo server</string>
+    <!-- Translators: Summary of an imported list in the Octo imports settings. %1$d is the number of its songs in the library, %2$d its number of songs, %3$d the number missing. -->
+    <plurals name="octo_import_list_summary">
+        <item quantity="one">%1$d of %2$d song in your library, %3$d missing</item>
+        <item quantity="other">%1$d of %2$d songs in your library, %3$d missing</item>
+    </plurals>
+    <!-- Translators: Switch that keeps an imported list as a playlist on the Octo server. -->
+    <string name="octo_import_keep_playlist">Keep as a playlist</string>
+    <!-- Translators: Switch that makes the Octo server download the songs of an imported list that are missing from the library. -->
+    <string name="octo_import_fetch">Download missing songs</string>
+    <!-- Translators: Description of the switch that downloads the missing songs of an imported list. -->
+    <string name="octo_import_fetch_description">Also downloads songs added to the list later</string>
+    <!-- Translators: Switch that lets the missing songs of an imported list play online without downloading them. -->
+    <string name="octo_import_stream">Play missing songs online</string>
+    <!-- Translators: Action that makes the Octo server read an imported list from its source again. -->
+    <string name="octo_import_refresh">Read the list again</string>
+    <!-- Translators: Action that removes an imported list from the Octo server. -->
+    <string name="octo_import_remove">Remove import</string>
+    <!-- Translators: Confirmation before removing an imported list. %1$s is the list's name. -->
+    <string name="octo_import_remove_confirm">Remove the import of %1$s? A playlist made from it stays.</string>
 </resources>

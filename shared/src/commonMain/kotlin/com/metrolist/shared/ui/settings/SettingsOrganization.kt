@@ -2,6 +2,8 @@ package com.metrolist.shared.ui.settings
 
 import androidx.compose.runtime.Composable
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.octo_imports_description
+import com.metrolist.shared.generated.resources.octo_imports_title
 import com.metrolist.shared.generated.resources.queue
 import com.metrolist.shared.generated.resources.settings_home_library
 import com.metrolist.shared.generated.resources.settings_home_library_description
@@ -36,6 +38,18 @@ internal fun organizeSettingsRegistry(registry: SettingsUiRegistry): SettingsUiR
             stringResource(Res.string.settings_home_library_description),
             moreSettings,
             groupIds = setOf("homeSections", "autoPlaylists"),
+        ).withSubpage(
+            SettingsPageId.CONTENT,
+            SettingsPageId.CONTENT_OCTO_IMPORTS,
+            stringResource(Res.string.octo_imports_title),
+            stringResource(Res.string.octo_imports_description),
+            moreSettings,
+            groupIds =
+                registry[SettingsPageId.CONTENT]
+                    ?.groups
+                    ?.map(SettingsGroupRegistration::id)
+                    ?.filterTo(mutableSetOf()) { it.startsWith(OCTO_IMPORT_GROUP_PREFIX) }
+                    .orEmpty(),
         )
 }
 

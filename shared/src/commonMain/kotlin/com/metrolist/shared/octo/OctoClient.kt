@@ -8,10 +8,14 @@ package com.metrolist.shared.octo
 import com.metrolist.shared.network.bodyAsTextLimited
 import com.metrolist.shared.utils.md5Hex
 import io.ktor.client.HttpClient
+import io.ktor.client.request.forms.FormDataContent
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
+import io.ktor.client.request.preparePost
+import io.ktor.client.request.setBody
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Parameters
 import io.ktor.http.URLBuilder
 import io.ktor.http.appendPathSegments
 import io.ktor.http.isSuccess
@@ -164,12 +168,22 @@ class OctoClient(
                 OctoStreamProbe(type, length?.takeIf { it > 0L })
             }
 
+    // `form` goes in a POST body instead of the address, for values too long for a URL.
     private suspend fun call(
         endpoint: String,
         params: List<Pair<String, String>> = emptyList(),
+        form: List<Pair<String, String>>? = null,
     ): JsonObject {
+        val statement =
+            if (form == null) {
+                http.prepareGet(url(endpoint, params))
+            } else {
+                http.preparePost(url(endpoint, params)) {
+                    setBody(FormDataContent(Parameters.build { form.forEach { (key, value) -> append(key, value) } }))
+                }
+            }
         val text =
-            http.prepareGet(url(endpoint, params)).execute { response ->
+            statement.execute { response ->
                 if (!response.status.isSuccess()) throw OctoException(0, "HTTP ${response.status.value}")
                 response.bodyAsTextLimited(OCTO_RESPONSE_LIMIT) ?: throw OctoException(0, "Response too large")
             }
@@ -415,6 +429,45 @@ class OctoClient(
             },
         )
     }
+
+    /** The listener's imports and download trickle. Needs the octoImports extension. */
+    suspend fun imports(): OctoImportOverview =
+        get("getImports", emptyList(), "imports", OctoImportOverview.serializer(), OctoImportOverview())
+
+    /** Imports a public Spotify playlist or album by its link. */
+    suspend fun importLink(url: String): OctoImportResult =
+        require("importAction", listOf("action" to "addLink", "url" to url), "importAction", OctoImportResult.serializer())
+
+    /** Imports a pasted list, one song a line. Needs octoImports version 2. */
+    suspend fun importText(
+        text: String,
+        name: String?,
+    ): OctoImportResult {
+        val form =
+            buildList {
+                add("text" to text)
+                name?.takeIf(String::isNotBlank)?.let { add("name" to it) }
+            }
+        return call("importText", form = form)["importAction"]
+            ?.let { json.decodeFromJsonElement(OctoImportResult.serializer(), it) }
+            ?: throw OctoException(70, "importText answered without importAction")
+    }
+
+    suspend fun importAction(
+        action: String,
+        listId: String? = null,
+        on: Boolean? = null,
+    ): OctoImportResult =
+        require(
+            "importAction",
+            buildList {
+                add("action" to action)
+                listId?.let { add("id" to it) }
+                on?.let { add("on" to "$it") }
+            },
+            "importAction",
+            OctoImportResult.serializer(),
+        )
 
     suspend fun deletePlaylist(id: String) {
         call("deletePlaylist", listOf("id" to id))

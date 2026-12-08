@@ -618,6 +618,30 @@ class OctoSource(
 
     suspend fun lyrics(songId: String): List<OctoStructuredLyrics> = client().lyricsBySongId(songId)
 
+    /** Whether the server takes imports of its own (octoImports). */
+    suspend fun importsAvailable(): Boolean = OCTO_IMPORTS in extensions(client())
+
+    suspend fun imports(): OctoImportOverview = client().imports()
+
+    suspend fun importLink(url: String): OctoImportResult = client().importLink(url.trim())
+
+    suspend fun importText(
+        text: String,
+        name: String?,
+    ): OctoImportResult = client().importText(text, name?.trim())
+
+    suspend fun setImportSwitch(
+        listId: String,
+        switch: OctoImportSwitch,
+        on: Boolean,
+    ): OctoImportResult = client().importAction(switch.action, listId, on)
+
+    /** Reads a list from its source again, for lists that say they can be. */
+    suspend fun refreshImport(listId: String): OctoImportResult = client().importAction("refresh", listId)
+
+    /** Forgets an import; a playlist made from it stays. */
+    suspend fun removeImport(listId: String): OctoImportResult = client().importAction("remove", listId)
+
     suspend fun scrobble(
         songId: String,
         timeMs: Long,
