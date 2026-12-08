@@ -569,6 +569,14 @@ class OctoSource(
         if (starred) octo.star(artistIds = listOf(id)) else octo.unstar(artistIds = listOf(id))
     }
 
+    /** The listener's star rating of a song, 0 when unrated. */
+    suspend fun songRating(songId: String): Int = client().song(songId).userRating ?: 0
+
+    suspend fun setSongRating(
+        songId: String,
+        rating: Int,
+    ) = client().setRating(songId, rating)
+
     suspend fun createPlaylist(
         title: String,
         songIds: List<String> = emptyList(),

@@ -371,6 +371,14 @@ class OctoClient(
         call("unstar", songIds.map { "id" to it } + albumIds.map { "albumId" to it } + artistIds.map { "artistId" to it })
     }
 
+    /** The listener's 1 to 5 star rating of a song, album or artist; 0 removes it. */
+    suspend fun setRating(
+        id: String,
+        rating: Int,
+    ) {
+        call("setRating", listOf("id" to id, "rating" to "$rating"))
+    }
+
     suspend fun scrobble(
         id: String,
         timeMs: Long,

@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +80,8 @@ import com.metrolist.shared.generated.resources.percent_symbol
 import com.metrolist.shared.generated.resources.profile
 import com.metrolist.shared.generated.resources.sample_rate
 import com.metrolist.shared.generated.resources.sample_rate_value
+import com.metrolist.shared.generated.resources.song_rating
+import com.metrolist.shared.generated.resources.song_rating_stars
 import com.metrolist.shared.generated.resources.source
 import com.metrolist.shared.generated.resources.statistics
 import com.metrolist.shared.generated.resources.subscribers
@@ -110,9 +114,12 @@ import com.metrolist.shared.utils.formatLoudness
 import com.metrolist.shared.utils.isDesktop
 import com.metrolist.shared.utils.parseAudienceCount
 import com.metrolist.shared.youtube.playback.PlaybackResource
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
+
+private const val MAX_SONG_RATING = 5
 
 @Composable
 fun SongDetailsContent(
@@ -140,6 +147,11 @@ fun SongDetailsContent(
         var watchInformationLoading by remember { mutableStateOf(!song.isLocal) }
         var votes by remember { mutableStateOf<VideoVotes?>(null) }
         var votesLoading by remember { mutableStateOf(!song.isLocal) }
+        var rating by remember { mutableStateOf<Int?>(null) }
+        val scope = rememberCoroutineScope()
+        LaunchedEffect(song.id) {
+            if (!song.isLocal) rating = GlobalYouTubeRepository.instance.getSongRating(song.id)
+        }
         LaunchedEffect(song.id) {
             if (!song.isLocal) {
                 try {
@@ -322,6 +334,16 @@ fun SongDetailsContent(
             SelectionContainer {
                 Column(modifier = Modifier.fillMaxWidth().verticalScrollWithDrag(scrollState).padding(16.dp)) {
                     SongDetailsHeader(title, artistText, thumbnail)
+                    rating?.let { current ->
+                        SongRatingRow(current) { selected ->
+                            // Choosing the current rating again clears it.
+                            val updated = if (selected == current) 0 else selected
+                            rating = updated
+                            scope.launch {
+                                if (!GlobalYouTubeRepository.instance.setSongRating(song.id, updated)) rating = current
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(16.dp))
                     sections.forEachIndexed { index, (sectionTitle, icon, rows) ->
                         if (index > 0) Spacer(Modifier.height(4.dp))
@@ -387,6 +409,33 @@ private fun SongDetailsHeader(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.playbackMarquee(),
             )
+        }
+    }
+}
+
+@Composable
+private fun SongRatingRow(
+    rating: Int,
+    onRate: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(Res.string.song_rating),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        (1..MAX_SONG_RATING).forEach { stars ->
+            IconButton(onClick = { onRate(stars) }) {
+                Icon(
+                    imageVector = if (stars <= rating) MetrolistIcons.Filled.Star else MetrolistIcons.Outlined.Star,
+                    contentDescription = pluralStringResource(Res.plurals.song_rating_stars, stars, stars),
+                    tint = if (stars <= rating) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

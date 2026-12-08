@@ -49,6 +49,7 @@ data class OctoSong(
     val samplingRate: Int? = null,
     val size: Long? = null,
     val starred: String? = null,
+    val userRating: Int? = null,
     val explicitStatus: String? = null,
     val replayGain: OctoReplayGain? = null,
     // Octo marks a song that is not a file in the library but one it found online, which it can still stream.
