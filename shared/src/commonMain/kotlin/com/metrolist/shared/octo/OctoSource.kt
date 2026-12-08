@@ -495,10 +495,12 @@ class OctoSource(
             val albums = async { pagedAlbums(octo) }
             val songs = async { pagedSongs(octo) }
             val starredOnline = starred.await()
+            // A first sync saves every item at the same moment, so Recently added keeps this order for ties. Artists come
+            // before albums here as in the stored library, or they would move behind every album once the sync finishes.
             playlists.await().map(octo::toPlaylistItem) +
                 songs.await().map(octo::toSongItem) +
-                (albums.await() + starredOnline.album).distinctBy { it.id }.map(octo::toAlbumItem) +
-                (artists.await().filterNot { it.isExternal } + starredOnline.artist).distinctBy { it.id }.map { octo.toArtistItem(it) }
+                (artists.await().filterNot { it.isExternal } + starredOnline.artist).distinctBy { it.id }.map { octo.toArtistItem(it) } +
+                (albums.await() + starredOnline.album).distinctBy { it.id }.map(octo::toAlbumItem)
         }
 
     // Every library song, by an empty search3 query paged through to its end.
