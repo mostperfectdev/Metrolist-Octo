@@ -14,7 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import com.metrolist.desktop.state.auth.AuthState
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.import_error_track_limit
@@ -289,7 +288,12 @@ internal fun DesktopSpotifyImportFlow(
                 onContinue = {
                     if (previewPlaylists.size == 1) {
                         destinationName = previewPlaylists.single().name
-                        destination = if (AuthState.isSignedIn) Destination.NewSynced else Destination.NewLocal
+                        destination =
+                            if (GlobalYouTubeRepository.instance.canManagePlaylists()) {
+                                Destination.NewSynced
+                            } else {
+                                Destination.NewLocal
+                            }
                         stage = SpotifyImportStage.DESTINATION
                     } else {
                         importExecutor.importBatch(previewPlaylists)
