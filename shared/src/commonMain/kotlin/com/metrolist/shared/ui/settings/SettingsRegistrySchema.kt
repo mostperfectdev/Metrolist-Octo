@@ -35,6 +35,7 @@ enum class SettingsPageId {
     PLAYER_QUEUE,
     CONTENT,
     CONTENT_HOME,
+    CONTENT_OCTO_IMPORTS,
     LYRICS,
     PRIVACY,
     ANDROID_AUTO,
