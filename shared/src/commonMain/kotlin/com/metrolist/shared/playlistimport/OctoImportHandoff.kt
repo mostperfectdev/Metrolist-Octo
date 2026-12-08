@@ -69,10 +69,12 @@ object OctoImportHandoff {
         check(added.ok) { added.message }
         val listId = checkNotNull(added.listId) { added.message }
         val settings = Settings.shared
+        // Octo refuses to fetch a list it hasn't matched yet, and builds the kept playlist from the matched songs, so the
+        // switches go on once the match is done.
+        val list = matchedList(source, listId)
+        source.setImportSwitch(listId, OctoImportSwitch.Stream, settings.octoImportStream)
         source.setImportSwitch(listId, OctoImportSwitch.Playlist, settings.octoImportKeepPlaylist).also { check(it.ok) { it.message } }
         source.setImportSwitch(listId, OctoImportSwitch.Fetch, settings.octoImportFetch)
-        source.setImportSwitch(listId, OctoImportSwitch.Stream, settings.octoImportStream)
-        val list = matchedList(source, listId)
         // Until Octo has matched the list it can't say how many songs the library has, so the count is what was sent.
         val have = list?.have ?: tracks.size
         val playlistSongs = if (settings.octoImportStream) tracks.size else have
