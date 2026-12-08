@@ -163,6 +163,7 @@ import com.metrolist.shared.constants.MultilineSongTitlesKey
 import com.metrolist.shared.constants.MusicVideoCacheJsonKey
 import com.metrolist.shared.constants.MusicVideoPlaybackEnabledKey
 import com.metrolist.shared.constants.MusicVideoQualityKey
+import com.metrolist.shared.constants.OctoImportHandoffKey
 import com.metrolist.shared.constants.OctoSaltKey
 import com.metrolist.shared.constants.OctoServerUrlKey
 import com.metrolist.shared.constants.OctoTokenKey
@@ -364,6 +365,9 @@ class Settings(
     var octoUsername by preference(OctoUsernameKey, "")
     var octoToken by preference(OctoTokenKey, "")
     var octoSalt by preference(OctoSaltKey, "")
+
+    // Send playlists the importers read to the Octo server's own import, which also downloads missing songs.
+    var octoImportHandoff by preference(OctoImportHandoffKey, false)
 
     private var storedAppLanguage by preference(AppLanguageKey, "SYSTEM")
     var appLanguage: String

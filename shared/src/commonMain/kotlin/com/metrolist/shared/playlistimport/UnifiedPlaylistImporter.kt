@@ -259,6 +259,13 @@ object UnifiedPlaylistImporter {
                 return Result.failure(ImportException(ImportErrorKey.NoTracksToImport))
             }
 
+            if (OctoImportHandoff.accepts(destination)) {
+                onStateUpdate(ImportProgressState.SavingToLibrary(0, tracks.size))
+                val completed = OctoImportHandoff.send(title, tracks)
+                onStateUpdate(completed)
+                return Result.success(completed)
+            }
+
             onStateUpdate(
                 ImportProgressState.ResolvingTracks(
                     resolved = 0,

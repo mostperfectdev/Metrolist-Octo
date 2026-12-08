@@ -5,11 +5,13 @@ import com.metrolist.desktop.state.content.LibraryContentState
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.favorites
 import com.metrolist.shared.generated.resources.import_error_resolution_failed
+import com.metrolist.shared.generated.resources.octo_import_handoff_done
 import com.metrolist.shared.generated.resources.playlist_import_success
 import com.metrolist.shared.playlistimport.ImportErrorKey
 import com.metrolist.shared.playlistimport.ImportException
 import com.metrolist.shared.playlistimport.ImportProgressState
 import com.metrolist.shared.playlistimport.ImportSourceType
+import com.metrolist.shared.playlistimport.OctoImportHandoff
 import com.metrolist.shared.playlistimport.PlaylistImportManager
 import com.metrolist.shared.playlistimport.PlaylistImportManager.Destination
 import com.metrolist.shared.playlistimport.PlaylistImportStatusManager
@@ -75,6 +77,13 @@ internal class DesktopPlaylistImportExecutor(
                             } else {
                                 Destination.NewLocal
                             }
+                        if (OctoImportHandoff.accepts(batchDestination)) {
+                            val completed = OctoImportHandoff.send(playlist.name, tracks)
+                            importedPlaylists++
+                            importedSongs += completed.importedTracks
+                            PlaylistImportStatusManager.complete(statusId, completed)
+                            return@forEachIndexed
+                        }
                         val matches =
                             playlistManager.resolveImportTracks(
                                 tracks,
@@ -194,6 +203,20 @@ internal class DesktopPlaylistImportExecutor(
                         is Destination.EXISTING -> destination.playlist.name
                         else -> name
                     }
+                if (OctoImportHandoff.accepts(destination)) {
+                    val completed = OctoImportHandoff.send(destinationName, tracks)
+                    LibraryContentState.fetchLibraryData(force = true)
+                    PlaylistImportStatusManager.complete(statusId, completed)
+                    onStatus(
+                        getPluralString(
+                            Res.plurals.octo_import_handoff_done,
+                            completed.totalSourceTracks,
+                            completed.importedTracks,
+                            completed.totalSourceTracks,
+                        ),
+                    )
+                    return@launch
+                }
                 val matches =
                     playlistManager.resolveImportTracks(tracks, destination, provider) { resolved, total, _ ->
                         PlaylistImportStatusManager.updateProgress(
