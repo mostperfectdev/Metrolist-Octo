@@ -17,6 +17,9 @@ import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
 import com.metrolist.shared.model.artworkExplicitness
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
 internal suspend fun MusicDatabase.syncRemoteLibraryItems(
     items: List<YTItem>,
@@ -70,7 +73,12 @@ internal suspend fun MusicDatabase.syncRemoteLibraryItems(
 
                     is SongItem -> {
                         val existing = songs[item.id]
-                        val bookmark = if ("song:${item.id}" in preserveBookmarkKeys) existing?.inLibrary else existing?.inLibrary ?: now
+                        val bookmark =
+                            if ("song:${item.id}" in preserveBookmarkKeys) {
+                                existing?.inLibrary
+                            } else {
+                                item.serverAddedAt() ?: existing?.inLibrary ?: now
+                            }
                         songs[item.id] =
                             existing?.copy(
                                 title = item.canonicalTitle ?: item.title,
@@ -118,15 +126,19 @@ internal suspend fun MusicDatabase.syncRemoteLibraryItems(
                             old?.copy(
                                 name = item.title,
                                 thumbnailUrl = item.thumbnail ?: old.thumbnailUrl,
-                                bookmarkedAt =
-                                    old.bookmarkedAt ?: now,
+                                bookmarkedAt = item.serverAddedAt() ?: old.bookmarkedAt ?: now,
                             )
-                                ?: ArtistEntity(item.id, item.title, item.thumbnail, bookmarkedAt = now)
+                                ?: ArtistEntity(item.id, item.title, item.thumbnail, bookmarkedAt = item.serverAddedAt() ?: now)
                     }
 
                     is AlbumItem -> {
                         val old = albums[item.id]
-                        val bookmark = if ("album:${item.id}" in preserveBookmarkKeys) old?.bookmarkedAt else old?.bookmarkedAt ?: now
+                        val bookmark =
+                            if ("album:${item.id}" in preserveBookmarkKeys) {
+                                old?.bookmarkedAt
+                            } else {
+                                item.serverAddedAt() ?: old?.bookmarkedAt ?: now
+                            }
                         albums[item.id] =
                             old?.copy(
                                 playlistId = item.playlistId ?: old.playlistId,
@@ -178,3 +190,7 @@ internal suspend fun MusicDatabase.syncRemoteLibraryItems(
         }
     }
 }
+
+// A server that dates its library items (Octo) sets when each was added; the sync time stands in for the rest.
+internal fun YTItem.serverAddedAt(): LocalDateTime? =
+    libraryAddedAt?.let { Instant.fromEpochMilliseconds(it).toLocalDateTime(TimeZone.UTC) }

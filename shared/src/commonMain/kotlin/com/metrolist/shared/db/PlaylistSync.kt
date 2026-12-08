@@ -59,7 +59,7 @@ suspend fun MusicDatabase.syncRemotePlaylists(
                 ) {
                     existing?.bookmarkedAt
                 } else {
-                    existing?.bookmarkedAt ?: now
+                    item.serverAddedAt() ?: existing?.bookmarkedAt ?: now
                 }
             dao.upsert(
                 existing?.copy(

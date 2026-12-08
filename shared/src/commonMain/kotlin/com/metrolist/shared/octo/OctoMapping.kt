@@ -12,6 +12,10 @@ import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.BrowseItem
 import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.SongItem
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
+import kotlin.time.Instant
 
 /**
  * Album, artist and playlist ids are namespaced so the rest of the app never mistakes a Subsonic id for a YouTube
@@ -52,6 +56,18 @@ object OctoIds {
 }
 
 private const val THUMBNAIL_SIZE = 544
+
+/** When the server added an item, or when the listener starred it for one Octo found online, which has no added date. */
+internal fun octoAddedAt(
+    created: String?,
+    starred: String? = null,
+): Long? =
+    listOf(created, starred).firstNotNullOfOrNull { date ->
+        date?.takeIf(String::isNotBlank)?.let {
+            // Rows Octo makes itself carry a UTC date without a zone.
+            runCatching { Instant.parse(it) }.recoverCatching { _ -> LocalDateTime.parse(it).toInstant(TimeZone.UTC) }.getOrNull()
+        }
+    }?.toEpochMilliseconds()
 
 internal fun OctoClient.thumbnail(coverArt: String?): String? =
     coverArt?.takeIf(String::isNotBlank)?.let {

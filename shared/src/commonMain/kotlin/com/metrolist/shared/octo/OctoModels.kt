@@ -49,6 +49,7 @@ data class OctoSong(
     val samplingRate: Int? = null,
     val size: Long? = null,
     val starred: String? = null,
+    val created: String? = null,
     val userRating: Int? = null,
     val explicitStatus: String? = null,
     val replayGain: OctoReplayGain? = null,
@@ -75,6 +76,7 @@ data class OctoAlbum(
     val year: Int? = null,
     val genre: String? = null,
     val starred: String? = null,
+    val created: String? = null,
     val explicitStatus: String? = null,
     val isExternal: Boolean = false,
     val song: List<OctoSong> = emptyList(),
@@ -122,6 +124,7 @@ data class OctoPlaylist(
     val duration: Int = 0,
     @Serializable(with = LooseNullableString::class) val coverArt: String? = null,
     val readonly: Boolean = false,
+    val created: String? = null,
     // The kind of "Made for you" list, when Octo generated this playlist for the listener.
     val octoList: String? = null,
     // Which kind of list Octo made this as ("station", "genre", "decade", "chart", "liked", ...), on newer servers.

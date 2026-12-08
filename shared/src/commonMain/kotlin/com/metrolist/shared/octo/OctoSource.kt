@@ -495,12 +495,24 @@ class OctoSource(
             val albums = async { pagedAlbums(octo) }
             val songs = async { pagedSongs(octo) }
             val starredOnline = starred.await()
-            // A first sync saves every item at the same moment, so Recently added keeps this order for ties. Artists come
-            // before albums here as in the stored library, or they would move behind every album once the sync finishes.
-            playlists.await().map(octo::toPlaylistItem) +
-                songs.await().map(octo::toSongItem) +
-                (artists.await().filterNot { it.isExternal } + starredOnline.artist).distinctBy { it.id }.map { octo.toArtistItem(it) } +
-                (albums.await() + starredOnline.album).distinctBy { it.id }.map(octo::toAlbumItem)
+            val libraryAlbums = (albums.await() + starredOnline.album).distinctBy { it.id }
+            val albumAddedAt = libraryAlbums.associate { it.id to octoAddedAt(it.created, it.starred) }
+            // Subsonic gives artists no added date, so an artist counts as added with its first album on the server.
+            val artistAddedAt = mutableMapOf<String, Long>()
+            libraryAlbums.forEach { album ->
+                val added = albumAddedAt[album.id] ?: return@forEach
+                (album.artists.map { it.id } + listOfNotNull(album.artistId)).filter(String::isNotBlank).forEach { id ->
+                    artistAddedAt[id] = artistAddedAt[id]?.let { minOf(it, added) } ?: added
+                }
+            }
+            // Recently added keeps this order for items added at the same moment, such as an artist and its first
+            // album. Artists come before albums here as in the stored library, so a sync does not move them.
+            playlists.await().map { octo.toPlaylistItem(it).copy(libraryAddedAt = octoAddedAt(it.created)) } +
+                songs.await().map { octo.toSongItem(it).copy(libraryAddedAt = octoAddedAt(it.created, it.starred)) } +
+                (artists.await().filterNot { it.isExternal } + starredOnline.artist).distinctBy { it.id }.map {
+                    octo.toArtistItem(it).copy(libraryAddedAt = artistAddedAt[it.id] ?: octoAddedAt(null, it.starred))
+                } +
+                libraryAlbums.map { octo.toAlbumItem(it).copy(libraryAddedAt = albumAddedAt[it.id]) }
         }
 
     // Every library song, by an empty search3 query paged through to its end.
