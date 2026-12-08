@@ -62,12 +62,13 @@ internal fun octoAddedAt(
     created: String?,
     starred: String? = null,
 ): Long? =
-    listOf(created, starred).firstNotNullOfOrNull { date ->
-        date?.takeIf(String::isNotBlank)?.let {
-            // Rows Octo makes itself carry a UTC date without a zone.
-            runCatching { Instant.parse(it) }.recoverCatching { _ -> LocalDateTime.parse(it).toInstant(TimeZone.UTC) }.getOrNull()
-        }
-    }?.toEpochMilliseconds()
+    listOf(created, starred)
+        .firstNotNullOfOrNull { date ->
+            date?.takeIf(String::isNotBlank)?.let {
+                // Rows Octo makes itself carry a UTC date without a zone.
+                runCatching { Instant.parse(it) }.recoverCatching { _ -> LocalDateTime.parse(it).toInstant(TimeZone.UTC) }.getOrNull()
+            }
+        }?.toEpochMilliseconds()
 
 internal fun OctoClient.thumbnail(coverArt: String?): String? =
     coverArt?.takeIf(String::isNotBlank)?.let {
