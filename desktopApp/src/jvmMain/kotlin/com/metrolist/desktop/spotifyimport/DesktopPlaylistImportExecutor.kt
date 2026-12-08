@@ -1,7 +1,6 @@
 package com.metrolist.desktop.spotifyimport
 
 import com.metrolist.desktop.state.app.AppState
-import com.metrolist.desktop.state.auth.AuthState
 import com.metrolist.desktop.state.content.LibraryContentState
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.favorites
@@ -17,6 +16,7 @@ import com.metrolist.shared.playlistimport.PlaylistImportStatusManager
 import com.metrolist.shared.playlistimport.UnifiedPlaylistImporter
 import com.metrolist.shared.spotifyimport.SpotifyImportManager
 import com.metrolist.shared.spotifyimport.SpotifyImportOperationGate
+import com.metrolist.shared.state.GlobalYouTubeRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -68,8 +68,13 @@ internal class DesktopPlaylistImportExecutor(
                                     durationSeconds = it.durationSeconds,
                                 )
                             }
-                        // Signed-out batches have no YouTube Music account to create playlists in.
-                        val batchDestination = if (AuthState.isSignedIn) Destination.NewSynced else Destination.NewLocal
+                        // Without a music server there is no account to create playlists in.
+                        val batchDestination =
+                            if (GlobalYouTubeRepository.instance.canManagePlaylists()) {
+                                Destination.NewSynced
+                            } else {
+                                Destination.NewLocal
+                            }
                         val matches =
                             playlistManager.resolveImportTracks(
                                 tracks,
