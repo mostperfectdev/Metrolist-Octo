@@ -1,0 +1,94 @@
+name: Octo APK
+
+# Publishes an APK of every push to main under a fixed prerelease link, since GitHub's Android app cannot open
+# workflow artifacts.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: octo-apk
+  cancel-in-progress: true
+
+jobs:
+  variant:
+    name: Select APK variant
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      value: ${{ steps.variant.outputs.value }}
+    steps:
+      - name: Use a signed release build once signing secrets exist
+        id: variant
+        shell: bash
+        env:
+          KEYSTORE_PATH: ${{ secrets.KEYSTORE_PATH || secrets.KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [[ -n "$KEYSTORE_PATH" && -n "$KEYSTORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
+            echo "value=release" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=debug" >> "$GITHUB_OUTPUT"
+          fi
+
+  android:
+    needs: variant
+    uses: ./.github/workflows/reusable-android-build.yml
+    permissions:
+      contents: read
+    with:
+      variant: ${{ needs.variant.outputs.value }}
+      # Pull requests already ran the tests for this commit.
+      run-verification: false
+      upload-artifact: true
+      artifact-name: octo-android
+      require-signing: ${{ needs.variant.outputs.value == 'release' }}
+    secrets:
+      GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+      KEYSTORE_PATH: ${{ secrets.KEYSTORE_PATH || secrets.KEYSTORE }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
+  publish:
+    name: Publish octo-latest prerelease
+    needs: [variant, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: octo-android
+          path: artifacts
+
+      - name: Publish prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VARIANT: ${{ needs.variant.outputs.value }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(artifacts/*.apk)
+          [[ ${#apks[@]} -eq 1 ]] || { echo "Expected one APK, found ${#apks[@]}" >&2; exit 1; }
+          # A fixed name keeps the download link stable across builds.
+          mkdir assets
+          cp "${apks[0]}" assets/Metrolist-Octo.apk
+          notes="$VARIANT build of ${GITHUB_SHA:0:7} from main."
+          if gh release view octo-latest > /dev/null 2>&1; then
+            gh release edit octo-latest --prerelease --latest=false --notes "$notes"
+          else
+            gh release create octo-latest --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Metrolist Octo (latest main)" --notes "$notes"
+          fi
+          gh release upload octo-latest assets/Metrolist-Octo.apk --clobber
