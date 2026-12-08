@@ -5944,10 +5944,10 @@
     <!-- Translators: Import destination that sends the playlist to the Octo server's own import instead of matching it in the app. -->
     <string name="octo_import_handoff">Send to Octo import</string>
     <string name="octo_import_handoff_description">Octo matches the songs itself and keeps the list under Imports. Importing it again under the same name updates it there.</string>
-    <!-- Translators: Shown after a playlist was sent to the Octo server's import. %1$d songs of %2$d are already in the library. -->
-    <plurals name="octo_import_handoff_done">
-        <item quantity="one">Sent to Octo: %1$d of %2$d song is already in your library</item>
-        <item quantity="other">Sent to Octo: %1$d of %2$d songs are already in your library</item>
+    <!-- Translators: Shown after a playlist was sent to the Octo server's import. %1$d is how many songs were sent. -->
+    <plurals name="octo_import_handoff_sent">
+        <item quantity="one">Sent %1$d song to Octo's import</item>
+        <item quantity="other">Sent %1$d songs to Octo's import</item>
     </plurals>
     <!-- Translators: Import destination that makes a new playlist on the Octo server. -->
     <string name="import_destination_octo_playlist">Octo playlist</string>

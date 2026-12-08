@@ -5,11 +5,15 @@
 
 package com.metrolist.shared.playlistimport
 
+import com.metrolist.shared.octo.OctoImportList
 import com.metrolist.shared.octo.OctoImportSwitch
 import com.metrolist.shared.octo.OctoSession
 import com.metrolist.shared.octo.OctoSource
 import com.metrolist.shared.settings.Settings
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 /**
  * Hands a list an importer read to the Octo server's own import instead of matching it in the app. Octo then keeps it
@@ -68,16 +72,40 @@ object OctoImportHandoff {
         source.setImportSwitch(listId, OctoImportSwitch.Playlist, settings.octoImportKeepPlaylist).also { check(it.ok) { it.message } }
         source.setImportSwitch(listId, OctoImportSwitch.Fetch, settings.octoImportFetch)
         source.setImportSwitch(listId, OctoImportSwitch.Stream, settings.octoImportStream)
-        val list = source.imports().lists.firstOrNull { it.id == listId }
-        val have = list?.have ?: 0
+        val list = matchedList(source, listId)
+        // Until Octo has matched the list it can't say how many songs the library has, so the count is what was sent.
+        val have = list?.have ?: tracks.size
+        val playlistSongs = if (settings.octoImportStream) tracks.size else have
         return ImportProgressState.Completed(
             playlistTitle = title,
             totalSourceTracks = tracks.size,
             resolvedTracks = have,
-            importedTracks = have,
+            importedTracks = playlistSongs,
             destinationName = list?.name ?: title,
         )
     }
+
+    // Octo matches a new list against the library in the background, so its counts are zero until that pass finishes.
+    private suspend fun matchedList(
+        source: OctoSource,
+        listId: String,
+    ): OctoImportList? {
+        repeat(MATCH_POLLS) {
+            val list = source.imports().lists.firstOrNull { it.id == listId } ?: return null
+            if (list.isMatched()) return list
+            delay(MATCH_POLL_INTERVAL)
+        }
+        return null
+    }
+
+    private fun OctoImportList.isMatched(): Boolean {
+        val read = readUtc?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return false
+        val matched = matchedUtc?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return false
+        return matched >= read
+    }
+
+    private const val MATCH_POLLS = 20
+    private val MATCH_POLL_INTERVAL = 1.seconds
 
     private val LINE_BREAKS = Regex("[\\t\\r\\n]+")
 }

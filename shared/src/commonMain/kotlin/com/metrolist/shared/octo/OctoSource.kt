@@ -28,10 +28,8 @@ import com.metrolist.shared.generated.resources.radio
 import com.metrolist.shared.generated.resources.recently_played
 import com.metrolist.shared.generated.resources.songs
 import com.metrolist.shared.generated.resources.top_tracks
-import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.AlbumPage
 import com.metrolist.shared.model.AlbumTiny
-import com.metrolist.shared.model.ArtistItem
 import com.metrolist.shared.model.ArtistPageResult
 import com.metrolist.shared.model.BrowsePageData
 import com.metrolist.shared.model.HomePageData
@@ -53,6 +51,10 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 
 private const val SEARCH_PAGE_SIZE = 40
+
+// How the server begins the id of an import it serves as a playlist played online.
+private const val STREAMED_IMPORT_PREFIX = "oi"
+
 private const val SEARCH_CONTINUATION_PREFIX = "octo-offset:"
 private const val RADIO_PAGE_SIZE = 50
 private const val RADIO_CONTINUATION_PREFIX = "octo-radio:"
@@ -648,7 +650,21 @@ class OctoSource(
         description: String,
     ) = client().updatePlaylist(OctoIds.playlistId(playlistId), comment = description)
 
-    suspend fun deletePlaylist(playlistId: String) = client().deletePlaylist(OctoIds.playlistId(playlistId))
+    suspend fun deletePlaylist(playlistId: String) {
+        val id = OctoIds.playlistId(playlistId)
+        // A list played online is the server's own read-only view of an import, which refuses deletePlaylist; turning
+        // its streaming off is what removes it.
+        val streamed =
+            id
+                .takeIf { it.startsWith(STREAMED_IMPORT_PREFIX) && importsAvailable() }
+                ?.let { imports().lists.firstOrNull { list -> list.streamingPlaylistId == it } }
+        if (streamed == null) {
+            client().deletePlaylist(id)
+            return
+        }
+        val result = setImportSwitch(streamed.id, OctoImportSwitch.Stream, false)
+        check(result.ok) { result.message }
+    }
 
     suspend fun addToPlaylist(
         playlistId: String,

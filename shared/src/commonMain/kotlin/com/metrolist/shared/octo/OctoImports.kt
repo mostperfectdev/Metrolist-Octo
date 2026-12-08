@@ -36,12 +36,15 @@ data class OctoImportList(
     val skipped: Int = 0,
     val keepPlaylist: Boolean = false,
     val streamWithoutDownloading: Boolean = false,
+    val streamingPlaylistId: String? = null,
     val playlistId: String? = null,
     val playlistNote: String? = null,
     val getMissing: Boolean = false,
     val partial: String? = null,
     val gone: Boolean = false,
     val canRefresh: Boolean = false,
+    val readUtc: String? = null,
+    val matchedUtc: String? = null,
 )
 
 /** The download trickle as the listener sees it; [label] is the server's own words for its state. */

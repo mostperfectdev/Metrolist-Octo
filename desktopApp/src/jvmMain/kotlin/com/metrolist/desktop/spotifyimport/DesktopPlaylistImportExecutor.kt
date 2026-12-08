@@ -5,7 +5,7 @@ import com.metrolist.desktop.state.content.LibraryContentState
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.favorites
 import com.metrolist.shared.generated.resources.import_error_resolution_failed
-import com.metrolist.shared.generated.resources.octo_import_handoff_done
+import com.metrolist.shared.generated.resources.octo_import_handoff_sent
 import com.metrolist.shared.generated.resources.playlist_import_success
 import com.metrolist.shared.playlistimport.ImportErrorKey
 import com.metrolist.shared.playlistimport.ImportException
@@ -211,9 +211,8 @@ internal class DesktopPlaylistImportExecutor(
                     PlaylistImportStatusManager.complete(statusId, completed)
                     onStatus(
                         getPluralString(
-                            Res.plurals.octo_import_handoff_done,
+                            Res.plurals.octo_import_handoff_sent,
                             completed.totalSourceTracks,
-                            completed.importedTracks,
                             completed.totalSourceTracks,
                         ),
                     )
