@@ -203,7 +203,14 @@ fun ConnectedDevicesContent(
                             speaker = speaker,
                             index = index,
                             count = groupSpeakers.size,
-                            onGroupedChange = { onSonosSpeakerGroupedChange(speaker, it) },
+                            onGroupedChange = { grouped ->
+                                // Unchecking the last room left stops casting, like the disconnect button.
+                                if (!grouped && groupSpeakers.none { it.inGroup && it.id != speaker.id }) {
+                                    onDisconnectCast()
+                                } else {
+                                    onSonosSpeakerGroupedChange(speaker, grouped)
+                                }
+                            },
                             onVolumeChange = { onSonosSpeakerVolumeChange(speaker, it) },
                         )
                     }
@@ -375,14 +382,13 @@ private fun SonosSpeakerRow(
                     .fillMaxWidth()
                     .toggleable(
                         value = speaker.inGroup,
-                        enabled = !speaker.isLeader,
                         role = Role.Checkbox,
                         onValueChange = onGroupedChange,
                     ).padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Checkbox(checked = speaker.inGroup, onCheckedChange = null, enabled = !speaker.isLeader)
+                Checkbox(checked = speaker.inGroup, onCheckedChange = null)
                 Text(speaker.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             }
             val volume = speaker.volume

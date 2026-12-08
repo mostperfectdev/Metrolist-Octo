@@ -91,7 +91,7 @@ internal class DlnaSession(
 ) : CastSession {
     private val _state = MutableStateFlow(CastSessionState())
     override val state: StateFlow<CastSessionState> = _state.asStateFlow()
-    private lateinit var descriptor: DlnaDescriptor
+    @Volatile private lateinit var descriptor: DlnaDescriptor
     private var pollingJob: Job? = null
     private var lastPoll: TimeMark? = null
     private var lastVolumePoll: TimeMark? = null
@@ -119,6 +119,15 @@ internal class DlnaSession(
     /** Makes the next group volume change keep the speakers' current volume ratio, after rooms or their volumes changed. */
     fun invalidateGroupVolumeSnapshot() {
         groupVolumeSnapshotStale = true
+    }
+
+    /** Sends further commands to another Sonos player that took over this group's playback. */
+    fun retarget(next: DlnaDescriptor) {
+        synchronized(seekLock) {
+            descriptor = next
+            groupVolumeSnapshotStale = true
+            lastVolumePoll = null
+        }
     }
 
     override suspend fun load(
@@ -857,6 +866,20 @@ internal suspend fun joinSonosGroup(
             "SetAVTransportURI",
             "<InstanceID>0</InstanceID><CurrentURI>x-rincon:${xmlEscape(coordinatorId)}</CurrentURI>" +
                 "<CurrentURIMetaData></CurrentURIMetaData>",
+        )
+}
+
+/** Makes [newCoordinatorId], a room in the same group, lead it and carry on playback while [leader] leaves the group. */
+internal suspend fun delegateSonosGroup(
+    leader: SonosRoom,
+    newCoordinatorId: String,
+) = withContext(Dispatchers.IO) {
+    val _ =
+        dlnaSoap(
+            sonosControlUrl(leader.location, SONOS_AV_TRANSPORT_CONTROL_PATH),
+            SONOS_AV_TRANSPORT_SERVICE,
+            "DelegateGroupCoordinationTo",
+            "<InstanceID>0</InstanceID><NewCoordinator>${xmlEscape(newCoordinatorId)}</NewCoordinator><RejoinGroup>0</RejoinGroup>",
         )
 }
 

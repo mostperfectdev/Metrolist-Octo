@@ -37,6 +37,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 internal class CastOperationLock {
     private val mutex = Mutex()
@@ -89,6 +91,10 @@ class JvmCastManager(
     val sonosSpeakers: StateFlow<List<SonosSpeaker>> = _sonosSpeakers.asStateFlow()
     private val sonosGroupLock = Mutex()
     private var sonosRooms: List<SonosRoom> = emptyList()
+
+    // Rooms the user just added or removed. Sonos reports the new topology a moment after the command returns, so the
+    // requested state is shown until a refresh confirms it or the change times out.
+    private val pendingSonosChanges = ConcurrentHashMap<String, Pair<Boolean, TimeMark>>()
     private var sonosGroupJob: Job? = null
 
     private val enabledJob =
@@ -401,23 +407,37 @@ class JvmCastManager(
 
     suspend fun setVolume(volume: Float) = control { it.setVolume(volume.coerceIn(0f, 1f)) }
 
-    /** Adds a room to, or removes it from, the Sonos group being cast to. The group's leader always stays. */
+    /**
+     * Adds a room to, or removes it from, the Sonos group being cast to. Removing the room that leads the group hands
+     * playback to another room in it first; the caller disconnects instead when no other room is left.
+     */
     fun setSonosSpeakerGrouped(
         speaker: SonosSpeaker,
         grouped: Boolean,
     ) {
+        if (speaker.isLeader && grouped) return
+        pendingSonosChanges[speaker.id] = grouped to TimeSource.Monotonic.markNow()
+        _sonosSpeakers.update { speakers -> speakers.withPendingSonosChanges() }
         scope.launch(Dispatchers.IO) {
             sonosGroupLock.withLock {
-                val coordinatorId = activeSonosDevice()?.let(::sonosPlayerId) ?: return@withLock
-                val room = sonosRooms.firstOrNull { it.id == speaker.id && it.id != coordinatorId } ?: return@withLock
-                _sonosSpeakers.update { speakers ->
-                    speakers.map { if (it.id == room.id) it.copy(inGroup = grouped, volume = null) else it }
+                val device = activeSonosDevice()
+                val coordinatorId = device?.let(::sonosPlayerId)
+                val room = sonosRooms.firstOrNull { it.id == speaker.id }
+                if (device == null || coordinatorId == null || room == null || (room.id == coordinatorId && grouped)) {
+                    pendingSonosChanges.remove(speaker.id)
+                    _sonosSpeakers.update { speakers -> speakers.map { if (it.id == speaker.id) speaker else it } }
+                    return@withLock
                 }
                 try {
-                    if (grouped) joinSonosGroup(room, coordinatorId) else leaveSonosGroup(room)
+                    when {
+                        grouped -> joinSonosGroup(room, coordinatorId)
+                        room.id == coordinatorId -> handOffSonosGroup(device, room)
+                        else -> leaveSonosGroup(room)
+                    }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
+                    pendingSonosChanges.remove(room.id)
                     PlaybackEventLog.error(PlaybackEventKind.NETWORK, "Cast", "Sonos group change failed", error)
                 }
                 (session as? DlnaSession)?.invalidateGroupVolumeSnapshot()
@@ -425,6 +445,42 @@ class JvmCastManager(
             }
         }
     }
+
+    /** Moves playback of the group led by [leader] to another of its rooms, then takes [leader] out of the group. */
+    private suspend fun handOffSonosGroup(
+        device: CastDevice,
+        leader: SonosRoom,
+    ) {
+        val successor =
+            sonosRooms.firstOrNull { it.coordinatorId == leader.id && it.id != leader.id }
+                ?: error("No other room in the Sonos group to take over playback")
+        val successorDescriptor = fetchDlnaDescriptor(successor.location)
+        val successorUri = URI(successor.location)
+        delegateSonosGroup(leader, successor.id)
+        operationLock.withLock {
+            val activeSession = session as? DlnaSession ?: return@withLock
+            if (_state.value.device?.id != device.id) return@withLock
+            activeSession.retarget(successorDescriptor)
+            _state.value =
+                _state.value.copy(
+                    device =
+                        CastDevice(
+                            id = "dlna:uuid:${successor.id}",
+                            name = successor.name,
+                            protocol = CastProtocol.SONOS,
+                            host = successorUri.host,
+                            port = successorUri.port.takeIf { it >= 0 } ?: 80,
+                            endpoint = successor.location,
+                        ),
+                )
+        }
+    }
+
+    private fun List<SonosSpeaker>.withPendingSonosChanges(): List<SonosSpeaker> =
+        map { speaker ->
+            val grouped = pendingSonosChanges[speaker.id]?.first ?: return@map speaker
+            if (grouped == speaker.inGroup) speaker else speaker.copy(inGroup = grouped, volume = null)
+        }
 
     /** Sets one room's own volume; the player volume control then scales the whole group from the new balance. */
     fun setSonosSpeakerVolume(
@@ -488,8 +544,13 @@ class JvmCastManager(
                     )
                 }.sortedWith(compareByDescending<SonosSpeaker> { it.isLeader }.thenBy { it.name.lowercase() })
         if (activeSonosDevice()?.id != device.id || !discovering.get()) return
+        pendingSonosChanges.entries.removeAll { (id, change) ->
+            val (grouped, requestedAt) = change
+            val confirmed = speakers.any { it.id == id && it.inGroup == grouped }
+            confirmed || requestedAt.elapsedNow().inWholeMilliseconds > SONOS_PENDING_CHANGE_TIMEOUT_MS
+        }
         sonosRooms = groupRooms
-        _sonosSpeakers.value = speakers
+        _sonosSpeakers.value = speakers.withPendingSonosChanges()
     }
 
     suspend fun disconnect(stopRemote: Boolean = true) {
@@ -576,7 +637,8 @@ class JvmCastManager(
                     _state.value =
                         _state.value.copy(
                             status = CastConnectionStatus.CONNECTED,
-                            device = device,
+                            // A Sonos hand-off replaces the device while the session continues.
+                            device = _state.value.device ?: device,
                             isPlaying = playback.isPlaying,
                             isBuffering = playback.isBuffering,
                             positionMs = playback.positionMs,
@@ -819,6 +881,7 @@ class JvmCastManager(
         const val TAG = "JvmCastManager"
         const val DISCOVERY_INTERVAL_MS = 15_000L
         const val SONOS_GROUP_REFRESH_INTERVAL_MS = 3_000L
+        const val SONOS_PENDING_CHANGE_TIMEOUT_MS = 10_000L
         const val SSDP_TIMEOUT_MS = 3_000
         const val MAX_DLNA_DEVICES = 32
 
