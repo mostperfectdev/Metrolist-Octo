@@ -41,6 +41,7 @@ import com.metrolist.shared.generated.resources.import_action_choose_file
 import com.metrolist.shared.generated.resources.import_action_start
 import com.metrolist.shared.generated.resources.import_cancel
 import com.metrolist.shared.generated.resources.import_cancelled_partial
+import com.metrolist.shared.generated.resources.import_create_octo_playlist
 import com.metrolist.shared.generated.resources.import_default_imported_playlist_title
 import com.metrolist.shared.generated.resources.import_destination_favorites
 import com.metrolist.shared.generated.resources.import_duplicate_playlist_import_anyway
@@ -70,13 +71,11 @@ import com.metrolist.shared.generated.resources.import_tracks_found
 import com.metrolist.shared.generated.resources.load_playlist
 import com.metrolist.shared.generated.resources.local_playlist
 import com.metrolist.shared.generated.resources.octo_import_handoff
-import com.metrolist.shared.generated.resources.octo_import_handoff_description
 import com.metrolist.shared.generated.resources.or_choose_existing_playlist
 import com.metrolist.shared.generated.resources.playlist
 import com.metrolist.shared.generated.resources.playlist_import_success
 import com.metrolist.shared.generated.resources.playlist_name
 import com.metrolist.shared.generated.resources.playlist_url
-import com.metrolist.shared.generated.resources.spotify_import_create_new_playlist
 import com.metrolist.shared.generated.resources.track
 import com.metrolist.shared.playlistimport.CsvPlaylist
 import com.metrolist.shared.playlistimport.ImportErrorKey
@@ -91,6 +90,7 @@ import com.metrolist.shared.playlistimport.UnifiedPlaylistImporter
 import com.metrolist.shared.playlistimport.UniversalPlaylistParser
 import com.metrolist.shared.playlistimport.decodePlaylistText
 import com.metrolist.shared.state.GlobalYouTubeRepository
+import com.metrolist.shared.ui.components.ImportDestinationNote
 import com.metrolist.shared.ui.menu.CsvColumnMappingDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -343,7 +343,7 @@ fun IosPlaylistImportSettings(
             )
             DestinationChoice(
                 selected = destination == PlaylistImportManager.Destination.NewSynced,
-                label = stringResource(Res.string.spotify_import_create_new_playlist),
+                label = stringResource(Res.string.import_create_octo_playlist),
                 onSelect = { destination = PlaylistImportManager.Destination.NewSynced },
             )
             if (octoImportAvailable) {
@@ -352,19 +352,13 @@ fun IosPlaylistImportSettings(
                     label = stringResource(Res.string.octo_import_handoff),
                     onSelect = { destination = PlaylistImportManager.Destination.OctoImport },
                 )
-                if (destination == PlaylistImportManager.Destination.OctoImport) {
-                    Text(
-                        stringResource(Res.string.octo_import_handoff_description),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
             DestinationChoice(
                 selected = destination == PlaylistImportManager.Destination.Favorites,
                 label = stringResource(Res.string.import_destination_favorites),
                 onSelect = { destination = PlaylistImportManager.Destination.Favorites },
             )
+            ImportDestinationNote(destination)
             editablePlaylists.forEach { playlist ->
                 DestinationChoice(
                     selected = (destination as? PlaylistImportManager.Destination.EXISTING)?.playlist?.id == playlist.id,

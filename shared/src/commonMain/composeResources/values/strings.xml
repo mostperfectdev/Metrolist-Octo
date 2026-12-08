@@ -3699,10 +3699,6 @@
     <string name="spotify_import_limit_warning">Spotify imports are limited to the first 5,000 items in each playlist.</string>
     <!-- Translators: Imperative action label for choose destination in the Spotify playlist import. -->
     <string name="spotify_import_choose_destination">Choose destination</string>
-    <!-- Translators: Supporting text beneath the destination option in the Spotify playlist import. -->
-    <string name="spotify_import_destination_description">Create a synced YouTube Music playlist or add these songs to one you can edit.</string>
-    <!-- Translators: Imperative action label for create new playlist in the Spotify playlist import. -->
-    <string name="spotify_import_create_new_playlist">Create a new YouTube Music playlist</string>
     <!-- Translators: Import destination option that saves the imported songs in a new playlist stored only in Metrolist. -->
     <string name="spotify_import_create_new_local_playlist">Create a new local playlist</string>
     <!-- Translators: Label for existing playlists in the Spotify playlist import. -->
@@ -5930,9 +5926,15 @@
     <!-- Translators: Switch that makes the Octo server download the songs of an imported list that are missing from the library. -->
     <string name="octo_import_fetch">Download missing songs</string>
     <!-- Translators: Description of the switch that downloads the missing songs of an imported list. -->
-    <string name="octo_import_fetch_description">Also downloads songs added to the list later</string>
+    <string name="octo_import_fetch_description">Downloads the songs you don't have, a few an hour, including songs added to the list later</string>
     <!-- Translators: Switch that lets the missing songs of an imported list play online without downloading them. -->
     <string name="octo_import_stream">Play missing songs online</string>
+    <!-- Translators: Description of the switch that keeps an imported list as a playlist on the Octo server. -->
+    <string name="octo_import_keep_playlist_description">Makes a playlist of the songs already in your library</string>
+    <!-- Translators: Description of the switch that lets the missing songs of an imported list play online. -->
+    <string name="octo_import_stream_description">Makes a playlist of the whole list, and songs you don't have play online without being downloaded</string>
+    <!-- Translators: Description of the action that reads an imported Spotify link again. -->
+    <string name="octo_import_refresh_description">Checks the Spotify playlist for changes now. Octo also checks it every few hours.</string>
     <!-- Translators: Action that makes the Octo server read an imported list from its source again. -->
     <string name="octo_import_refresh">Read the list again</string>
     <!-- Translators: Action that removes an imported list from the Octo server. -->
@@ -5941,12 +5943,26 @@
     <string name="octo_import_remove_confirm">Remove the import of %1$s? A playlist made from it stays.</string>
     <!-- Translators: Import destination that sends the playlist to the Octo server's own import instead of matching it in the app. -->
     <string name="octo_import_handoff">Send to Octo import</string>
-    <string name="octo_import_handoff_description">Octo keeps the playlist, downloads missing songs and updates it when you import it again under the same name</string>
+    <string name="octo_import_handoff_description">Octo matches the songs itself and keeps the list under Imports. Importing it again under the same name updates it there.</string>
     <!-- Translators: Shown after a playlist was sent to the Octo server's import. %1$d songs of %2$d are already in the library. -->
     <plurals name="octo_import_handoff_done">
-        <item quantity="one">Sent to Octo: %1$d of %2$d song is in your library, Octo downloads the rest</item>
-        <item quantity="other">Sent to Octo: %1$d of %2$d songs are in your library, Octo downloads the rest</item>
+        <item quantity="one">Sent to Octo: %1$d of %2$d song is already in your library</item>
+        <item quantity="other">Sent to Octo: %1$d of %2$d songs are already in your library</item>
     </plurals>
+    <!-- Translators: Import destination that makes a new playlist on the Octo server. -->
+    <string name="import_destination_octo_playlist">Octo playlist</string>
+    <!-- Translators: Import destination option that makes a new playlist on the Octo server. -->
+    <string name="import_create_octo_playlist">Create a new Octo playlist</string>
+    <!-- Translators: Supporting text in the playlist import destination picker. -->
+    <string name="import_destination_choose_description">Make a new playlist, send the list to Octo's import, or add the songs to a playlist you already have.</string>
+    <!-- Translators: Explains the Local import destination. -->
+    <string name="import_destination_local_description">A playlist kept only in this app on this device. The app looks up each song once now, and songs it can't find are left out.</string>
+    <!-- Translators: Explains the Octo playlist import destination. -->
+    <string name="import_destination_octo_playlist_description">A playlist on your Octo server, so it shows on every device. The app looks up each song once now, and songs it can't find are left out.</string>
+    <!-- Translators: Explains the Favorites import destination. -->
+    <string name="import_destination_favorites_description">Likes each song the app finds, without making a playlist.</string>
+    <!-- Translators: Explains importing into a playlist the listener already has. -->
+    <string name="import_destination_existing_description">Adds the songs the app finds to the end of this playlist.</string>
     <!-- Octo downloads: what the Octo server is downloading for the listener, and Find songs. -->
     <string name="octo_downloads_title">Downloads on Octo</string>
     <string name="octo_downloads_description">What your Octo server is downloading for you, and other copies of a song</string>

@@ -152,6 +152,7 @@ internal fun SettingsPageRegistryBuilder.octoImportGroups() {
             switch(
                 id = "octoImportPlaylist:${list.id}",
                 title = stringResource(Res.string.octo_import_keep_playlist),
+                description = stringResource(Res.string.octo_import_keep_playlist_description),
                 checked = list.keepPlaylist,
                 enabled = !busy && !list.gone,
             ) { on -> perform { source.setImportSwitch(list.id, OctoImportSwitch.Playlist, on) } }
@@ -165,6 +166,7 @@ internal fun SettingsPageRegistryBuilder.octoImportGroups() {
             switch(
                 id = "octoImportStream:${list.id}",
                 title = stringResource(Res.string.octo_import_stream),
+                description = stringResource(Res.string.octo_import_stream_description),
                 checked = list.streamWithoutDownloading,
                 enabled = !busy && !list.gone,
             ) { on -> perform { source.setImportSwitch(list.id, OctoImportSwitch.Stream, on) } }
@@ -172,6 +174,7 @@ internal fun SettingsPageRegistryBuilder.octoImportGroups() {
                 action(
                     id = "octoImportRefresh:${list.id}",
                     title = stringResource(Res.string.octo_import_refresh),
+                    description = stringResource(Res.string.octo_import_refresh_description),
                     enabled = !busy,
                 ) { perform { source.refreshImport(list.id) } }
             }

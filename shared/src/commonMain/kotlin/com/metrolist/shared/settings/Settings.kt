@@ -163,7 +163,10 @@ import com.metrolist.shared.constants.MultilineSongTitlesKey
 import com.metrolist.shared.constants.MusicVideoCacheJsonKey
 import com.metrolist.shared.constants.MusicVideoPlaybackEnabledKey
 import com.metrolist.shared.constants.MusicVideoQualityKey
+import com.metrolist.shared.constants.OctoImportFetchKey
 import com.metrolist.shared.constants.OctoImportHandoffKey
+import com.metrolist.shared.constants.OctoImportKeepPlaylistKey
+import com.metrolist.shared.constants.OctoImportStreamKey
 import com.metrolist.shared.constants.OctoSaltKey
 import com.metrolist.shared.constants.OctoServerUrlKey
 import com.metrolist.shared.constants.OctoTokenKey
@@ -368,6 +371,11 @@ class Settings(
 
     // Whether the last new playlist went to the Octo server's own import, so the next import offers that again.
     var octoImportHandoff by preference(OctoImportHandoffKey, false)
+
+    // The switches a list sent to Octo's import starts with, as the listener last set them in the destination picker.
+    var octoImportKeepPlaylist by preference(OctoImportKeepPlaylistKey, true)
+    var octoImportFetch by preference(OctoImportFetchKey, true)
+    var octoImportStream by preference(OctoImportStreamKey, false)
 
     private var storedAppLanguage by preference(AppLanguageKey, "SYSTEM")
     var appLanguage: String

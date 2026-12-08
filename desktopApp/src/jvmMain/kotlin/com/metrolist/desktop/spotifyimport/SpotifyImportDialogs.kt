@@ -53,17 +53,16 @@ import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.cancel
 import com.metrolist.shared.generated.resources.clear_selection
 import com.metrolist.shared.generated.resources.favorites
+import com.metrolist.shared.generated.resources.import_create_octo_playlist
+import com.metrolist.shared.generated.resources.import_destination_choose_description
 import com.metrolist.shared.generated.resources.import_playlists
 import com.metrolist.shared.generated.resources.import_provider_spotify
 import com.metrolist.shared.generated.resources.import_review_playlists
 import com.metrolist.shared.generated.resources.octo_import_handoff
-import com.metrolist.shared.generated.resources.octo_import_handoff_description
 import com.metrolist.shared.generated.resources.playlist_name
 import com.metrolist.shared.generated.resources.select_all
 import com.metrolist.shared.generated.resources.spotify_import_choose_destination
 import com.metrolist.shared.generated.resources.spotify_import_create_new_local_playlist
-import com.metrolist.shared.generated.resources.spotify_import_create_new_playlist
-import com.metrolist.shared.generated.resources.spotify_import_destination_description
 import com.metrolist.shared.generated.resources.spotify_import_existing_playlists
 import com.metrolist.shared.generated.resources.spotify_import_limit_warning
 import com.metrolist.shared.generated.resources.spotify_import_picker_description
@@ -76,6 +75,7 @@ import com.metrolist.shared.generated.resources.spotify_playlist_track_count
 import com.metrolist.shared.generated.resources.spotify_preview_summary
 import com.metrolist.shared.playlistimport.PlaylistImportManager.Destination
 import com.metrolist.shared.spotifyimport.SpotifyImportManager
+import com.metrolist.shared.ui.components.ImportDestinationNote
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.utils.DragScrollableColumn
 import meow.nyx.spotlib.PlaylistMeta
@@ -458,7 +458,7 @@ internal fun SpotifyDestinationDialog(
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            stringResource(Res.string.spotify_import_destination_description),
+                            stringResource(Res.string.import_destination_choose_description),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Row(
@@ -492,7 +492,7 @@ internal fun SpotifyDestinationDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(selected = selectedDestination == Destination.NewSynced, onClick = null)
-                            Text(stringResource(Res.string.spotify_import_create_new_playlist), modifier = Modifier.padding(start = 10.dp))
+                            Text(stringResource(Res.string.import_create_octo_playlist), modifier = Modifier.padding(start = 10.dp))
                         }
                         if (includeOctoImport) {
                             Row(
@@ -508,14 +508,7 @@ internal fun SpotifyDestinationDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 RadioButton(selected = selectedDestination == Destination.OctoImport, onClick = null)
-                                Column(modifier = Modifier.padding(start = 10.dp)) {
-                                    Text(stringResource(Res.string.octo_import_handoff))
-                                    Text(
-                                        stringResource(Res.string.octo_import_handoff_description),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                                Text(stringResource(Res.string.octo_import_handoff), modifier = Modifier.padding(start = 10.dp))
                             }
                         }
                         if (selectedDestination in NAMED_DESTINATIONS) {
@@ -544,6 +537,7 @@ internal fun SpotifyDestinationDialog(
                                 Text(stringResource(Res.string.favorites), modifier = Modifier.padding(start = 10.dp))
                             }
                         }
+                        ImportDestinationNote(selectedDestination)
                         if (existingPlaylists.isNotEmpty()) {
                             Text(
                                 stringResource(Res.string.spotify_import_existing_playlists),

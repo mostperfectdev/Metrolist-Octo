@@ -13,8 +13,9 @@ import kotlinx.coroutines.CancellationException
 
 /**
  * Hands a list an importer read to the Octo server's own import instead of matching it in the app. Octo then keeps it
- * as a playlist and downloads the songs the library lacks. The list is sent under its own name, so importing the same
- * playlist again updates that import on the server rather than adding a second one.
+ * as a playlist, downloads the songs the library lacks or plays them online, as the listener set in the picker. The
+ * list is sent under its own name, so importing the same playlist again updates that import on the server rather than
+ * adding a second one.
  */
 object OctoImportHandoff {
     /** Whether the connected server takes imports of its own, so the destination pickers can offer it. */
@@ -63,8 +64,10 @@ object OctoImportHandoff {
         val added = source.importText(text, title)
         check(added.ok) { added.message }
         val listId = checkNotNull(added.listId) { added.message }
-        source.setImportSwitch(listId, OctoImportSwitch.Playlist, true).also { check(it.ok) { it.message } }
-        source.setImportSwitch(listId, OctoImportSwitch.Fetch, true)
+        val settings = Settings.shared
+        source.setImportSwitch(listId, OctoImportSwitch.Playlist, settings.octoImportKeepPlaylist).also { check(it.ok) { it.message } }
+        source.setImportSwitch(listId, OctoImportSwitch.Fetch, settings.octoImportFetch)
+        source.setImportSwitch(listId, OctoImportSwitch.Stream, settings.octoImportStream)
         val list = source.imports().lists.firstOrNull { it.id == listId }
         val have = list?.have ?: 0
         return ImportProgressState.Completed(
