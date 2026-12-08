@@ -7,12 +7,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.metrolist.shared.ui.settings.SettingsConfirmationDialog
+import com.metrolist.shared.ui.settings.SettingsControl
 import com.metrolist.shared.ui.settings.SettingsItemGroup
 import com.metrolist.shared.ui.settings.SettingsPageId
+import com.metrolist.shared.ui.settings.SettingsTextDialog
 import com.metrolist.shared.ui.settings.SharedSettingsHost
 import com.metrolist.shared.ui.settings.rememberMetrolistSettingsRegistry
 
@@ -22,6 +26,7 @@ fun OnboardingPreferences(
     host: SharedSettingsHost,
 ) {
     var settingsRevision by remember { mutableIntStateOf(0) }
+    var dialogItemId by remember { mutableStateOf<String?>(null) }
     val registry = rememberMetrolistSettingsRegistry(host, settingsRevision)
     val entries =
         when (page) {
@@ -56,11 +61,47 @@ fun OnboardingPreferences(
                         group = group.copy(items = items),
                         highlightedItemId = null,
                         onSettingValueChanged = { settingsRevision++ },
-                        onItemClick = {},
+                        onItemClick = { item ->
+                            when {
+                                item.control == SettingsControl.TEXT -> {
+                                    dialogItemId = item.id
+                                }
+
+                                item.control == SettingsControl.ACTION && item.confirmationMessage != null -> {
+                                    dialogItemId = item.id
+                                }
+
+                                item.control == SettingsControl.ACTION -> {
+                                    item.onClick?.invoke()
+                                    settingsRevision++
+                                }
+                            }
+                        },
                         horizontalPadding = 0.dp,
                         showHeading = false,
                     )
                 }
+            }
+        }
+    }
+    // Look the item up again so the dialog always edits the current value.
+    val dialogItem =
+        dialogItemId?.let { id ->
+            entries.keys.firstNotNullOfOrNull { pageId ->
+                registry[pageId]?.groups?.firstNotNullOfOrNull { group -> group.items.firstOrNull { it.id == id } }
+            }
+        }
+    dialogItem?.let { item ->
+        when (item.control) {
+            SettingsControl.TEXT -> {
+                SettingsTextDialog(item, onDismiss = { dialogItemId = null }, onSettingValueChanged = { settingsRevision++ })
+            }
+
+            SettingsControl.ACTION -> {
+                SettingsConfirmationDialog(item, onDismiss = { dialogItemId = null }, onSettingValueChanged = { settingsRevision++ })
+            }
+
+            else -> {
             }
         }
     }
