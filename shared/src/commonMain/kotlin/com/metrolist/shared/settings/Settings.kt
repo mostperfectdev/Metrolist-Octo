@@ -366,7 +366,7 @@ class Settings(
     var octoToken by preference(OctoTokenKey, "")
     var octoSalt by preference(OctoSaltKey, "")
 
-    // Send playlists the importers read to the Octo server's own import, which also downloads missing songs.
+    // Whether the last new playlist went to the Octo server's own import, so the next import offers that again.
     var octoImportHandoff by preference(OctoImportHandoffKey, false)
 
     private var storedAppLanguage by preference(AppLanguageKey, "SYSTEM")

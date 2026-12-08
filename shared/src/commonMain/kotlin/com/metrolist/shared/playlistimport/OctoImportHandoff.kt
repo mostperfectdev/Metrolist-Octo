@@ -17,12 +17,25 @@ import kotlinx.coroutines.CancellationException
  * playlist again updates that import on the server rather than adding a second one.
  */
 object OctoImportHandoff {
-    /** Whether a new Octo playlist should go to the server's import: the listener asked for it and the server has one. */
-    suspend fun accepts(destination: PlaylistImportManager.Destination): Boolean =
-        destination == PlaylistImportManager.Destination.NewSynced &&
-            Settings.shared.octoImportHandoff &&
-            OctoSession.isConfigured &&
-            serverImports()
+    /** Whether the connected server takes imports of its own, so the destination pickers can offer it. */
+    suspend fun available(): Boolean = OctoSession.isConfigured && serverImports()
+
+    /** Remembers whether the listener sent their last new playlist to Octo's import, as the next import's default. */
+    fun rememberChoice(destination: PlaylistImportManager.Destination) {
+        when (destination) {
+            PlaylistImportManager.Destination.OctoImport -> Settings.shared.octoImportHandoff = true
+            PlaylistImportManager.Destination.NewSynced -> Settings.shared.octoImportHandoff = false
+            else -> Unit
+        }
+    }
+
+    /** The destination the listener chose last for a new Octo playlist, for pickers and for batches that have none. */
+    suspend fun preferred(): PlaylistImportManager.Destination =
+        if (Settings.shared.octoImportHandoff && available()) {
+            PlaylistImportManager.Destination.OctoImport
+        } else {
+            PlaylistImportManager.Destination.NewSynced
+        }
 
     private suspend fun serverImports(): Boolean =
         try {

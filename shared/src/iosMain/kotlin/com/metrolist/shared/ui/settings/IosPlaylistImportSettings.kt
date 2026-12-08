@@ -22,9 +22,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -67,6 +69,8 @@ import com.metrolist.shared.generated.resources.import_status_saving_tracks
 import com.metrolist.shared.generated.resources.import_tracks_found
 import com.metrolist.shared.generated.resources.load_playlist
 import com.metrolist.shared.generated.resources.local_playlist
+import com.metrolist.shared.generated.resources.octo_import_handoff
+import com.metrolist.shared.generated.resources.octo_import_handoff_description
 import com.metrolist.shared.generated.resources.or_choose_existing_playlist
 import com.metrolist.shared.generated.resources.playlist
 import com.metrolist.shared.generated.resources.playlist_import_success
@@ -79,6 +83,7 @@ import com.metrolist.shared.playlistimport.ImportErrorKey
 import com.metrolist.shared.playlistimport.ImportException
 import com.metrolist.shared.playlistimport.ImportProgressState
 import com.metrolist.shared.playlistimport.ImportSourceType
+import com.metrolist.shared.playlistimport.OctoImportHandoff
 import com.metrolist.shared.playlistimport.PlaylistImportFallbackTitles
 import com.metrolist.shared.playlistimport.PlaylistImportManager
 import com.metrolist.shared.playlistimport.PlaylistImportStatusManager
@@ -121,6 +126,12 @@ fun IosPlaylistImportSettings(
     var coverUrl by remember { mutableStateOf<String?>(null) }
     var provider by remember { mutableStateOf<ImportSourceType?>(null) }
     var destination by remember { mutableStateOf<PlaylistImportManager.Destination>(PlaylistImportManager.Destination.NewLocal) }
+    val octoImportAvailable by produceState(false) { value = OctoImportHandoff.available() }
+    LaunchedEffect(Unit) {
+        if (OctoImportHandoff.preferred() == PlaylistImportManager.Destination.OctoImport) {
+            destination = PlaylistImportManager.Destination.OctoImport
+        }
+    }
     var progress by remember { mutableStateOf<ImportProgressState>(ImportProgressState.Idle) }
     var operation by remember { mutableStateOf<Job?>(null) }
     IosKeepScreenOnEffect(operation != null)
@@ -335,6 +346,20 @@ fun IosPlaylistImportSettings(
                 label = stringResource(Res.string.spotify_import_create_new_playlist),
                 onSelect = { destination = PlaylistImportManager.Destination.NewSynced },
             )
+            if (octoImportAvailable) {
+                DestinationChoice(
+                    selected = destination == PlaylistImportManager.Destination.OctoImport,
+                    label = stringResource(Res.string.octo_import_handoff),
+                    onSelect = { destination = PlaylistImportManager.Destination.OctoImport },
+                )
+                if (destination == PlaylistImportManager.Destination.OctoImport) {
+                    Text(
+                        stringResource(Res.string.octo_import_handoff_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             DestinationChoice(
                 selected = destination == PlaylistImportManager.Destination.Favorites,
                 label = stringResource(Res.string.import_destination_favorites),

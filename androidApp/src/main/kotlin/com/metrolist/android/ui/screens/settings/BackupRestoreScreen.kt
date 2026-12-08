@@ -49,6 +49,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -167,6 +168,8 @@ import com.metrolist.shared.generated.resources.legacy_recovery_export_title
 import com.metrolist.shared.generated.resources.liked_songs
 import com.metrolist.shared.generated.resources.local_playlist
 import com.metrolist.shared.generated.resources.n_song
+import com.metrolist.shared.generated.resources.octo_import_handoff
+import com.metrolist.shared.generated.resources.octo_import_handoff_description
 import com.metrolist.shared.generated.resources.or_choose_existing_playlist
 import com.metrolist.shared.generated.resources.playlist
 import com.metrolist.shared.generated.resources.playlist_imports_title
@@ -198,6 +201,7 @@ import com.metrolist.shared.playlistimport.ImportException
 import com.metrolist.shared.playlistimport.ImportProgressState
 import com.metrolist.shared.playlistimport.ImportSourceType
 import com.metrolist.shared.playlistimport.ImportedPlaylistData
+import com.metrolist.shared.playlistimport.OctoImportHandoff
 import com.metrolist.shared.playlistimport.PlaylistImportManager
 import com.metrolist.shared.playlistimport.PlaylistImportStatusManager
 import com.metrolist.shared.playlistimport.UnifiedPlaylistImporter
@@ -241,6 +245,7 @@ enum class DestinationType {
     LOCAL,
     FAVORITES,
     SYNCED,
+    OCTO_IMPORT,
 }
 
 private data class AccountPlaylistChoice(
@@ -1129,6 +1134,12 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
             )
         } else if (showDestinationPicker) {
             val canManagePlaylists = GlobalYouTubeRepository.instance.canManagePlaylists()
+            val octoImportAvailable by produceState(false) { value = OctoImportHandoff.available() }
+            LaunchedEffect(Unit) {
+                if (OctoImportHandoff.preferred() == PlaylistImportManager.Destination.OctoImport) {
+                    destinationType = DestinationType.OCTO_IMPORT
+                }
+            }
             val onBack = {
                 showDestinationPicker = false
                 if (!AndroidPlaylistImportTransfer.restorePreviousPreparation()) {
@@ -1216,6 +1227,25 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                                         label = { Text(stringResource(Res.string.youtube_music)) },
                                     )
                                 }
+                                if (octoImportAvailable) {
+                                    ExpressiveFilterChip(
+                                        selected = selectedDestinationPlaylist == null && destinationType == DestinationType.OCTO_IMPORT,
+                                        onClick = {
+                                            selectedDestinationPlaylist = null
+                                            destinationType = DestinationType.OCTO_IMPORT
+                                        },
+                                        label = { Text(stringResource(Res.string.octo_import_handoff)) },
+                                    )
+                                }
+                            }
+                        }
+                        if (selectedDestinationPlaylist == null && destinationType == DestinationType.OCTO_IMPORT) {
+                            item {
+                                Text(
+                                    stringResource(Res.string.octo_import_handoff_description),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                         if (editablePlaylists.isNotEmpty()) {
@@ -1277,6 +1307,10 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
 
                                         destinationType == DestinationType.SYNCED -> {
                                             PlaylistImportManager.Destination.NewSynced
+                                        }
+
+                                        destinationType == DestinationType.OCTO_IMPORT -> {
+                                            PlaylistImportManager.Destination.OctoImport
                                         }
 
                                         else -> {

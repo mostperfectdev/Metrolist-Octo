@@ -21,7 +21,6 @@ import com.metrolist.shared.octo.OctoImportResult
 import com.metrolist.shared.octo.OctoImportSwitch
 import com.metrolist.shared.octo.OctoSession
 import com.metrolist.shared.octo.OctoSource
-import com.metrolist.shared.settings.Settings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -60,7 +59,6 @@ internal fun SettingsPageRegistryBuilder.octoImportGroups() {
     var listName by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var handoff by remember { mutableStateOf(Settings.shared.octoImportHandoff) }
 
     suspend fun reload() {
         attempt { source.imports() }.onSuccess { overview = it }
@@ -100,15 +98,6 @@ internal fun SettingsPageRegistryBuilder.octoImportGroups() {
         description = current?.libraryProblem ?: stringResource(Res.string.octo_imports_description),
         footer = message,
     ) {
-        switch(
-            id = "octoImportHandoff",
-            title = stringResource(Res.string.octo_import_handoff),
-            description = stringResource(Res.string.octo_import_handoff_description),
-            checked = handoff,
-        ) { on ->
-            Settings.shared.octoImportHandoff = on
-            handoff = on
-        }
         text(
             id = "octoImportLink",
             title = stringResource(Res.string.octo_import_link),
