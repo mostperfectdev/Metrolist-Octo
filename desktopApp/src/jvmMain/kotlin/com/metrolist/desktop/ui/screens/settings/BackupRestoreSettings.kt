@@ -37,6 +37,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -143,6 +144,8 @@ import com.metrolist.shared.generated.resources.import_tracks_found
 import com.metrolist.shared.generated.resources.local_playlist
 import com.metrolist.shared.generated.resources.menu_paste
 import com.metrolist.shared.generated.resources.n_song
+import com.metrolist.shared.generated.resources.octo_import_handoff
+import com.metrolist.shared.generated.resources.octo_import_handoff_description
 import com.metrolist.shared.generated.resources.or
 import com.metrolist.shared.generated.resources.or_choose_existing_playlist
 import com.metrolist.shared.generated.resources.playlist_imports_title
@@ -162,6 +165,7 @@ import com.metrolist.shared.playlistimport.ImportException
 import com.metrolist.shared.playlistimport.ImportProgressState
 import com.metrolist.shared.playlistimport.ImportSourceType
 import com.metrolist.shared.playlistimport.ImportedPlaylistData
+import com.metrolist.shared.playlistimport.OctoImportHandoff
 import com.metrolist.shared.playlistimport.PlaylistImportManager
 import com.metrolist.shared.playlistimport.PlaylistImportStatusManager
 import com.metrolist.shared.playlistimport.UnifiedPlaylistImporter
@@ -202,6 +206,7 @@ private enum class DesktopDestinationType {
     LOCAL,
     FAVORITES,
     SYNCED,
+    OCTO_IMPORT,
 }
 
 @Composable
@@ -1131,6 +1136,12 @@ fun BackupRestoreSettingsScreen(colorScheme: ColorScheme) {
 
     if (showDestinationPicker && pendingImportData != null && pendingImportData?.csv == null) {
         val data = pendingImportData!!
+        val octoImportAvailable by produceState(false) { value = OctoImportHandoff.available() }
+        LaunchedEffect(Unit) {
+            if (OctoImportHandoff.preferred() == PlaylistImportManager.Destination.OctoImport) {
+                destinationType = DesktopDestinationType.OCTO_IMPORT
+            }
+        }
         AlertDialog(
             onDismissRequest = {
                 showDestinationPicker = false
@@ -1195,6 +1206,23 @@ fun BackupRestoreSettingsScreen(colorScheme: ColorScheme) {
                                 label = { Text(stringResource(Res.string.youtube_music)) },
                             )
                         }
+                        if (octoImportAvailable) {
+                            ExpressiveFilterChip(
+                                selected = selectedDestinationPlaylist == null && destinationType == DesktopDestinationType.OCTO_IMPORT,
+                                onClick = {
+                                    selectedDestinationPlaylist = null
+                                    destinationType = DesktopDestinationType.OCTO_IMPORT
+                                },
+                                label = { Text(stringResource(Res.string.octo_import_handoff)) },
+                            )
+                        }
+                    }
+                    if (selectedDestinationPlaylist == null && destinationType == DesktopDestinationType.OCTO_IMPORT) {
+                        Text(
+                            stringResource(Res.string.octo_import_handoff_description),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant,
+                        )
                     }
 
                     if (editablePlaylists.isNotEmpty()) {
@@ -1238,6 +1266,7 @@ fun BackupRestoreSettingsScreen(colorScheme: ColorScheme) {
                                     DesktopDestinationType.LOCAL -> PlaylistImportManager.Destination.NewLocal
                                     DesktopDestinationType.FAVORITES -> PlaylistImportManager.Destination.Favorites
                                     DesktopDestinationType.SYNCED -> PlaylistImportManager.Destination.NewSynced
+                                    DesktopDestinationType.OCTO_IMPORT -> PlaylistImportManager.Destination.OctoImport
                                 }
                         showDestinationPicker = false
                         pendingImportData = null

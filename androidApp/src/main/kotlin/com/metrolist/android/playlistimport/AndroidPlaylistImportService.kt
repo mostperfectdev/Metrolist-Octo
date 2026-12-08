@@ -13,6 +13,7 @@ import com.metrolist.android.R
 import com.metrolist.shared.playlistimport.CsvColumnMapping
 import com.metrolist.shared.playlistimport.ImportProgressState
 import com.metrolist.shared.playlistimport.ImportedPlaylistData
+import com.metrolist.shared.playlistimport.OctoImportHandoff
 import com.metrolist.shared.playlistimport.PlaylistImportManager
 import com.metrolist.shared.playlistimport.PlaylistImportStatusManager
 import com.metrolist.shared.playlistimport.UnifiedPlaylistImporter
@@ -187,9 +188,10 @@ object AndroidPlaylistImportTransfer {
     ): Result<ImportProgressState.Completed> {
         val title = context.resources.getQuantityString(R.plurals.import_playlists, playlists.size)
         return runForeground(context, title, playlists.first().source, completed = { it }) { update ->
+            // A batch has no destination picker, so it goes where the listener sent their last new playlist.
             val destination =
                 if (GlobalYouTubeRepository.instance.canManagePlaylists()) {
-                    PlaylistImportManager.Destination.NewSynced
+                    OctoImportHandoff.preferred()
                 } else {
                     PlaylistImportManager.Destination.NewLocal
                 }

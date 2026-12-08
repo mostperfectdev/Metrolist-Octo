@@ -229,6 +229,8 @@ object UnifiedPlaylistImporter {
     ): ImportProgressState.DuplicateDetected? {
         if (destination is PlaylistImportManager.Destination.EXISTING) return null
         if (destination == PlaylistImportManager.Destination.Favorites) return null
+        // Octo's import keeps one import per name and updates it.
+        if (destination == PlaylistImportManager.Destination.OctoImport) return null
         val existing = database.dao().findPlaylistByName(title.trim()) ?: return null
         val songCount = database.dao().playlistSongMaps(existing.id, 0).size
         return ImportProgressState.DuplicateDetected(
@@ -259,7 +261,8 @@ object UnifiedPlaylistImporter {
                 return Result.failure(ImportException(ImportErrorKey.NoTracksToImport))
             }
 
-            if (OctoImportHandoff.accepts(destination)) {
+            OctoImportHandoff.rememberChoice(destination)
+            if (destination == PlaylistImportManager.Destination.OctoImport) {
                 onStateUpdate(ImportProgressState.SavingToLibrary(0, tracks.size))
                 val completed = OctoImportHandoff.send(title, tracks)
                 onStateUpdate(completed)
@@ -322,6 +325,7 @@ object UnifiedPlaylistImporter {
                     PlaylistImportManager.Destination.NewLocal -> title
                     PlaylistImportManager.Destination.NewSynced -> title
                     PlaylistImportManager.Destination.Favorites -> title
+                    PlaylistImportManager.Destination.OctoImport -> title
                 }
 
             val completed =

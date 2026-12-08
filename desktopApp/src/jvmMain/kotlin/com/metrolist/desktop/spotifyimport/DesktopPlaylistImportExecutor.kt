@@ -70,14 +70,15 @@ internal class DesktopPlaylistImportExecutor(
                                     durationSeconds = it.durationSeconds,
                                 )
                             }
-                        // Without a music server there is no account to create playlists in.
+                        // Without a music server there is no account to create playlists in. With one, a batch goes where
+                        // the last new playlist went.
                         val batchDestination =
                             if (GlobalYouTubeRepository.instance.canManagePlaylists()) {
-                                Destination.NewSynced
+                                OctoImportHandoff.preferred()
                             } else {
                                 Destination.NewLocal
                             }
-                        if (OctoImportHandoff.accepts(batchDestination)) {
+                        if (batchDestination == Destination.OctoImport) {
                             val completed = OctoImportHandoff.send(playlist.name, tracks)
                             importedPlaylists++
                             importedSongs += completed.importedTracks
@@ -203,7 +204,8 @@ internal class DesktopPlaylistImportExecutor(
                         is Destination.EXISTING -> destination.playlist.name
                         else -> name
                     }
-                if (OctoImportHandoff.accepts(destination)) {
+                OctoImportHandoff.rememberChoice(destination)
+                if (destination == Destination.OctoImport) {
                     val completed = OctoImportHandoff.send(destinationName, tracks)
                     LibraryContentState.fetchLibraryData(force = true)
                     PlaylistImportStatusManager.complete(statusId, completed)

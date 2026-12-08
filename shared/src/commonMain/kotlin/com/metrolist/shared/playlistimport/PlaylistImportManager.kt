@@ -333,6 +333,10 @@ class PlaylistImportManager(
                     Destination.Favorites -> {
                         error("Favorites handled above")
                     }
+
+                    Destination.OctoImport -> {
+                        error("Octo imports go to OctoImportHandoff")
+                    }
                 }
             val remoteId = playlist.browseId?.removePrefix("VL")?.takeUnless { playlist.isLocal }
             resumablePlaylist = playlist.takeIf { remoteId != null || destination is Destination.EXISTING }
@@ -626,6 +630,9 @@ class PlaylistImportManager(
         data object NewSynced : Destination
 
         data object Favorites : Destination
+
+        /** The Octo server's own import, which keeps the playlist and downloads the songs the library lacks. */
+        data object OctoImport : Destination
 
         data class EXISTING(
             val playlist: PlaylistEntity,

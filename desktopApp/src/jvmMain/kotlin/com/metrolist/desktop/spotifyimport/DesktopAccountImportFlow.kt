@@ -11,6 +11,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -32,6 +33,7 @@ import com.metrolist.shared.playlistimport.ImportErrorKey
 import com.metrolist.shared.playlistimport.ImportException
 import com.metrolist.shared.playlistimport.ImportProgressState
 import com.metrolist.shared.playlistimport.ImportSourceType
+import com.metrolist.shared.playlistimport.OctoImportHandoff
 import com.metrolist.shared.playlistimport.PlaylistImportManager
 import com.metrolist.shared.playlistimport.PlaylistImportManager.Destination
 import com.metrolist.shared.playlistimport.PlaylistImportStatusManager
@@ -101,6 +103,8 @@ internal fun DesktopAccountImportFlow(
     var previewedId by remember { mutableStateOf("") }
     var destinationName by remember { mutableStateOf("") }
     var destination by remember { mutableStateOf<Destination>(Destination.NewSynced) }
+    val octoImportAvailable by produceState(false) { value = OctoImportHandoff.available() }
+    val preferredDestination by produceState<Destination>(Destination.NewSynced) { value = OctoImportHandoff.preferred() }
     var operationJob by remember { mutableStateOf<Job?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -260,7 +264,7 @@ internal fun DesktopAccountImportFlow(
                         destinationName = previewPlaylists.single().name
                         destination =
                             if (GlobalYouTubeRepository.instance.canManagePlaylists()) {
-                                Destination.NewSynced
+                                preferredDestination
                             } else {
                                 Destination.NewLocal
                             }
@@ -278,6 +282,7 @@ internal fun DesktopAccountImportFlow(
                 playlistName = destinationName,
                 existingPlaylists = editableSyncedPlaylists,
                 selectedDestination = destination,
+                includeOctoImport = octoImportAvailable,
                 onNameChange = { destinationName = it },
                 onDestinationSelected = { destination = it },
                 onImport = { importExecutor.importSingle(previewPlaylists, destination, destinationName) },

@@ -56,6 +56,8 @@ import com.metrolist.shared.generated.resources.favorites
 import com.metrolist.shared.generated.resources.import_playlists
 import com.metrolist.shared.generated.resources.import_provider_spotify
 import com.metrolist.shared.generated.resources.import_review_playlists
+import com.metrolist.shared.generated.resources.octo_import_handoff
+import com.metrolist.shared.generated.resources.octo_import_handoff_description
 import com.metrolist.shared.generated.resources.playlist_name
 import com.metrolist.shared.generated.resources.select_all
 import com.metrolist.shared.generated.resources.spotify_import_choose_destination
@@ -420,12 +422,16 @@ internal fun SpotifyPlaylistPreviewDialog(
     }
 }
 
+// Destinations that make a new playlist, so they need its name.
+private val NAMED_DESTINATIONS = setOf(Destination.NewLocal, Destination.NewSynced, Destination.OctoImport)
+
 @Composable
 internal fun SpotifyDestinationDialog(
     playlistName: String,
     existingPlaylists: List<PlaylistEntity>,
     selectedDestination: Destination,
     includeFavorites: Boolean = false,
+    includeOctoImport: Boolean = false,
     onNameChange: (String) -> Unit,
     onDestinationSelected: (Destination) -> Unit,
     onImport: () -> Unit,
@@ -488,7 +494,31 @@ internal fun SpotifyDestinationDialog(
                             RadioButton(selected = selectedDestination == Destination.NewSynced, onClick = null)
                             Text(stringResource(Res.string.spotify_import_create_new_playlist), modifier = Modifier.padding(start = 10.dp))
                         }
-                        if (selectedDestination == Destination.NewSynced || selectedDestination == Destination.NewLocal) {
+                        if (includeOctoImport) {
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .selectable(
+                                            selected = selectedDestination == Destination.OctoImport,
+                                            role = Role.RadioButton,
+                                            onClick = { onDestinationSelected(Destination.OctoImport) },
+                                        ).padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = selectedDestination == Destination.OctoImport, onClick = null)
+                                Column(modifier = Modifier.padding(start = 10.dp)) {
+                                    Text(stringResource(Res.string.octo_import_handoff))
+                                    Text(
+                                        stringResource(Res.string.octo_import_handoff_description),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        if (selectedDestination in NAMED_DESTINATIONS) {
                             OutlinedTextField(
                                 value = playlistName,
                                 onValueChange = onNameChange,
@@ -560,8 +590,7 @@ internal fun SpotifyDestinationDialog(
                         Spacer(Modifier.width(12.dp))
                         Button(
                             enabled =
-                                (selectedDestination != Destination.NewSynced && selectedDestination != Destination.NewLocal) ||
-                                    playlistName.isNotBlank(),
+                                selectedDestination !in NAMED_DESTINATIONS || playlistName.isNotBlank(),
                             onClick = onImport,
                             shapes = ButtonDefaults.shapes(),
                         ) {
