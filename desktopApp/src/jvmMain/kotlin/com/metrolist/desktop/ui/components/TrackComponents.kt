@@ -82,7 +82,6 @@ import com.metrolist.shared.generated.resources.playlist
 import com.metrolist.shared.generated.resources.podcast
 import com.metrolist.shared.generated.resources.queued
 import com.metrolist.shared.generated.resources.song_liked
-import com.metrolist.shared.generated.resources.song_not_in_library_description
 import com.metrolist.shared.generated.resources.song_saved_to_library_description
 import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.ArtistItem
@@ -104,6 +103,7 @@ import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.ui.components.CollectionPreviews
 import com.metrolist.shared.ui.components.ListItemTitle
+import com.metrolist.shared.ui.components.OctoAddBadge
 import com.metrolist.shared.ui.components.animateCurrentSongColors
 import com.metrolist.shared.ui.components.animatedCurrentSongArtworkShape
 import com.metrolist.shared.ui.components.currentSongSemantics
@@ -168,14 +168,7 @@ fun SongMetadataRow(
                 modifier = Modifier.size(10.dp),
             )
         }
-        if (song.isOnline && !SongMetadataState.isInLibraryAsState(song)) {
-            Icon(
-                imageVector = SongStatusIcons.Online,
-                contentDescription = stringResource(Res.string.song_not_in_library_description),
-                tint = Color.Unspecified,
-                modifier = Modifier.size(11.dp),
-            )
-        }
+        OctoAddBadge(song, modifier = Modifier)
         Text(
             text =
                 buildString {

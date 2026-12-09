@@ -93,6 +93,7 @@ import com.metrolist.shared.model.toSongItem
 import com.metrolist.shared.octo.OCTO_GENRES_BROWSE_ID
 import com.metrolist.shared.octo.OCTO_LIBRARY_SHELF_PREFIX
 import com.metrolist.shared.octo.OCTO_PLAYLIST_TRACKS
+import com.metrolist.shared.octo.OctoAdds
 import com.metrolist.shared.octo.OctoIds
 import com.metrolist.shared.octo.OctoPlaylistContent
 import com.metrolist.shared.octo.OctoSession
@@ -2276,7 +2277,7 @@ class YouTubeRepository(
         }
     }
 
-    suspend fun likeVideo(videoId: String): Boolean = octo.setStarred(videoId, true)
+    suspend fun likeVideo(videoId: String): Boolean = octo.setStarred(videoId, true).also { if (it) OctoAdds.followLiked(videoId) }
 
     internal suspend fun likeVideos(
         videoIds: List<String>,
@@ -2285,6 +2286,7 @@ class YouTubeRepository(
         val starred = mutableListOf<String>()
         videoIds.forEach { videoId ->
             if (octo.setStarred(videoId, true)) {
+                OctoAdds.followLiked(videoId)
                 onLiked(videoId)
                 starred += videoId
             }
@@ -2690,6 +2692,7 @@ class YouTubeRepository(
 
     internal suspend fun saveAlbumToLibrary(albumId: String): AlbumItem {
         octo.setAlbumStarred(albumId, true)
+        OctoAdds.followAlbum(albumId)
         return octo.album(albumId).album
     }
 
@@ -2714,7 +2717,15 @@ class YouTubeRepository(
     suspend fun setPlaylistSaved(
         playlistId: String,
         saved: Boolean,
-    ): Result<Unit> = if (OctoIds.isAlbum(playlistId)) octoResult { octo.setAlbumStarred(playlistId, saved) } else Result.success(Unit)
+    ): Result<Unit> =
+        if (OctoIds.isAlbum(playlistId)) {
+            octoResult {
+                octo.setAlbumStarred(playlistId, saved)
+                if (saved) OctoAdds.followAlbum(playlistId)
+            }
+        } else {
+            Result.success(Unit)
+        }
 
     private suspend fun resolvePlaylistEditability(
         playlistId: String,

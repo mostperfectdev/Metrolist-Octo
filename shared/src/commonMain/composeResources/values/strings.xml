@@ -5994,4 +5994,24 @@
     <string name="octo_find_songs_pick_confirm">Download this copy?</string>
     <string name="octo_find_songs_replace_anyway">Replace anyway</string>
     <string name="octo_find_songs_close">Close search</string>
+    <!-- Translators: Shown for a song the Octo server found online; adding it has the server download it into the library. -->
+    <string name="octo_add_to_library_description">Your server downloads it</string>
+    <string name="octo_add_waiting">Waiting to add to your library</string>
+    <!-- Translators: %1$d is how far the download is, in percent. -->
+    <string name="octo_add_progress">Adding to your library, %1$d%%</string>
+    <string name="octo_add_done">Added to your library</string>
+    <string name="octo_add_try_again">Try adding again</string>
+    <string name="octo_add_failed">Could not add it to your library</string>
+    <!-- Translators: %1$s is the song's title. -->
+    <string name="octo_add_song_failed">Could not add %1$s to your library</string>
+    <!-- Translators: %1$s is a song's or an album's title. -->
+    <string name="octo_add_arrived">Added %1$s to your library</string>
+    <plurals name="octo_add_album_started">
+        <item quantity="one">Adding %1$d song from %2$s to your library</item>
+        <item quantity="other">Adding %1$d songs from %2$s to your library</item>
+    </plurals>
+    <plurals name="octo_add_album_incomplete">
+        <item quantity="one">Added %2$s to your library, but %1$d song could not be added</item>
+        <item quantity="other">Added %2$s to your library, but %1$d songs could not be added</item>
+    </plurals>
 </resources>

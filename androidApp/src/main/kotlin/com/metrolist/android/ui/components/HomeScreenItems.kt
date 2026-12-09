@@ -26,7 +26,6 @@ import com.metrolist.shared.generated.resources.explicit
 import com.metrolist.shared.generated.resources.filter_downloaded
 import com.metrolist.shared.generated.resources.saved_to_library
 import com.metrolist.shared.generated.resources.song_liked
-import com.metrolist.shared.generated.resources.song_not_in_library_description
 import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.ArtistItem
 import com.metrolist.shared.model.BrowseItem
@@ -38,8 +37,9 @@ import com.metrolist.shared.model.YTItem
 import com.metrolist.shared.model.toSongItem
 import com.metrolist.shared.settings.displayName
 import com.metrolist.shared.state.SongLikeState
-import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.ui.components.CollectionPreviews
+import com.metrolist.shared.ui.components.OctoAddBadge
+import com.metrolist.shared.ui.components.hasOctoAddBadge
 import com.metrolist.shared.ui.components.isLikedAsState
 import com.metrolist.shared.ui.icons.SongStatusIcons
 import kotlinx.coroutines.CoroutineScope
@@ -150,7 +150,7 @@ private fun SongStatusBadges(
     isDownloaded: Boolean = false,
 ) {
     val isLiked = SongLikeState.isLikedAsState(song.id)
-    val isOnlineOnly = song.isOnline && !SongMetadataState.isInLibraryAsState(song)
+    val isOnlineOnly = hasOctoAddBadge(song)
     if (!isLiked && song.libraryRemoveToken == null && !isOnlineOnly && !isDownloaded && !song.isExplicit) return
 
     Row(
@@ -173,14 +173,7 @@ private fun SongStatusBadges(
                 modifier = Modifier.offset(y = 1.dp).size(10.dp),
             )
         }
-        if (isOnlineOnly) {
-            Icon(
-                imageVector = SongStatusIcons.Online,
-                contentDescription = stringResource(Res.string.song_not_in_library_description),
-                tint = Color.Unspecified,
-                modifier = Modifier.offset(y = 1.dp).size(11.dp),
-            )
-        }
+        if (isOnlineOnly) OctoAddBadge(song)
         if (isDownloaded) {
             Icon(
                 imageVector = SongStatusIcons.Downloaded,

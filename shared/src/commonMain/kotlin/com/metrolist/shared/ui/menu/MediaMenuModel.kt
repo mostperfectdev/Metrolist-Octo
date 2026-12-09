@@ -215,8 +215,11 @@ fun songMediaMenuModel(
     showLibraryAction: Boolean = !isGuest,
 ): MediaMenuModel {
     val unlikeLabel = stringResource(Res.string.unlike)
+    val octoAddAction = octoAddMenuAction(song, onDismiss)
     val libraryAction =
-        if (showLibraryAction && SongLibraryState.canToggle(song)) {
+        if (octoAddAction != null) {
+            octoAddAction.takeIf { showLibraryAction }
+        } else if (showLibraryAction && SongLibraryState.canToggle(song)) {
             val inLibrary = SongLibraryState.isInLibraryAsState(song)
             action(
                 if (inLibrary) MetrolistIcons.Outlined.LibraryMusic else MetrolistIcons.Outlined.LibraryAdd,
