@@ -71,10 +71,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
@@ -142,6 +142,7 @@ import com.metrolist.desktop.utils.DesktopNativeCrashRecovery
 import com.metrolist.desktop.utils.DesktopSingleInstance
 import com.metrolist.desktop.utils.DesktopStartup
 import com.metrolist.desktop.utils.DesktopUrlHandler
+import com.metrolist.desktop.utils.MacDockIcon
 import com.metrolist.desktop.utils.MatugenColors
 import com.metrolist.desktop.utils.NativeMemoryTrimmer
 import com.metrolist.desktop.utils.STOP_OMARCHY_URL
@@ -156,9 +157,11 @@ import com.metrolist.desktop.utils.allowMainQueueInAwtRunLoop
 import com.metrolist.desktop.utils.configureDesktopJvmErrorFile
 import com.metrolist.desktop.utils.configureLinuxWebKitRenderer
 import com.metrolist.desktop.utils.desktopRenderApiOverride
+import com.metrolist.desktop.utils.desktopRestartCommand
 import com.metrolist.desktop.utils.isDesktopPlatformSupported
 import com.metrolist.desktop.utils.isOmarchy
 import com.metrolist.desktop.utils.openStopOmarchy
+import com.metrolist.desktop.utils.prepareDesktopRelaunch
 import com.metrolist.desktop.window.DesktopContentVisibility
 import com.metrolist.desktop.window.DesktopWindow
 import com.metrolist.desktop.window.DesktopWindowScope
@@ -281,7 +284,6 @@ import sun.misc.SignalHandler
 import java.awt.Desktop
 import java.awt.Frame
 import java.awt.GraphicsEnvironment
-import java.awt.Taskbar
 import java.awt.Toolkit
 import java.awt.desktop.AppReopenedListener
 import java.awt.event.HierarchyEvent
@@ -542,7 +544,7 @@ private fun DesktopWindowScope.AppContent(
                         TextButton(
                             onClick = {
                                 ScrobbleSessions.dismissLastFmExpiredNotice()
-                                UiState.integrationsInitialPage = SettingsPageId.LAST_FM
+                                UiState.integrationsInitialPage = SettingsPageId.SCROBBLING
                                 UiState.showIntegrationsSettings = true
                             },
                             shapes = ButtonDefaults.shapes(),
@@ -757,6 +759,7 @@ private fun DesktopWindowScope.ThemeWindowBackground(color: Color) {
 }
 
 private val isShuttingDown = AtomicBoolean(false)
+private val shutdownRecoveryLock = Any()
 
 // Swing's main dispatcher initializes AWT, so create it only after display scale setup.
 private val applicationScope by lazy { CoroutineScope(Dispatchers.Main + SupervisorJob()) }
@@ -827,7 +830,10 @@ private fun configureLinuxWindowIdentity() {
 }
 
 private fun shutdownApp(onComplete: () -> Unit) {
-    if (!isShuttingDown.compareAndSet(false, true)) return
+    synchronized(shutdownRecoveryLock) {
+        if (!isShuttingDown.compareAndSet(false, true)) return
+        WaylandScale.stopLauncherRecovery()
+    }
     shutdownScope.launch {
         try {
             val _ = runCatching { DiscordRpcManager.destroy() }
@@ -913,36 +919,69 @@ fun main() {
     main(emptyArray())
 }
 
-fun main(args: Array<String>) {
-    // Xlib must enter thread-safe mode before AWT can initialize it on Linux/X11.
-    if (OsUtil.isLinux && !WaylandScale.shouldUseNativeWayland()) initializeLinuxX11Threading()
-    // The JDK reads this once when its default proxy selector initializes.
-    if (OsUtil.isWindows) System.getProperties().putIfAbsent("java.net.useSystemProxies", "true")
-    val _ = runCatching { System.getProperty("metrolist.cds.cache")?.let { File(it).mkdirs() } }
-    startup.trace("main")
-    val recoveryIndex = args.indexOf(DesktopCrashRecovery.ARGUMENT)
-    val pendingReport = if (recoveryIndex < 0) runCatching { DesktopCrashRecovery.store.pendingReportId() }.getOrNull() else null
-    var installCrashHandler = true
-    if (recoveryIndex >= 0 || pendingReport != null) {
-        val reportId = pendingReport ?: args.getOrElse(recoveryIndex + 1) { "" }
-        if (!OsUtil.isLinux || !WaylandScale.configureNativeWaylandBackend()) {
-            DesktopCrashRecovery.show(reportId)
-            return
+private val waylandFallbackAttempted = AtomicBoolean(false)
+
+private fun retryWithXWayland(error: Throwable) {
+    synchronized(shutdownRecoveryLock) {
+        if (!OsUtil.isLinux || !WaylandScale.isNativeWaylandActive() || isShuttingDown.get()) return
+        val hasX11Display =
+            !System.getenv("DISPLAY").isNullOrBlank() ||
+                System.getenv("XDG_RUNTIME_DIR")?.let { File(it, "x11-display").isFile } == true
+        if (!hasX11Display || !waylandFallbackAttempted.compareAndSet(false, true)) return
+        System.err.println("[Main] Wayland failed, retrying with XWayland: ${error.javaClass.simpleName}")
+        val recordedWaylandAttempt = System.getenv("METROLIST_WAYLAND_ATTEMPT_FILE")?.let { File(it).length() > 0 } == true
+        if (WaylandScale.hasLauncherSupervisor() && recordedWaylandAttempt) {
+            // Let the launcher keep ownership of the replacement process and terminal signals.
+            DesktopCrashRecovery.saveRecoveredFailure(error)
+            Runtime.getRuntime().halt(1)
         }
-        // Swing cannot open a window under native Wayland, so the app starts with its crash log screen open.
-        // Without the crash handler a second crash exits instead of relaunching in a loop. The report stays
-        // pending until the screen appears, so a crash during startup shows it again on the next launch.
-        recoveryReportId = reportId
-        UiState.showCrashLogs = true
-        installCrashHandler = false
+        val result =
+            runCatching {
+                val builder = ProcessBuilder(desktopRestartCommand()).prepareDesktopRelaunch(resetWaylandFallback = false)
+                builder.environment()["METROLIST_WAYLAND_FALLBACK"] = builder.environment()["METROLIST_USE_WAYLAND"].orEmpty()
+                builder.environment()["METROLIST_USE_WAYLAND"] = "0"
+                builder.environment()["GDK_BACKEND"] = "x11"
+                DesktopSingleInstance.release()
+                builder.inheritIO().start()
+            }
+        if (result.isSuccess) {
+            DesktopCrashRecovery.saveRecoveredFailure(error)
+            Runtime.getRuntime().halt(0)
+        }
+        System.err.println("[Main] XWayland retry failed: ${result.exceptionOrNull()?.javaClass?.simpleName}")
     }
-    if (installCrashHandler) DesktopCrashRecovery.install()
+}
+
+fun main(args: Array<String>) {
     try {
+        val recoveryIndex = args.indexOf(DesktopCrashRecovery.ARGUMENT)
+        val pendingReport = if (recoveryIndex < 0) runCatching { DesktopCrashRecovery.store.pendingReportId() }.getOrNull() else null
+        if (recoveryIndex < 0 && pendingReport == null) DesktopCrashRecovery.install(::retryWithXWayland)
+        // Xlib must enter thread-safe mode before AWT can initialize it on Linux/X11.
+        if (OsUtil.isLinux && !WaylandScale.configureNativeWaylandBackend()) initializeLinuxX11Threading()
+        // The JDK reads this once when its default proxy selector initializes.
+        if (OsUtil.isWindows) System.getProperties().putIfAbsent("java.net.useSystemProxies", "true")
+        val _ = runCatching { System.getProperty("metrolist.cds.cache")?.let { File(it).mkdirs() } }
+        startup.trace("main")
+        if (recoveryIndex >= 0 || pendingReport != null) {
+            val reportId = pendingReport ?: args.getOrElse(recoveryIndex + 1) { "" }
+            if (!OsUtil.isLinux || !WaylandScale.configureNativeWaylandBackend()) {
+                DesktopCrashRecovery.show(reportId)
+                return
+            }
+            // Swing cannot open a window under native Wayland, so the app starts with its crash log screen open.
+            // Without the crash handler a second crash exits instead of relaunching in a loop. The report stays
+            // pending until the screen appears, so a crash during startup shows it again on the next launch.
+            recoveryReportId = reportId
+            UiState.showCrashLogs = true
+        }
         configureDesktopJvmErrorFile()
         NativeMemoryTrimmer.limitArenasByReexec()
         runDesktopApp(args)
     } catch (error: Throwable) {
-        Thread.getDefaultUncaughtExceptionHandler()?.uncaughtException(Thread.currentThread(), error)
+        retryWithXWayland(error)
+        val handler = Thread.getDefaultUncaughtExceptionHandler() ?: throw error
+        handler.uncaughtException(Thread.currentThread(), error)
     }
 }
 
@@ -989,6 +1028,18 @@ private fun iconGradient(
         end = end,
     )
 
+// The Dock shows through translucent icon pixels, so the macOS gradient blends toward white and black instead of fading.
+private fun macIconGradient(
+    iconColor: Color,
+    start: Offset,
+    end: Offset,
+): Brush =
+    Brush.linearGradient(
+        colors = listOf(lerp(iconColor, Color.White, 0.15f), iconColor, lerp(iconColor, Color.Black, 0.25f)),
+        start = start,
+        end = end,
+    )
+
 private fun DrawScope.drawIconForeground(
     logoPainter: Painter,
     iconColor: Color,
@@ -997,7 +1048,15 @@ private fun DrawScope.drawIconForeground(
 ) {
     val center = contentTopLeft + Offset(contentSize.width / 2f, contentSize.height / 2f)
     drawCircle(color = iconColor, radius = contentSize.minDimension / 2.5f, center = center)
+    drawIconLogo(logoPainter, iconColor, contentTopLeft, contentSize)
+}
 
+private fun DrawScope.drawIconLogo(
+    logoPainter: Painter,
+    iconColor: Color,
+    contentTopLeft: Offset,
+    contentSize: Size,
+) {
     with(logoPainter) {
         val logoSize = contentSize * 0.75f
         val offset = contentTopLeft + Offset((contentSize.width - logoSize.width) / 2f, (contentSize.height - logoSize.height) / 2f)
@@ -1009,9 +1068,9 @@ private fun DrawScope.drawIconForeground(
                         color =
                             if (ColorUtils.calculateLuminance(iconColor.toArgb()) > 0.4) {
                                 Color(
-                                    red = (iconColor.red / 255) * (32 / 255),
-                                    green = (iconColor.green / 255) * (32 / 255),
-                                    blue = (iconColor.blue / 255) * (32 / 255),
+                                    red = iconColor.red * (32f / 255f),
+                                    green = iconColor.green * (32f / 255f),
+                                    blue = iconColor.blue * (32f / 255f),
                                 )
                             } else {
                                 Color.White
@@ -1282,7 +1341,10 @@ private fun runDesktopApp(args: Array<String>) {
                                 }
                             }
                             if (settings.deviceConnectEnabled) {
-                                applicationScope.launch(Dispatchers.Default) { DesktopDeviceConnect.manager.restoreIfEnabled(Unit) }
+                                applicationScope.launch(Dispatchers.Default) {
+                                    DesktopDeviceConnect.manager.restoreIfEnabled(Unit)
+                                    DesktopDeviceConnect.manager.refreshPairingState()
+                                }
                             }
                             if (!isLinux) break
                             retryDelayMs = 1_000L
@@ -1296,10 +1358,8 @@ private fun runDesktopApp(args: Array<String>) {
                 }
             }
         }
-        if (settings.deviceConnectEnabled) {
-            applicationScope.launch(Dispatchers.Default) {
-                if (!settings.credentialsPending) DesktopDeviceConnect.manager.restoreIfEnabled(Unit)
-            }
+        if (settings.deviceConnectEnabled && (!settings.credentialsPending || isLinux)) {
+            applicationScope.launch(Dispatchers.Default) { DesktopDeviceConnect.manager.restoreIfEnabled(Unit) }
         }
 
         backendReady = true
@@ -1443,7 +1503,7 @@ private fun runDesktopApp(args: Array<String>) {
                             val contentSize = Size(size.width - inset * 2, size.height - inset * 2)
                             drawRoundRect(
                                 brush =
-                                    iconGradient(
+                                    macIconGradient(
                                         iconColor,
                                         contentTopLeft,
                                         contentTopLeft + Offset(contentSize.width, contentSize.height),
@@ -1452,23 +1512,15 @@ private fun runDesktopApp(args: Array<String>) {
                                 size = contentSize,
                                 cornerRadius = CornerRadius(contentSize.minDimension * 0.22f),
                             )
-                            drawIconForeground(logoPainter, iconColor, contentTopLeft, contentSize)
+                            // The round icon's inner circle does not fit the squircle, so only the logo is drawn.
+                            drawIconLogo(logoPainter, iconColor, contentTopLeft, contentSize)
                         }
                     }
                 }
             val density = LocalDensity.current
             val layoutDirection = LocalLayoutDirection.current
             LaunchedEffect(macDockIcon, density, layoutDirection) {
-                runCatching {
-                    if (Taskbar.isTaskbarSupported()) {
-                        val taskbar = Taskbar.getTaskbar()
-                        if (taskbar.isSupported(Taskbar.Feature.ICON_IMAGE)) {
-                            taskbar.setIconImage(macDockIcon.toAwtImage(density, layoutDirection))
-                        }
-                    }
-                }.onFailure {
-                    AppLogger.warning("Main", "Failed to update macOS Dock icon", it)
-                }
+                MacDockIcon.set(macDockIcon, density, layoutDirection)
             }
         }
 

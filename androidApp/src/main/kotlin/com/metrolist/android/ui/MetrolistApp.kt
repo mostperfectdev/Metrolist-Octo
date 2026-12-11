@@ -177,7 +177,6 @@ import com.metrolist.android.locale.AppLocale
 import com.metrolist.android.playback.AndroidPlaybackController
 import com.metrolist.android.playback.ListenTogetherPlaybackRequest
 import com.metrolist.android.playback.LocalPlayerConnection
-import com.metrolist.android.playback.PlaybackSnackbarEvents
 import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.android.playback.SongDownloadManager
 import com.metrolist.android.playback.isRunnable
@@ -303,6 +302,7 @@ import com.metrolist.shared.model.BuiltinPlaylist
 import com.metrolist.shared.model.SearchFilter
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.playback.LocalPlayerSession
+import com.metrolist.shared.playback.PlaybackSnackbarEvents
 import com.metrolist.shared.playlistimport.PlaylistImportProgressCard
 import com.metrolist.shared.playlistimport.PlaylistImportStatusManager
 import com.metrolist.shared.scrobble.ScrobbleSessions
@@ -361,7 +361,6 @@ import com.metrolist.shared.ui.navigation.Screen
 import com.metrolist.shared.ui.navigation.currentAdaptiveLayout
 import com.metrolist.shared.ui.navigation.isNavigationBar
 import com.metrolist.shared.ui.navigation.navigationPopupSource
-import com.metrolist.shared.ui.navigation.predictiveBackExit
 import com.metrolist.shared.ui.navigation.rememberNavigationMotion
 import com.metrolist.shared.ui.navigation.rememberNavigationState
 import com.metrolist.shared.ui.navigation.toEntries
@@ -1130,6 +1129,7 @@ fun MetrolistApp(
                             expandedBound = maxHeight,
                             initialAnchor = DISMISSED_ANCHOR,
                         )
+                    var lyricsSettingsOpenId by rememberSaveable { mutableLongStateOf(0L) }
                     ContentUndoHintsSnackbar(snackbarHostState) { page ->
                         coroutineScope.launch {
                             if (hasMedia) playerBottomSheetState.collapseSoft()
@@ -1791,8 +1791,6 @@ fun MetrolistApp(
                                                             val backInProgress =
                                                                 backState.transitionState is NavigationEventTransitionState.InProgress
                                                             SideEffect {
-                                                                navigationState.containers.backState =
-                                                                    backState.takeIf { navigationMotion.enabled }
                                                                 if (backInProgress) {
                                                                     input.beginBack()
                                                                 } else {
@@ -1847,7 +1845,18 @@ fun MetrolistApp(
                                                                     )
                                                                 },
                                                                 predictivePopTransitionSpec = {
-                                                                    navigationMotion.predictiveBackTransition()
+                                                                    val source =
+                                                                        targetState.entries.lastOrNull()?.metadata?.get(
+                                                                            NAVIGATION_ROUTE_METADATA_KEY,
+                                                                        ) as? Screen
+                                                                    val destination =
+                                                                        initialState.entries.lastOrNull()?.metadata?.get(
+                                                                            NAVIGATION_ROUTE_METADATA_KEY,
+                                                                        ) as? Screen
+                                                                    navigationMotion.predictiveBackTransition(
+                                                                        navigationState.containers.pagePattern(source, destination),
+                                                                        navigationState.containers.pageOrigin(destination),
+                                                                    )
                                                                 },
                                                             )
                                                         }
@@ -1932,6 +1941,7 @@ fun MetrolistApp(
                                 if (shouldRenderMiniPlayer) {
                                     MiniPlayer(
                                         useDesktopLayout = useDesktopMiniPlayer,
+                                        isVisible = !immersiveContent.value && !playerBottomSheetState.isDismissed,
                                         onExpand = {
                                             focusManager.clearFocus(force = true)
                                             keyboardController?.hide()
@@ -1976,11 +1986,22 @@ fun MetrolistApp(
                             val playerLifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
                             PlayerScreen(
                                 isScreenVisible = playerLifecycleState.isAtLeast(Lifecycle.State.STARTED),
+                                supportsLandscapeLyricsExpansion = !usesDirectionalNavigation,
                                 viewModel = playerViewModel,
                                 bottomSheetState = playerBottomSheetState,
                                 requestPlayPauseFocus = focusPlayPauseOnPlayerExpand,
                                 onPlayPauseFocusRequested = { focusPlayPauseOnPlayerExpand = false },
                                 onLyricsVisibleChange = { lyricsVisible = it },
+                                onOpenLyricsSettings = {
+                                    playerBottomSheetState.collapseSoft()
+                                    lyricsSettingsOpenId += 1
+                                    navigator.navigate(
+                                        Screen.SettingsPage(
+                                            page = SettingsPageId.LYRICS,
+                                            launchId = lyricsSettingsOpenId,
+                                        ),
+                                    )
+                                },
                                 onClose = {
                                     playerBottomSheetState.collapseSoft()
                                     if (usesDirectionalNavigation) {
@@ -2854,7 +2875,7 @@ fun getEntryProvider(
             SettingsIntegrationsScreen(
                 onNavigateBack = { navigator.goBack() },
                 onNavigateToListenTogether = { navigator.navigate(Screen.ListenTogetherSettings) },
-                initialPage = SettingsPageId.LAST_FM,
+                initialPage = SettingsPageId.SCROBBLING,
             )
         }
 
@@ -2862,7 +2883,7 @@ fun getEntryProvider(
             SettingsIntegrationsScreen(
                 onNavigateBack = { navigator.goBack() },
                 onNavigateToListenTogether = { navigator.navigate(Screen.ListenTogetherSettings) },
-                initialPage = SettingsPageId.LISTEN_BRAINZ,
+                initialPage = SettingsPageId.SCROBBLING,
             )
         }
 
@@ -2937,6 +2958,8 @@ fun getEntryProvider(
         entry<Screen.Statistics>(metadata = navTabMetadata) {
             StatsScreen(
                 onNavigateBack = { navigator.goBack() },
+                onOpenAlbum = { navigator.navigateFrom(Screen.Statistics, Screen.Album(it)) },
+                onOpenArtist = { navigator.navigateFrom(Screen.Statistics, Screen.Artist(it)) },
                 onOpenDetail = {
                     detail,
                     period,
@@ -2959,6 +2982,8 @@ fun getEntryProvider(
                 dateRange = detail.dateRange,
                 mode = detail.mode,
                 onNavigateBack = { navigator.goBack() },
+                onOpenAlbum = { navigator.navigateFrom(detail, Screen.Album(it)) },
+                onOpenArtist = { navigator.navigateFrom(detail, Screen.Artist(it)) },
             )
         }
 
@@ -2994,12 +3019,7 @@ fun getEntryProvider(
                     requestInitialFocus = !route.isVisibleNavigationScreen(),
                     hasFocusableContent = route != Screen.EasterEgg,
                 ) {
-                    val visibility = LocalNavAnimatedContentScope.current
-                    NavigationDestination(
-                        route as Screen,
-                        visibility,
-                        Modifier.predictiveBackExit(visibility, LocalNavigationContainerState.current?.backState),
-                    ) { entry.Content() }
+                    NavigationDestination(route as Screen, LocalNavAnimatedContentScope.current) { entry.Content() }
                 }
             }
         }

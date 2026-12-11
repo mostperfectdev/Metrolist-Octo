@@ -1585,7 +1585,10 @@ class PlayerViewModel(
             }
     }
 
-    fun setManualLyricsTranslation(enabled: Boolean) {
+    fun setManualLyricsTranslation(
+        enabled: Boolean,
+        skipTranslationCache: Boolean = false,
+    ) {
         val state = _uiState.value
         val songId = state.currentSong?.id ?: return
         if (state.lyrics.isEmpty()) return
@@ -1602,7 +1605,14 @@ class PlayerViewModel(
                 previousRetimeJob?.join()
                 if (!isCurrentLyricsRequest(songId, requestId)) return@launch
                 try {
-                    val enriched = enrichLyrics(songId, state.lyrics, requestId, forceAiTranslation = enabled)
+                    val enriched =
+                        enrichLyrics(
+                            songId,
+                            state.lyrics,
+                            requestId,
+                            forceAiTranslation = enabled,
+                            skipTranslationCache = skipTranslationCache,
+                        )
                     if (isCurrentLyricsRequest(songId, requestId)) {
                         _uiState.value = _uiState.value.copy(lyrics = enriched)
                     }
@@ -1926,6 +1936,7 @@ class PlayerViewModel(
         requestId: Long,
         forceAiTranslation: Boolean = false,
         allowRemoteTranslation: Boolean = true,
+        skipTranslationCache: Boolean = false,
         onDictionaryPreparation: suspend () -> Unit = {},
     ): List<LyricsEntry> {
         try {
@@ -1934,7 +1945,8 @@ class PlayerViewModel(
                 entries,
                 forceAiTranslation,
                 allowRemoteTranslation && failedTranslationRequestId != requestId,
-                onDictionaryPreparation,
+                skipTranslationCache = skipTranslationCache,
+                onDictionaryPreparation = onDictionaryPreparation,
                 onTranslationProgress = { progress ->
                     if (isCurrentLyricsRequest(songId, requestId)) {
                         _uiState.value = _uiState.value.copy(lyricsTranslationProgress = progress)

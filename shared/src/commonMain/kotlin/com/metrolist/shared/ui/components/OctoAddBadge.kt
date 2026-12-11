@@ -26,6 +26,7 @@ import com.metrolist.shared.generated.resources.octo_add_waiting
 import com.metrolist.shared.generated.resources.octo_download_importing
 import com.metrolist.shared.generated.resources.octo_download_searching
 import com.metrolist.shared.generated.resources.octo_download_verifying
+import com.metrolist.shared.generated.resources.percent_symbol
 import com.metrolist.shared.generated.resources.song_not_in_library_description
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.octo.OctoAddState
@@ -40,14 +41,31 @@ import kotlin.math.roundToInt
 @Composable
 fun octoAddStateText(state: OctoAddState): String =
     when (state) {
-        OctoAddState.Waiting -> stringResource(Res.string.octo_add_waiting)
-        OctoAddState.Searching -> stringResource(Res.string.octo_download_searching)
-        is OctoAddState.Downloading ->
-            state.progress?.let { stringResource(Res.string.octo_add_progress, (it * 100).roundToInt()) }
-                ?: stringResource(Res.string.octo_download_importing)
-        OctoAddState.Adding -> stringResource(Res.string.octo_download_verifying)
-        OctoAddState.Done -> stringResource(Res.string.octo_add_done)
-        is OctoAddState.Failed -> state.reason ?: stringResource(Res.string.octo_add_failed)
+        OctoAddState.Waiting -> {
+            stringResource(Res.string.octo_add_waiting)
+        }
+
+        OctoAddState.Searching -> {
+            stringResource(Res.string.octo_download_searching)
+        }
+
+        is OctoAddState.Downloading -> {
+            state.progress?.let {
+                stringResource(Res.string.octo_add_progress, (it * 100).roundToInt(), stringResource(Res.string.percent_symbol))
+            } ?: stringResource(Res.string.octo_download_importing)
+        }
+
+        OctoAddState.Adding -> {
+            stringResource(Res.string.octo_download_verifying)
+        }
+
+        OctoAddState.Done -> {
+            stringResource(Res.string.octo_add_done)
+        }
+
+        is OctoAddState.Failed -> {
+            state.reason ?: stringResource(Res.string.octo_add_failed)
+        }
     }
 
 /** Whether [OctoAddBadge] draws anything for the song. */
