@@ -6054,8 +6054,8 @@
     <!-- Translators: Shown for a song the Octo server found online; adding it has the server download it into the library. -->
     <string name="octo_add_to_library_description">Your server downloads it</string>
     <string name="octo_add_waiting">Waiting to add to your library</string>
-    <!-- Translators: %1$d is how far the download is, in percent. -->
-    <string name="octo_add_progress">Adding to your library, %1$d%%</string>
+    <!-- Translators: %1$d is how far the download is, in percent; %2$s is the percent symbol. -->
+    <string name="octo_add_progress">Adding to your library, %1$d%2$s</string>
     <string name="octo_add_done">Added to your library</string>
     <string name="octo_add_try_again">Try adding again</string>
     <string name="octo_add_failed">Could not add it to your library</string>
