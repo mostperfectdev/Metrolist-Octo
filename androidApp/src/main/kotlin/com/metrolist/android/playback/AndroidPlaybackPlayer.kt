@@ -49,7 +49,11 @@ interface AndroidPlaybackPlayer {
     val shuffleEnabled: StateFlow<Boolean>
     val isShuffleEnabled: Boolean get() = shuffleEnabled.value
     val playbackInstanceId: StateFlow<Long>
+    val repeatLoopCount: StateFlow<Long>
     val currentPlaybackInstanceId: Long
+
+    /** The current item already ended through an end-of-stream failure, even though the player is idle. */
+    val playbackCompletedAtEof: Boolean
     val loadError: StateFlow<String?>
     var videoEnabled: Boolean
     var videoFrameListener: ((Any) -> Unit)?
@@ -184,6 +188,7 @@ interface AndroidPlaybackPlayer {
 
     var onPreloadedPlaybackCommitted: ((SongItem, PlaybackResource) -> Unit)?
     var consumePreloadedNext: (() -> Boolean)?
+    var skipDuringCrossfade: (() -> Boolean)?
     var startPreloadedNextAtEof: ((Long) -> Unit)?
 
     fun skipToNext(resumePlayback: Boolean = wantsPlayback)
@@ -201,6 +206,8 @@ interface AndroidPlaybackPlayer {
 
     fun restoreShuffleMode(enabled: Boolean)
 
+    fun setRepeatOne(enabled: Boolean)
+
     fun setPreferredDevice(device: Any?)
 
     fun getAudioSessionId(): Int
@@ -210,6 +217,13 @@ interface AndroidPlaybackPlayer {
     fun setVideoSurface(surface: Any?)
 
     fun clearVideoSurface(surface: Any? = null)
+
+    fun reconcileVideoSurfaceState() {}
+
+    fun updateCommittedSongMetadata(
+        expectedPlaybackInstanceId: Long,
+        song: SongItem,
+    ) {}
 
     fun getVideoSize(): VideoSize
 

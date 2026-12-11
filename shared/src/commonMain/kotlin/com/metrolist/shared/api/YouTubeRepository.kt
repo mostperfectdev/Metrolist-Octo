@@ -36,6 +36,7 @@ import com.metrolist.shared.api.YouTubeResponseParser.sectionListRenderer
 import com.metrolist.shared.api.YouTubeResponseParser.textContent
 import com.metrolist.shared.api.YouTubeResponseParser.uploadShelfObjects
 import com.metrolist.shared.api.musicvideo.MusicVideoCounterpart
+import com.metrolist.shared.api.musicvideo.parseAllMusicVideoCounterparts
 import com.metrolist.shared.api.musicvideo.parseMusicVideoCounterpart
 import com.metrolist.shared.auth.YouTubeSessionState
 import com.metrolist.shared.auth.YouTubeSyncState
@@ -154,6 +155,7 @@ internal const val SMALL_RESPONSE_LIMIT = 2 * 1024 * 1024
 internal const val PLAYER_NEXT_RESPONSE_LIMIT = 4 * 1024 * 1024
 internal const val FEED_RESPONSE_LIMIT = 16 * 1024 * 1024
 private const val PLAYLIST_EDITABILITY_CONCURRENCY = 6
+private const val COUNTERPART_CACHE_TTL_MS = 30L * 24 * 60 * 60 * 1000
 
 // How many of the newest loaded songs a station is told about, the most Octo reads, so it never repeats them.
 private const val STATION_QUEUED_IDS = 200
@@ -2052,6 +2054,7 @@ class YouTubeRepository(
         continuation: String? = null,
         recordSearchHistory: Boolean = false,
         allowOfflineFallback: Boolean = true,
+        applyContentFilters: Boolean = true,
     ): SearchResultPage {
         check(allowOfflineFallback || PlaybackNetworkStateStore.current.connected) { "Network unavailable for track resolution" }
         val wasConnected = PlaybackNetworkStateStore.current.connected
@@ -2060,7 +2063,7 @@ class YouTubeRepository(
                 octoResult { octo.searchFiltered(query, filter, continuation) }
                     .onFailure { if (!allowOfflineFallback) throw it }
                     .getOrNull()
-                    ?.let { it.copy(items = BlockedContent.filterItems(it.items)) }
+                    ?.let { if (applyContentFilters) it.copy(items = BlockedContent.filterItems(it.items)) else it }
             } else {
                 null
             }
@@ -2896,8 +2899,68 @@ class YouTubeRepository(
         val continuation: String?,
     )
 
+    private data class CachedCounterpart(
+        val counterpart: MusicVideoCounterpart,
+        val cachedAtMs: Long,
+    )
+
     private val nextRequestsLock = SynchronizedObject()
     private val nextRequests = mutableMapOf<NextRequestKey, CompletableDeferred<JsonObject>>()
+    private val counterpartCacheLock = SynchronizedObject()
+    private val counterpartCache = LinkedHashMap<Pair<Long, String>, CachedCounterpart>()
+
+    fun clearCounterpartCache() {
+        synchronized(counterpartCacheLock) {
+            counterpartCache.clear()
+        }
+    }
+
+    fun evictCounterpartCache(videoId: String) {
+        synchronized(counterpartCacheLock) {
+            counterpartCache.entries.removeAll { (_, entry) ->
+                entry.counterpart.sourceVideoId == videoId || entry.counterpart.targetVideoId == videoId
+            }
+        }
+    }
+
+    private fun cacheCounterpartsFromNext(
+        sessionGeneration: Long,
+        body: JsonObject,
+    ) {
+        val counterparts = parseAllMusicVideoCounterparts(body, ::parsePlaylistPanelItem)
+        if (counterparts.isEmpty()) return
+        val nowMs = Clock.System.now().toEpochMilliseconds()
+        synchronized(counterpartCacheLock) {
+            counterpartCache.entries.removeAll { (key, entry) ->
+                key.first != sessionGeneration || nowMs - entry.cachedAtMs > COUNTERPART_CACHE_TTL_MS
+            }
+            for (counterpart in counterparts) {
+                val key = sessionGeneration to counterpart.sourceVideoId
+                counterpartCache.remove(key)
+                counterpartCache[key] = CachedCounterpart(counterpart, nowMs)
+            }
+            while (counterpartCache.size > 128) {
+                counterpartCache.remove(counterpartCache.keys.first())
+            }
+        }
+    }
+
+    private fun cachedCounterpart(
+        sessionGeneration: Long,
+        videoId: String,
+    ): MusicVideoCounterpart? {
+        val nowMs = Clock.System.now().toEpochMilliseconds()
+        return synchronized(counterpartCacheLock) {
+            val key = sessionGeneration to videoId
+            val entry = counterpartCache[key] ?: return@synchronized null
+            if (nowMs - entry.cachedAtMs > COUNTERPART_CACHE_TTL_MS) {
+                counterpartCache.remove(key)
+                null
+            } else {
+                entry.counterpart
+            }
+        }
+    }
 
     private suspend fun nextResponse(
         videoId: String? = null,
@@ -2938,6 +3001,7 @@ class YouTubeRepository(
                 if (session.useLoginForBrowse && innerTube.hasSapCookieAuth(session)) {
                     reconcileSongVotes(body, voteRevision)
                 }
+                cacheCounterpartsFromNext(session.generation, body)
                 return body.also(request::complete)
             } catch (error: Throwable) {
                 request.completeExceptionally(error)
@@ -3026,8 +3090,12 @@ class YouTubeRepository(
         videoId: String,
         params: String? = null,
     ): MusicVideoCounterpart? {
-        val response = nextResponse(videoId = videoId, params = params)
-        return parseMusicVideoCounterpart(response, videoId).also { counterpart ->
+        val session = innerTube.sessionSnapshot()
+        if (params == null) {
+            cachedCounterpart(session.generation, videoId)?.let { return it }
+        }
+        val response = nextResponse(videoId = videoId, params = params, session = session)
+        return parseMusicVideoCounterpart(response, videoId, ::parsePlaylistPanelItem).also { counterpart ->
             if (counterpart == null) {
                 YtLogger.d(TAG, "No authoritative music video counterpart in /next response")
             }
