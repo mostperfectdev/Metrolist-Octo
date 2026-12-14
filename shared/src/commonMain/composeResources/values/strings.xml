@@ -5946,6 +5946,14 @@
     <string name="octo_genre_mixes">Genre mixes</string>
     <string name="octo_artist_mixes">Artist mixes</string>
     <string name="octo_country_mixes">Country mixes</string>
+    <!-- Translators: Label of the slider on a playing radio that leans it from library songs toward songs never heard. -->
+    <string name="octo_radio_discovery">Discovery</string>
+    <!-- Translators: %1$d is how much of the radio should be new songs, in percent; %2$s is the percent symbol. -->
+    <string name="octo_radio_discovery_value">%1$d%2$s new</string>
+    <!-- Translators: The low end of the radio discovery slider: songs from the listener's own library. -->
+    <string name="octo_radio_discovery_library">Your library</string>
+    <!-- Translators: The high end of the radio discovery slider: songs the listener has never heard. -->
+    <string name="octo_radio_discovery_new">New to you</string>
     <string name="octo_chart_lists">Chart playlists</string>
     <string name="octo_more_lists">More from Octo</string>
     <string name="octo_recently_added">Recently added</string>

@@ -1,5 +1,6 @@
 package com.metrolist.desktop.state.playback
 
+import com.metrolist.shared.model.RadioQueueChip
 import com.metrolist.shared.model.RadioQueuePage
 import com.metrolist.shared.model.RadioRecommendationHistory
 import com.metrolist.shared.model.SongItem
@@ -22,6 +23,7 @@ internal class DesktopQueueRadio(
     private val scope: CoroutineScope,
     private val queue: MusicQueue,
     private val onQueueChanged: () -> Unit,
+    private val onChips: (List<RadioQueueChip>) -> Unit = {},
     private val radio: suspend (String) -> RadioQueuePage = { GlobalYouTubeRepository.instance.startRadioQueue(it) },
     private val isBlocked: (SongItem) -> Boolean = BlockedContent::isBlocked,
     private val continueRadio: suspend (String) -> RadioQueuePage = { GlobalYouTubeRepository.instance.continueRadioQueue(it) },
@@ -168,6 +170,8 @@ internal class DesktopQueueRadio(
                 }
                 pendingPage = null
                 if (page != null) continuation = page.continuation
+                // A radio started here, rather than continued, brings its chips along.
+                page?.chips?.takeIf { it.isNotEmpty() }?.let(onChips)
                 pendingClassicSongs = if (classic) available.drop(limit) else emptyList()
                 var changed = false
                 for (song in candidates) {

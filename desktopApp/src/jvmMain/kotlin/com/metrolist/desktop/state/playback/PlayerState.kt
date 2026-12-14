@@ -57,6 +57,7 @@ import com.metrolist.shared.model.AlbumTiny
 import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.MUSIC_VIDEO_TYPE_LIVE
 import com.metrolist.shared.model.MUSIC_VIDEO_TYPE_VIDEO
+import com.metrolist.shared.model.RadioQueueChip
 import com.metrolist.shared.model.RadioRecommendationHistory
 import com.metrolist.shared.model.RepeatMode
 import com.metrolist.shared.model.SongItem
@@ -66,6 +67,7 @@ import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.model.moveSelection
 import com.metrolist.shared.model.previewThumbnailUrl
+import com.metrolist.shared.model.selectRadioQueueChip
 import com.metrolist.shared.playback.DESKTOP_PRELOAD_MIN_POSITION_MS
 import com.metrolist.shared.playback.MusicPlayer
 import com.metrolist.shared.playback.MusicQueue
@@ -1235,7 +1237,19 @@ object PlayerState {
     }
 
     private val recommendationHistory = RadioRecommendationHistory()
-    private val radio = DesktopQueueRadio(scope, queue, ::queueChanged, recommendationHistory = recommendationHistory)
+    private val radio =
+        DesktopQueueRadio(
+            scope,
+            queue,
+            ::queueChanged,
+            onChips = { chips -> queueChips = chips },
+            recommendationHistory = recommendationHistory,
+        )
+
+    // The chips of the radio filling the queue; Octo's are the steps of its discovery slider.
+    var queueChips by mutableStateOf<List<RadioQueueChip>>(emptyList())
+        private set
+    private var queueChipJob: Job? = null
 
     var swapPlayerControls by Settings.shared::swapPlayerControls
     var animatedGradient by Settings.shared::animatedGradient
@@ -2668,6 +2682,7 @@ object PlayerState {
 
         if (resetRecommendations) {
             radio.reset()
+            queueChips = emptyList()
         }
         val retainShuffle = shuffleModeEnabled ?: (Settings.shared.persistentShuffleAcrossQueues && shuffleEnabled)
         syncSession.resetQueueMetadata()
@@ -4519,10 +4534,12 @@ object PlayerState {
     private suspend fun freshRadioRecommendations(
         seedId: String,
         generation: Long,
+        chip: RadioQueueChip? = null,
     ): DesktopRadioBootstrap? {
         val classic = Settings.shared.classicRecommendations
         val repository = GlobalYouTubeRepository.instance
-        val firstPage = repository.startRadioQueue(seedId)
+        val firstPage =
+            if (chip == null) repository.startRadioQueue(seedId) else repository.startRadioQueue(seedId, chip.playlistId, chip.params)
         val page =
             recommendationHistory.select(
                 firstPage = firstPage,
@@ -4542,6 +4559,7 @@ object PlayerState {
         initialRecommendationsGeneration = null
         if (bootstrap == null) return false
         radio.acceptBootstrap(bootstrap)
+        if (bootstrap.page.chips.isNotEmpty()) queueChips = bootstrap.page.chips
         val blocked = BlockedContent.snapshot()
         val existing = queue.items.value.mapTo(mutableSetOf()) { it.id }
         val additions = bootstrap.page.songs.filter { !it.isUnavailable && !blocked.isBlocked(it) && existing.add(it.id) }
@@ -4550,6 +4568,39 @@ object PlayerState {
         recommendationHistory.remember(additions)
         queueChanged()
         return true
+    }
+
+    /** Refills the radio's upcoming songs from another of its chips, such as a step of Octo's discovery slider. */
+    fun selectQueueChip(chipId: String) {
+        val chip = queueChips.firstOrNull { it.id == chipId } ?: return
+        val seed = currentTrack ?: return
+        if (chip.isSelected || !canLoadRecommendations(seed)) return
+        queueChips = queueChips.selectRadioQueueChip(chipId)
+        val generation = playbackTransitionGeneration
+        queueChipJob?.cancel()
+        queueChipJob =
+            scope.launch {
+                try {
+                    val bootstrap = freshRadioRecommendations(seed.id, generation, chip) ?: return@launch
+                    if (!isCurrentPlaybackTransition(generation) || !canLoadRecommendations(seed)) return@launch
+                    radio.reset()
+                    queue.removeAt(
+                        queue.items.value.indices
+                            .filter { index ->
+                                index != queue.currentIndex.value &&
+                                    queue.items.value[index]
+                                        .queueSourceTitle
+                                        .isRecommendationGeneratedQueueSource()
+                            }.toSet(),
+                    )
+                    queueChanged()
+                    appendRadioRecommendations(bootstrap, generation)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Logger.w("PlayerState", "Failed to switch radio recommendations (${error::class.simpleName})")
+                }
+            }
     }
 
     private fun startPendingExplicitRadioBootstrap(
