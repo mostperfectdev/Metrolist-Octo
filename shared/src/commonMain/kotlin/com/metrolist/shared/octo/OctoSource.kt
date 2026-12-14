@@ -424,17 +424,46 @@ class OctoSource(
                 .map(octo::toSongItem)
                 .takeIf { it.isNotEmpty() }
                 ?.let { sections[getString(Res.string.top_tracks)] = it }
-            artist.album
-                .sortedByDescending { it.year ?: 0 }
-                .map(octo::toAlbumItem)
+            artistAlbums(octo, artist)
                 .takeIf { it.isNotEmpty() }
                 ?.let { sections[getString(Res.string.albums)] = it }
             artistInfo.similarArtist
                 .map { octo.toArtistItem(it) }
                 .takeIf { it.isNotEmpty() }
                 ?.let { sections[getString(Res.string.octo_similar_artists)] = it }
-            ArtistPageResult(sections)
+            ArtistPageResult(sections, albumsPending = artist.octoAlbumsPending)
         }
+
+    /** [page] with the artist's Albums section read again, for a page Octo was still finding albums for. */
+    suspend fun artistWithMoreAlbums(
+        artistId: String,
+        page: ArtistPageResult,
+    ): ArtistPageResult {
+        val octo = client()
+        val artist = octo.artist(OctoIds.artistId(artistId))
+        val albums = artistAlbums(octo, artist)
+        if (albums.isEmpty()) return page.copy(albumsPending = artist.octoAlbumsPending)
+        val albumsTitle = getString(Res.string.albums)
+        val similarTitle = getString(Res.string.octo_similar_artists)
+        val sections = LinkedHashMap(page.sections)
+        if (albumsTitle in sections) {
+            sections[albumsTitle] = albums
+        } else {
+            // Keep the order artist() uses: Albums comes before Similar artists.
+            val similar = sections.remove(similarTitle)
+            sections[albumsTitle] = albums
+            similar?.let { sections[similarTitle] = it }
+        }
+        return page.copy(sections = sections, albumsPending = artist.octoAlbumsPending)
+    }
+
+    private fun artistAlbums(
+        octo: OctoClient,
+        artist: OctoArtist,
+    ): List<YTItem> =
+        artist.album
+            .sortedByDescending { it.year ?: 0 }
+            .map(octo::toAlbumItem)
 
     suspend fun artistSongs(artistId: String): List<SongItem> {
         val octo = client()

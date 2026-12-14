@@ -301,13 +301,15 @@ data class PodcastPage(
 fun List<YTItem>.isVideoShelf(allowUntypedSongs: Boolean = false): Boolean =
     isNotEmpty() &&
         all {
-            it is SongItem && !it.isUploaded &&
+            it is SongItem &&
+                !it.isUploaded &&
                 (it.isVideoSong || (allowUntypedSongs && it.musicVideoType.isNullOrBlank()))
         }
 
 data class ArtistPageResult(
     val sections: Map<String, List<YTItem>>,
     val sectionBrowseIds: Map<String, Pair<String?, String?>> = emptyMap(),
+    val albumsPending: Boolean = false,
 ) {
     val librarySection: String?
         get() = sections.keys.firstOrNull { sectionBrowseIds[it]?.first?.startsWith("MPLA") == true }
