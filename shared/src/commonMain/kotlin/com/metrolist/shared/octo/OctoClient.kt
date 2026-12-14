@@ -220,12 +220,18 @@ class OctoClient(
             }
         val text =
             statement.execute { response ->
-                if (!response.status.isSuccess()) throw OctoException(0, "HTTP ${response.status.value}")
+                if (!response.status.isSuccess()) {
+                    throw OctoException(
+                        0,
+                        "HTTP ${response.status.value}",
+                        httpStatus = response.status.value,
+                    )
+                }
                 response.bodyAsTextLimited(OCTO_RESPONSE_LIMIT) ?: throw OctoException(0, "Response too large")
             }
         val body =
             runCatching { json.parseToJsonElement(text).jsonObject["subsonic-response"]?.jsonObject }.getOrNull()
-                ?: throw OctoException(0, "Not a Subsonic server")
+                ?: throw OctoException(0, "Not a Subsonic server", isNotMusicServer = true)
         if (body["status"]?.jsonPrimitive?.contentOrNull != "ok") {
             val error = body["error"]?.let { json.decodeFromJsonElement<OctoError>(it) } ?: OctoError()
             throw OctoException(error.code, error.message)

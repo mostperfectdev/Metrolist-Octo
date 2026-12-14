@@ -21,11 +21,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.metrolist.shared.generated.resources.*
-import com.metrolist.shared.octo.OctoException
 import com.metrolist.shared.octo.OctoSession
+import com.metrolist.shared.octo.octoProblem
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.SongLikeState
+import com.metrolist.shared.ui.localizedText
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 private sealed interface OctoConnectState {
@@ -61,7 +63,7 @@ internal fun SettingsPageRegistryBuilder.octoServerGroup() {
             }
 
             is OctoConnectState.Failed -> {
-                stringResource(Res.string.octo_connect_failed, current.reason)
+                current.reason
             }
 
             OctoConnectState.Idle -> {
@@ -118,9 +120,11 @@ internal fun SettingsPageRegistryBuilder.octoServerGroup() {
                     }.onFailure { error ->
                         state =
                             OctoConnectState.Failed(
-                                (error as? OctoException)?.message?.takeIf(String::isNotBlank)
-                                    ?: error.message?.takeIf(String::isNotBlank)
-                                    ?: error::class.simpleName.orEmpty(),
+                                error.octoProblem()?.localizedText(signingIn = true)
+                                    ?: getString(
+                                        Res.string.octo_connect_failed,
+                                        error.message?.takeIf(String::isNotBlank) ?: error::class.simpleName.orEmpty(),
+                                    ),
                             )
                     }
             }

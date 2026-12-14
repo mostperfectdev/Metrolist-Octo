@@ -291,6 +291,10 @@ data class OctoError(
 class OctoException(
     val code: Int,
     message: String,
+    // The HTTP status when the server answered with something other than a Subsonic response.
+    val httpStatus: Int? = null,
+    // The address answered, but not as a Subsonic server.
+    val isNotMusicServer: Boolean = false,
 ) : Exception(message) {
     val isAuthenticationError: Boolean get() = code == 40 || code == 41 || code == 44
 }
