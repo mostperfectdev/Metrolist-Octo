@@ -125,7 +125,7 @@ object SongLikeState {
     // Songs Octo found online that it marks with the heart of the library copy the listener likes, a song under another
     // id. Holds that copy when it is among the likes here, or null when only the server's mark says so.
     private val _likedCopies = MutableStateFlow<Map<String, SongItem?>>(emptyMap())
-    internal val likedCopies: StateFlow<Map<String, SongItem?>> = _likedCopies.asStateFlow()
+    val likedCopies: StateFlow<Map<String, SongItem?>> = _likedCopies.asStateFlow()
 
     val likedSongIdsForDisplay: Flow<Set<String>> =
         combine(likedSongIds, remotePreview, likedCopies) { ids, preview, copies ->
