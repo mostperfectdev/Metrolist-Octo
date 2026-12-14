@@ -12,6 +12,7 @@ import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.BrowseItem
 import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.state.SongLikeState
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
@@ -105,7 +106,8 @@ internal fun OctoClient.toSongItem(song: OctoSong): SongItem {
         trackNumber = song.track,
         genre = song.genre,
         isOnline = song.isExternal && libraryId == null,
-    )
+        likedAt = octoAddedAt(null, song.starred),
+    ).also { if (it.isOnline) SongLikeState.noteFoundSong(it) }
 }
 
 internal fun OctoClient.toAlbumItem(album: OctoAlbum): AlbumItem =

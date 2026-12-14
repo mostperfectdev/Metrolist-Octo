@@ -19,7 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
@@ -89,20 +89,20 @@ internal class MobileDetailState(
         database: MusicDatabase,
     ): MobileDetailLoader<ArtistPageResult> =
         artistLoader ?: MobileDetailLoader(scope) {
-            flow {
-                val revision = subscription.revision
-                emit(
-                    repository.getArtist(id).also { page ->
-                        check(page.sections.isNotEmpty()) { "Artist load failed" }
-                        val subscribed =
-                            database.resolveArtistSubscribed(
-                                repository,
-                                id,
-                                (page.sections["header"]?.firstOrNull() as? ArtistItem)?.isSubscribed == true,
-                            )
-                        subscription.applyBrowse(subscribed, revision)
-                    },
-                )
+            val revision = subscription.revision
+            var first = true
+            repository.getArtistPages(id).onEach { page ->
+                // Later pages only add albums Octo found after the first one was shown.
+                if (!first) return@onEach
+                first = false
+                check(page.sections.isNotEmpty()) { "Artist load failed" }
+                val subscribed =
+                    database.resolveArtistSubscribed(
+                        repository,
+                        id,
+                        (page.sections["header"]?.firstOrNull() as? ArtistItem)?.isSubscribed == true,
+                    )
+                subscription.applyBrowse(subscribed, revision)
             }
         }.also { artistLoader = it }
 

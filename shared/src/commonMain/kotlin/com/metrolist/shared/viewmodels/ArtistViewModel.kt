@@ -7,6 +7,7 @@ import com.metrolist.shared.api.artwork.ArtistArtworkFetchResult
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.ArtistItem
+import com.metrolist.shared.model.ArtistPageResult
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
 import com.metrolist.shared.settings.BlockedContent
@@ -29,11 +30,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 internal fun visibleArtistSections(
     sections: Map<String, List<YTItem>>,
@@ -69,6 +70,7 @@ class ArtistViewModel(
     private var lastFmCacheJob: Job? = null
     private var lastFmLanguage: String? = null
     private var appleMusicArtworkJob: Job? = null
+    private var loadJob: Job? = null
     val uiState: StateFlow<ArtistUiState> = _uiState.asStateFlow()
 
     init {
@@ -97,44 +99,84 @@ class ArtistViewModel(
         val subscriptionRevision = subscription.revision
         val generation = ++loadGeneration
         val metadataToReload = tracksLoader.reset()
-        scope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null, loadingSections = emptySet(), failedSections = emptySet()) }
-            try {
-                val artistPage = withContext(Dispatchers.Default) { GlobalYouTubeRepository.instance.getArtist(artistId) }
-                val filteredSections = visibleArtistSections(artistPage.sections, artistId)
-                val artistInfo = filteredSections["header"]?.filterIsInstance<ArtistItem>()?.firstOrNull()
-                val subscribed =
-                    database.resolveArtistSubscribed(
-                        GlobalYouTubeRepository.instance,
-                        artistId,
-                        artistInfo?.isSubscribed == true,
-                    )
-                if (generation != loadGeneration) return@launch
-                subscription.applyBrowse(subscribed, subscriptionRevision)
-                _uiState.update { state ->
-                    state.copy(
-                        unfilteredSections = artistPage.sections,
-                        sections = filteredSections,
-                        sectionBrowseIds = artistPage.sectionBrowseIds,
-                        sectionContinuations = emptyMap(),
-                        artistInfo = artistInfo,
-                        isLoading = false,
+        loadJob?.cancel()
+        loadJob =
+            scope.launch {
+                _uiState.update {
+                    it.copy(
+                        isLoading = true,
+                        errorMessage = null,
+                        loadingSections = emptySet(),
+                        failedSections = emptySet(),
                     )
                 }
-                loadItemMetadata(filteredSections.values.flatten().filter { it.id in metadataToReload })
-                val artistName = artistInfo?.title
-                if (artistName != null) {
-                    fetchLastFmMetadata(artistInfo.id, artistName, artistCatalogTitles(artistPage.sections))
-                    fetchAppleMusicArtwork(artistName)
+                var completed = false
+                try {
+                    GlobalYouTubeRepository.instance
+                        .getArtistPages(artistId)
+                        .flowOn(Dispatchers.Default)
+                        .collect { artistPage ->
+                            if (completed) {
+                                if (generation == loadGeneration) showMoreAlbums(artistPage)
+                                return@collect
+                            }
+                            showArtistPage(artistPage, generation, subscriptionRevision, metadataToReload)
+                            completed = true
+                            onComplete()
+                        }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    val message = t.localizedPageLoadError()
+                    if (generation == loadGeneration) _uiState.update { it.copy(errorMessage = message, isLoading = false) }
+                } finally {
+                    if (!completed) onComplete()
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                val message = t.localizedPageLoadError()
-                if (generation == loadGeneration) _uiState.update { it.copy(errorMessage = message, isLoading = false) }
-            } finally {
-                onComplete()
             }
+    }
+
+    private suspend fun showArtistPage(
+        artistPage: ArtistPageResult,
+        generation: Long,
+        subscriptionRevision: Long,
+        metadataToReload: Set<String>,
+    ) {
+        val artistId = artistId ?: return
+        val filteredSections = visibleArtistSections(artistPage.sections, artistId)
+        val artistInfo = filteredSections["header"]?.filterIsInstance<ArtistItem>()?.firstOrNull()
+        val subscribed =
+            database.resolveArtistSubscribed(
+                GlobalYouTubeRepository.instance,
+                artistId,
+                artistInfo?.isSubscribed == true,
+            )
+        if (generation != loadGeneration) return
+        subscription.applyBrowse(subscribed, subscriptionRevision)
+        _uiState.update { state ->
+            state.copy(
+                unfilteredSections = artistPage.sections,
+                sections = filteredSections,
+                sectionBrowseIds = artistPage.sectionBrowseIds,
+                sectionContinuations = emptyMap(),
+                artistInfo = artistInfo,
+                isLoading = false,
+            )
+        }
+        loadItemMetadata(filteredSections.values.flatten().filter { it.id in metadataToReload })
+        val artistName = artistInfo?.title
+        if (artistName != null) {
+            fetchLastFmMetadata(artistInfo.id, artistName, artistCatalogTitles(artistPage.sections))
+            fetchAppleMusicArtwork(artistName)
+        }
+    }
+
+    // Octo found more of the artist's albums after the page was first shown.
+    private fun showMoreAlbums(artistPage: ArtistPageResult) {
+        _uiState.update { state ->
+            state.copy(
+                unfilteredSections = artistPage.sections,
+                sections = visibleArtistSections(artistPage.sections, artistId),
+            )
         }
     }
 

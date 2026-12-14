@@ -7,12 +7,14 @@ import com.metrolist.shared.playlist.LibraryBookmarkMutations
 import com.metrolist.shared.state.SongLibraryState
 import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.state.SongMetadataState
+import com.metrolist.shared.state.hasLikedCopy
 
 @Composable
 fun SongLikeState.isLikedAsState(songId: String): Boolean {
     val ids = likedSongIds.collectAsState().value
     val preview = remotePreview.collectAsState().value
-    return songId.isNotBlank() && (songId in ids || preview?.containsKey(songId) == true)
+    val copies = likedCopies.collectAsState().value
+    return songId.isNotBlank() && (songId in ids || preview?.containsKey(songId) == true || hasLikedCopy(songId, copies, ids))
 }
 
 @Composable
