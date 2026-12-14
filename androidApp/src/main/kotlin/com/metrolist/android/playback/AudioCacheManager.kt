@@ -566,6 +566,12 @@ class AudioCacheManager(
     // A corrupt cached file fails on every play; dropping it lets the next play stream and cache again.
     suspend fun removeCorruptCache(songId: String): Boolean = removeAudio(songId, KIND_CACHE)
 
+    // The server swapped the song's file, so the cached audio and any capture of it are the copy it replaced.
+    suspend fun removeReplacedCache(songId: String): Boolean {
+        DirectPlaybackCache.forget(songId)
+        return removeAudio(songId, KIND_CACHE)
+    }
+
     suspend fun removeCache(
         songId: String,
         playbackInstanceId: Long = 0L,
