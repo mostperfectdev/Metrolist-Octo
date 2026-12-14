@@ -17,6 +17,7 @@ import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.octo.OctoAddState
 import com.metrolist.shared.octo.OctoAdds
 import com.metrolist.shared.octo.OctoAdoptions
+import com.metrolist.shared.octo.rememberOctoOutsideMusic
 import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.ui.components.PlayerMenuAction
 import com.metrolist.shared.ui.components.octoAddStateText
@@ -38,6 +39,16 @@ internal fun octoAddMenuAction(
             ?: OctoAddState.Done.takeIf { song.isOnline && OctoAdoptions.isAdopted(song.id) }
     val inLibrary = SongMetadataState.isInLibraryAsState(song)
     if (state == null && (!song.isOnline || inLibrary)) return null
+    val refusal = rememberOctoOutsideMusic().refusal
+    if (state == null && refusal != null) {
+        return PlayerMenuAction(
+            MetrolistIcons.Outlined.LibraryAdd,
+            stringResource(Res.string.add_to_library),
+            description = stringResource(refusal),
+            enabled = false,
+            onClick = {},
+        )
+    }
     return when (state) {
         null -> {
             action(

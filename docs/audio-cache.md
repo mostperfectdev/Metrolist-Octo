@@ -6,6 +6,8 @@ Playback captures, pre-cache and manual downloads share storage rules. Publish o
 
 Desktop Storage groups the music-video mapping cache with the other cache rows. This resolver cache holds song-to-video lookup records, not media files, so it shows a record count and a clear action rather than a byte limit.
 
+A resource marked not cacheable is never captured, pre-cached or published to the song cache on any platform. The Octo resolver marks songs found online that way while the server reports `octoOutsideMusic` as Off or Stream only, since its owner chose not to keep copies.
+
 Readers hold leases. Clearing a cache removes future lookup without deleting bytes still used by an attached player. Release the final owner before reclaiming its file. Failed conversion, tagging or replacement retains the existing entry for retry.
 
 Android keeps readable cached and downloaded audio playable when the optional last-access update fails because the database is full. It records a warning and leaves the stored timestamp unchanged. Other database failures still propagate.

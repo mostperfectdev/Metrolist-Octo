@@ -2242,7 +2242,7 @@ object PlayerState {
                 PlaybackNetworkStateStore.state.map { it.connected },
             ) { resource, connected ->
                 resource?.takeIf {
-                    connected && it.isDirectFile && !it.isMuxedProgressive && it.clientName != "local" &&
+                    connected && it.isDirectFile && !it.isMuxedProgressive && it.clientName != "local" && it.cacheable &&
                         SongCacheManager.getMaxCacheSizeMB() != 0L &&
                         (
                             Settings.shared.devtoolsPlaybackClient == PlaybackClientCatalog.AUTOMATIC_ID ||
@@ -5050,6 +5050,7 @@ object PlayerState {
         automaticCacheJob?.cancel()
         if (
             (!resource.isDirectFile && !resource.isSabr) || resource.isMuxedProgressive || resource.clientName == "local" ||
+            !resource.cacheable ||
             !automaticCacheAllowedForCurrentTrack ||
             !automaticCachingEnabled()
         ) {

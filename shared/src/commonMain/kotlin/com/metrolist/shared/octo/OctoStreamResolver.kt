@@ -60,6 +60,8 @@ class OctoStreamResolver(
         // A converted stream cannot seek by bytes until the conversion is done; restarting it at the seek point needs
         // the song's length, since the stream does not say it.
         val seeksByTimeOffset = maxBitRate > 0 && durationSeconds != null && OCTO_TRANSCODE_OFFSET in extensions(octo)
+        // A server that streams songs found online without saving them does not want them kept on the device either.
+        val cacheable = sourceSong?.isOnline != true || OctoOutsideMusicState.refresh(octo).savesOutside
         return PlaybackResource(
             videoId = videoId,
             url = octo.streamUrl(streamId(videoId), maxBitRate),
@@ -72,6 +74,7 @@ class OctoStreamResolver(
             // Transcoded Subsonic streams have no known length, so the player must not demand bounded ranges.
             requireBoundedRange = false,
             timeOffsetParameter = TIME_OFFSET_PARAMETER.takeIf { seeksByTimeOffset },
+            cacheable = cacheable,
         )
     }
 

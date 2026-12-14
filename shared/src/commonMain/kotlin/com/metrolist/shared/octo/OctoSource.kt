@@ -135,7 +135,9 @@ class OctoSource(
 
     private suspend fun extensions(octo: OctoClient): Set<String> {
         cachedExtensions?.takeIf { it.first === octo }?.let { return it.second }
-        return octo.extensions().mapTo(mutableSetOf()) { it.name }.also { cachedExtensions = octo to it }
+        val listed = octo.extensions()
+        OctoOutsideMusicState.update(octo, listed)
+        return listed.mapTo(mutableSetOf()) { it.name }.also { cachedExtensions = octo to it }
     }
 
     private suspend fun <T> optional(block: suspend () -> T): T? =
@@ -872,6 +874,9 @@ class OctoSource(
 
     /** Whether the server shows its downloads and runs Find songs (octoAcquisitions). */
     suspend fun downloadsAvailable(): Boolean = OCTO_ACQUISITIONS in extensions(client())
+
+    /** What the server does with songs it found online; only Stream and save downloads them into the library. */
+    suspend fun outsideMusic(): OctoOutsideMusic = OctoOutsideMusicState.refresh(client())
 
     suspend fun downloads(): List<OctoAcquisition> = client().acquisitions()
 

@@ -117,13 +117,20 @@ object OctoAdds {
 
     fun state(songId: String): OctoAddState? = mutableStates.value[songId]
 
-    /** Has Octo add a song it found online to the library, or try again after a failure. */
+    /**
+     * Has Octo add a song it found online to the library, or try again after a failure. A server that does not save
+     * songs found online is not asked, since it would only star the song.
+     */
     fun add(song: SongItem) {
         if (state(song.id)?.pending == true) return
         scope.launch {
             mutableStates.update { it + (song.id to OctoAddState.Waiting) }
             try {
                 val octo = OctoSession.requireClient()
+                if (!OctoOutsideMusicState.refresh(octo).savesOutside) {
+                    mutableStates.update { it - song.id }
+                    return@launch
+                }
                 val earlier = finishedKeys(octo, song.id)
                 mutex.withLock { asked[song.id] = Asked(song, song.title, album = null, quiet = false, since = now(), earlier = earlier) }
                 octo.star(songIds = listOf(song.id))
@@ -139,9 +146,10 @@ object OctoAdds {
     /**
      * Follows a song the listener just liked: when it is one Octo found online, the like is what has Octo
      * download it. Nothing shows until Octo lists the download, since a library song is never downloaded.
+     * A server that does not save songs found online only stars it, so nothing is followed.
      */
     fun followLiked(songId: String) {
-        if (state(songId) != null) return
+        if (state(songId) != null || !OctoOutsideMusicState.mode.value.savesOutside) return
         scope.launch {
             mutex.withLock {
                 if (songId !in asked) asked[songId] = Asked(null, "", album = null, quiet = true, since = now())
@@ -156,6 +164,7 @@ object OctoAdds {
             if (mutex.withLock { albumId in albums }) return@launch
             try {
                 val octo = OctoSession.requireClient()
+                if (!OctoOutsideMusicState.refresh(octo).savesOutside) return@launch
                 val album = octo.album(OctoIds.albumId(albumId))
                 val missing = album.song.filter { it.isExternal }
                 if (missing.isEmpty()) return@launch

@@ -23,7 +23,7 @@ object PlaybackPreCache {
         allowSabr: Boolean = false,
         currentBudgetBytes: () -> Long = { budgetBytes },
     ): Boolean {
-        if (resource.isMuxedProgressive) return false
+        if (resource.isMuxedProgressive || !resource.cacheable) return false
         if (DirectPlaybackCache.hasComplete(resource)) return true
         if (resource.isSabr) {
             return if (allowSabr) prefetchSabr(resource, directory, budgetBytes, audioQuality, currentBudgetBytes) else false

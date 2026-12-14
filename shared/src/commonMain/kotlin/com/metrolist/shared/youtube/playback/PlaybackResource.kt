@@ -56,6 +56,8 @@ data class PlaybackResource(
     // A stream with no byte ranges that the server starts at a later whole second when this query parameter
     // carries it; the restarted stream's timestamps begin at zero.
     val timeOffsetParameter: String? = null,
+    // False for audio that must not be kept on the device, such as a song an Octo server streams but does not save.
+    val cacheable: Boolean = true,
 ) {
     val networkUrl: String?
         get() =

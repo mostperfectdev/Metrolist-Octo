@@ -21,6 +21,7 @@ import com.metrolist.shared.octo.OctoImportResult
 import com.metrolist.shared.octo.OctoImportSwitch
 import com.metrolist.shared.octo.OctoSession
 import com.metrolist.shared.octo.OctoSource
+import com.metrolist.shared.octo.rememberOctoOutsideMusic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -72,6 +73,7 @@ internal fun SettingsPageRegistryBuilder.octoImportGroups() {
         }
     }
     if (!available) return
+    val savesOutside = rememberOctoOutsideMusic().savesOutside
 
     val failedMessage = stringResource(Res.string.octo_import_failed)
 
@@ -147,7 +149,13 @@ internal fun SettingsPageRegistryBuilder.octoImportGroups() {
         group(
             id = "$OCTO_IMPORT_GROUP_PREFIX:${list.id}",
             title = list.name,
-            description = listOfNotNull(summary, list.partial, list.playlistNote).joinToString("\n"),
+            description =
+                listOfNotNull(
+                    summary,
+                    list.partial,
+                    list.playlistNote,
+                    stringResource(Res.string.octo_import_no_save).takeUnless { savesOutside || list.missing == 0 },
+                ).joinToString("\n"),
         ) {
             switch(
                 id = "octoImportPlaylist:${list.id}",
@@ -156,13 +164,16 @@ internal fun SettingsPageRegistryBuilder.octoImportGroups() {
                 checked = list.keepPlaylist,
                 enabled = !busy && !list.gone,
             ) { on -> perform { source.setImportSwitch(list.id, OctoImportSwitch.Playlist, on) } }
-            switch(
-                id = "octoImportFetch:${list.id}",
-                title = stringResource(Res.string.octo_import_fetch),
-                description = stringResource(Res.string.octo_import_fetch_description),
-                checked = list.getMissing,
-                enabled = !busy && !list.gone,
-            ) { on -> perform { source.setImportSwitch(list.id, OctoImportSwitch.Fetch, on) } }
+            // A server that does not save songs found online never downloads the missing ones.
+            if (savesOutside) {
+                switch(
+                    id = "octoImportFetch:${list.id}",
+                    title = stringResource(Res.string.octo_import_fetch),
+                    description = stringResource(Res.string.octo_import_fetch_description),
+                    checked = list.getMissing,
+                    enabled = !busy && !list.gone,
+                ) { on -> perform { source.setImportSwitch(list.id, OctoImportSwitch.Fetch, on) } }
+            }
             switch(
                 id = "octoImportStream:${list.id}",
                 title = stringResource(Res.string.octo_import_stream),
