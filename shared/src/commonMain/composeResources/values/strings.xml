@@ -5959,6 +5959,20 @@
     <string name="octo_recently_added">Recently added</string>
     <string name="octo_favorite_albums">Favorite albums</string>
     <string name="octo_sync_failed">Could not sync with your Octo server. Check your connection or connect again in Settings.</string>
+    <!-- Translators: Why a song did not play: the Octo music server rejected the saved sign-in. -->
+    <string name="octo_playback_signed_out">Your Octo server didn't accept your sign-in. Connect again in Settings, Content.</string>
+    <!-- Translators: Why a song did not play: the Octo music server could not be reached over the network. -->
+    <string name="octo_playback_unreachable">Couldn't reach your Octo server.</string>
+    <!-- Translators: Why a song did not play: the song's file is no longer in the Octo music server's library. -->
+    <string name="octo_playback_missing">Your Octo server no longer has this song.</string>
+    <!-- Translators: Why a song did not play: the song is not in the library, and the Octo music server could not get it online. -->
+    <string name="octo_playback_not_fetched">Your Octo server couldn't get this song online.</string>
+    <!-- Translators: Why a song did not play: the Octo music server answered with an error instead of the song. -->
+    <string name="octo_playback_refused">Your Octo server wouldn't send this song.</string>
+    <!-- Translators: Why a song did not play: the song's audio file could not be decoded. -->
+    <string name="octo_playback_unplayable">This song's file couldn't be played.</string>
+    <!-- Translators: Shown when playback moves on from a song that failed. %1$s is the song title; %2$s is the reason, a full sentence. -->
+    <string name="octo_playback_skipped">Skipped %1$s. %2$s</string>
     <!-- Translators: Title of the settings page and group for importing playlists into the Octo music server. -->
     <string name="octo_imports_title">Imports</string>
     <!-- Translators: Description of the Octo imports settings page. -->

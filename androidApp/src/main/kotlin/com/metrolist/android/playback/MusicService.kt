@@ -121,6 +121,7 @@ import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.model.playlistOccurrenceIdentity
 import com.metrolist.shared.model.previewThumbnailUrl
+import com.metrolist.shared.octo.OctoPlaybackProblem
 import com.metrolist.shared.playback.MusicQueueEntry
 import com.metrolist.shared.playback.PauseOnMuteController
 import com.metrolist.shared.playback.PlaybackErrorContext
@@ -1819,9 +1820,25 @@ class MusicService :
         }
     }
 
-    private fun publishTerminalPlaybackError(error: Throwable?) {
-        val code = automotivePlaybackErrorCode(error)
-        val needsLogin = code == PlaybackException.ERROR_CODE_AUTHENTICATION_EXPIRED
+    private fun octoPlaybackProblem(
+        error: Throwable?,
+        song: SongItem?,
+    ) = OctoPlaybackProblem.of(
+        error,
+        song,
+        httpStatus = error?.let { it.findMedia3HttpStatusCode() ?: it.findPlaybackHttpStatusCode() },
+        category =
+            error?.media3PlaybackFailureCategory()?.takeUnless { it == PlaybackFailureCategory.UNKNOWN }
+                ?: PlaybackFailureClassifier.fromThrowable(error),
+    )
+
+    private suspend fun publishTerminalPlaybackError(
+        error: Throwable?,
+        song: SongItem? = player.currentSong.value,
+    ) {
+        val problem = octoPlaybackProblem(error, song)
+        val needsLogin = problem == OctoPlaybackProblem.SIGNED_OUT || problem == OctoPlaybackProblem.NO_SERVER
+        val code = if (needsLogin) PlaybackException.ERROR_CODE_AUTHENTICATION_EXPIRED else automotivePlaybackErrorCode(error)
         player.pause()
         val extras =
             Bundle().apply {
@@ -1838,18 +1855,23 @@ class MusicService :
                     )
                 }
             }
-        val message = getString(if (needsLogin) R.string.sign_in_to_youtube_music else R.string.playback_unable_to_play_queued_track)
+        val message = getString(problem.message)
         (media3Player as? MediaSessionPlayer)?.setTerminalError(PlaybackException(message, error, code, extras))
     }
 
-    private suspend fun skipFailedTrackOrStop(error: Throwable?) {
-        if (AndroidListenTogetherManager.isGuestPlaybackLocked || AndroidDeviceConnect.manager.remote.isFollowing ||
-            consecutiveFailureSkips >= MAX_CONSECUTIVE_FAILURE_SKIPS
+    private suspend fun skipFailedTrackOrStop(
+        error: Throwable?,
+        song: SongItem? = player.currentSong.value,
+    ) {
+        val problem = octoPlaybackProblem(error, song)
+        if (!problem.skippable || AndroidListenTogetherManager.isGuestPlaybackLocked ||
+            AndroidDeviceConnect.manager.remote.isFollowing || consecutiveFailureSkips >= MAX_CONSECUTIVE_FAILURE_SKIPS
         ) {
-            publishTerminalPlaybackError(error)
+            publishTerminalPlaybackError(error, song)
             return
         }
         consecutiveFailureSkips++
+        song?.let { PlaybackSnackbarEvents.emit(problem.skippedLine(it)) }
         // A terminal error would idle the session while the next track plays and drop its notification.
         advanceQueueAfterCurrent()
     }
@@ -1941,9 +1963,9 @@ class MusicService :
                     autoSkipNextOnError = Settings.shared.autoSkipNextOnError,
                 )
             ) {
-                skipFailedTrackOrStop(failure.cause)
+                skipFailedTrackOrStop(failure.cause, song)
             } else {
-                publishTerminalPlaybackError(failure.cause)
+                publishTerminalPlaybackError(failure.cause, song)
             }
             return
         }
@@ -2232,9 +2254,9 @@ class MusicService :
                     autoSkipNextOnError = Settings.shared.autoSkipNextOnError,
                 )
             ) {
-                skipFailedTrackOrStop(lastFailure)
+                skipFailedTrackOrStop(lastFailure, song)
             } else {
-                publishTerminalPlaybackError(lastFailure)
+                publishTerminalPlaybackError(lastFailure, song)
             }
         }
     }
@@ -2690,9 +2712,6 @@ class MusicService :
                     ),
                 error = playbackFailure,
             )
-            showPlaybackErrorToast(
-                errorReason ?: getString(Res.string.playback_unable_to_play_queued_track),
-            )
             if (shouldAdvanceAfterPlaybackFailure(
                     player.wantsPlayback,
                     PlaybackFailureClassifier.fromThrowable(playbackFailure),
@@ -2701,9 +2720,14 @@ class MusicService :
                     autoSkipNextOnError = Settings.shared.autoSkipNextOnError,
                 )
             ) {
-                skipFailedTrackOrStop(playbackFailure)
+                // The skip names the song and the reason itself.
+                skipFailedTrackOrStop(playbackFailure, playbackSong)
             } else {
-                publishTerminalPlaybackError(playbackFailure)
+                showPlaybackErrorToast(
+                    playbackFailure?.let { getString(octoPlaybackProblem(it, playbackSong).message) }
+                        ?: errorReason ?: getString(Res.string.playback_unable_to_play_queued_track),
+                )
+                publishTerminalPlaybackError(playbackFailure, playbackSong)
             }
             return false
         }
