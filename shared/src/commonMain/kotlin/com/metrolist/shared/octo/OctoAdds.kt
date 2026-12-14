@@ -87,6 +87,7 @@ object OctoAdds {
     private val mutex = Mutex()
     private val mutableStates = MutableStateFlow<Map<String, OctoAddState>>(emptyMap())
     private val mutableNotices = MutableSharedFlow<OctoAddNotice>(extraBufferCapacity = 16)
+    private val mutableLanded = MutableSharedFlow<String>(extraBufferCapacity = 16)
 
     private class Asked(
         val song: SongItem?,
@@ -110,6 +111,9 @@ object OctoAdds {
 
     val states: StateFlow<Map<String, OctoAddState>> = mutableStates.asStateFlow()
     val notices: SharedFlow<OctoAddNotice> = mutableNotices.asSharedFlow()
+
+    /** Tells when a song asked for in this run of the app has landed in the library. */
+    val landed: SharedFlow<String> = mutableLanded.asSharedFlow()
 
     fun state(songId: String): OctoAddState? = mutableStates.value[songId]
 
@@ -180,7 +184,11 @@ object OctoAdds {
         songId: String,
     ): Set<String> =
         try {
-            octo.acquisitions().filter { it.id == songId && it.finished }.mapTo(mutableSetOf()) { it.key }
+            octo
+                .acquisitions()
+                .also(OctoAdoptions::read)
+                .filter { it.id == songId && it.finished }
+                .mapTo(mutableSetOf()) { it.key }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -212,7 +220,10 @@ object OctoAdds {
                             } catch (_: Exception) {
                                 null
                             }
-                        downloads?.let { readDownloads(it) }
+                        downloads?.let {
+                            OctoAdoptions.read(it)
+                            readDownloads(it)
+                        }
                         val done =
                             mutex.withLock {
                                 asked.isEmpty().also { if (it) poller = null }
@@ -259,6 +270,7 @@ object OctoAdds {
 
     private suspend fun succeed(songId: String) {
         mutableStates.update { it + (songId to OctoAddState.Done) }
+        mutableLanded.tryEmit(songId)
         val ask = mutex.withLock { asked.remove(songId) } ?: return
         if (ask.album != null) {
             albumSongFinished(ask.album, songId, failed = false)
