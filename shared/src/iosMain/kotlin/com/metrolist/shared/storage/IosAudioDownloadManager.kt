@@ -735,7 +735,9 @@ class IosAudioDownloadManager(
             var copiedCache: Pair<String?, Long>? = null
             storageMutex.withLock {
                 require(resource.isDirectFile && !resource.isSabr) { "Resolved audio is not a downloadable file" }
-                require(resource.url.startsWith("https://", ignoreCase = true)) { "Audio resource must use HTTPS" }
+                require(
+                    resource.url.startsWith("https://", ignoreCase = true) || resource.url.startsWith("http://", ignoreCase = true),
+                ) { "Audio resource must use HTTP or HTTPS" }
                 ensureDirectories()
                 previous = database.dao().cachedAudio(song.id)?.let { rebaseEntryIfNeeded(it) }
                 generation = cacheGeneration
