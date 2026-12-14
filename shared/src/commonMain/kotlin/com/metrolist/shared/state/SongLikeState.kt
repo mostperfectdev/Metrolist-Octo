@@ -122,8 +122,15 @@ object SongLikeState {
     private val _likedSongIds = MutableStateFlow<Set<String>>(_likedSongsFlow.value.mapTo(hashSetOf(), SongItem::id))
     val likedSongIds: StateFlow<Set<String>> = _likedSongIds.asStateFlow()
 
+    // Songs Octo found online that it marks with the heart of the library copy the listener likes, a song under another
+    // id. Holds that copy when it is among the likes here, or null when only the server's mark says so.
+    private val _likedCopies = MutableStateFlow<Map<String, SongItem?>>(emptyMap())
+    internal val likedCopies: StateFlow<Map<String, SongItem?>> = _likedCopies.asStateFlow()
+
     val likedSongIdsForDisplay: Flow<Set<String>> =
-        combine(likedSongIds, remotePreview) { ids, preview -> ids + preview.orEmpty().keys }.distinctUntilChanged()
+        combine(likedSongIds, remotePreview, likedCopies) { ids, preview, copies ->
+            ids + preview.orEmpty().keys + copies.keys.filter { hasLikedCopy(it, copies, ids) }
+        }.distinctUntilChanged()
     val likedSongsDisplay: Flow<LikedSongsDisplay> =
         combine(likedSongs, remotePreview, ::toLikedSongsDisplay).distinctUntilChanged()
 
@@ -511,7 +518,48 @@ object SongLikeState {
     }
 
     fun isLiked(songId: String): Boolean =
-        songId.isNotBlank() && (songId in likedSongIds.value || remotePreview.value?.containsKey(songId) == true)
+        songId.isNotBlank() &&
+            (
+                songId in likedSongIds.value || remotePreview.value?.containsKey(songId) == true ||
+                    hasLikedCopy(songId, likedCopies.value, likedSongIds.value)
+            )
+
+    /**
+     * Reads a song Octo found online for the heart of a library copy: Octo gives it the copy's `starred` date when the
+     * listener likes the same recording under another id. Called as each found song is read from the server.
+     */
+    fun noteFoundSong(song: SongItem) {
+        val likedAt = song.likedAt
+        _likedCopies.update { copies ->
+            when {
+                likedAt != null -> copies + (song.id to likedCopyOf(song, likedAt))
+                song.id in copies && copies[song.id] == null -> copies - song.id
+                else -> copies
+            }
+        }
+    }
+
+    // Octo matches the recording itself; here the copy is picked among the likes by title, then by its liked date,
+    // which Octo copies onto the found song, or else by a shared artist.
+    private fun likedCopyOf(
+        song: SongItem,
+        likedAt: Long,
+    ): SongItem? {
+        val sameTitle =
+            _likedSongsFlow.value.filter {
+                it.id != song.id && !it.isOnline && it.title.trim().equals(song.title.trim(), ignoreCase = true)
+            }
+        val artists = song.artists.mapTo(hashSetOf()) { it.name.trim().lowercase() }
+        return sameTitle.firstOrNull { it.likedAt == likedAt }
+            ?: sameTitle.firstOrNull { copy -> copy.artists.any { it.name.trim().lowercase() in artists } }
+    }
+
+    // The library song a heart on [songId] stands for, when that is a liked copy of a song found online.
+    private fun likedCopyTarget(songId: String): SongItem? = likedCopies.value[songId]?.takeIf { songId !in likedSongIds.value }
+
+    // A song found online whose heart is only Octo's mark, with no copy among the likes here to act on.
+    private fun isMarkedOnly(songId: String): Boolean =
+        songId !in likedSongIds.value && songId in likedCopies.value && likedCopies.value[songId] == null
 
     fun isDisliked(songId: String): Boolean = songId.isNotBlank() && songId in dislikedSongIds.value
 
@@ -768,6 +816,15 @@ object SongLikeState {
 
     fun toggleLike(song: SongItem): Boolean =
         remoteSyncGate.withLock {
+            likedCopyTarget(song.id)?.let { return toggleLike(it) }
+            if (isMarkedOnly(song.id)) {
+                // Only Octo's mark says the listener likes a copy; taking the heart back here also takes it back there.
+                _likedCopies.update { it - song.id }
+                syncLike(song.id, liked = false)
+                return false
+            }
+            // A found song's own heart ends any mark Octo gave it along with it.
+            _likedCopies.update { if (it[song.id] == null) it - song.id else it }
             activateOrderAccount()
             val currentList = _likedSongsFlow.value.toMutableList()
             val index = currentList.indexOfFirst { it.id == song.id }
@@ -794,7 +851,11 @@ object SongLikeState {
         remoteSyncGate.withLock {
             activateOrderAccount()
             val ids = _likedSongsFlow.value.mapTo(hashSetOf(), SongItem::id)
-            val added = songs.map { it.copy(originalQueueItemId = null) }.filter { it.id.isNotBlank() && ids.add(it.id) }
+            val added =
+                songs
+                    .filterNot { isMarkedOnly(it.id) }
+                    .map { (likedCopyTarget(it.id) ?: it).copy(originalQueueItemId = null) }
+                    .filter { it.id.isNotBlank() && ids.add(it.id) }
             if (added.isEmpty()) return 0
             updateLikedSongs(added.asReversed() + _likedSongsFlow.value, ids)
             added.forEach { removeDislike(it.id, sync = false) }
@@ -841,13 +902,15 @@ object SongLikeState {
     fun removeLikes(songIds: Collection<String>): Int =
         remoteSyncGate.withLock {
             activateOrderAccount()
-            val ids = songIds.toHashSet()
+            val markedOnly = songIds.filter(::isMarkedOnly).toSet()
+            val ids = songIds.filterNot { it in markedOnly }.mapTo(hashSetOf()) { likedCopyTarget(it)?.id ?: it }
+            if (markedOnly.isNotEmpty()) _likedCopies.update { it - markedOnly }
             val removed = likedSongsForDisplay.filter { it.id in ids }
-            if (removed.isEmpty()) return 0
+            if (removed.isEmpty() && markedOnly.isEmpty()) return 0
             updateLikedSongs(_likedSongsFlow.value.filterNot { it.id in ids })
             saveLikedSongs()
-            queueVotes(removed.associate { it.id to SongVote.INDIFFERENT })
-            removed.size
+            queueVotes(removed.associate { it.id to SongVote.INDIFFERENT } + markedOnly.associateWith { SongVote.INDIFFERENT })
+            removed.size + markedOnly.size
         }
 
     fun dislike(song: SongItem): Boolean =
@@ -1157,3 +1220,10 @@ fun moveLikedSong(
     if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex) return songs
     return songs.moveSelection(fromIndex, toIndex, songs.indices.filterTo(mutableSetOf()) { songs[it].id in selectedSongIds })
 }
+
+/** Whether [songId] is a song found online whose heart is that of a library copy the listener still likes. */
+internal fun hasLikedCopy(
+    songId: String,
+    copies: Map<String, SongItem?>,
+    likedIds: Set<String>,
+): Boolean = songId in copies && copies[songId].let { it == null || it.id in likedIds }
