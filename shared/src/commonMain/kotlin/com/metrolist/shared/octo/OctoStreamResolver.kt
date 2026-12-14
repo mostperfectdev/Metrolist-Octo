@@ -53,7 +53,7 @@ class OctoStreamResolver(
         val maxBitRate = if (audioQuality == AudioQuality.LOW) LOW_QUALITY_BITRATE else 0
         return PlaybackResource(
             videoId = videoId,
-            url = octo.streamUrl(videoId, maxBitRate),
+            url = octo.streamUrl(streamId(videoId), maxBitRate),
             headers = emptyMap(),
             loudnessDb = null,
             expiresAt = null,
@@ -76,16 +76,19 @@ class OctoStreamResolver(
         accepts: (String) -> Boolean,
     ): PlaybackResource? {
         val octo = client() ?: return null
-        val original = octo.streamUrl(videoId, format = "raw")
+        val original = octo.streamUrl(streamId(videoId), format = "raw")
         val originalProbe = probe(octo, original)
         if (originalProbe?.mimeType?.let(accepts) == true && originalProbe.contentLength != null) {
             return castable(videoId, original, originalProbe, sourceSong)
         }
-        val mp3 = octo.streamUrl(videoId, maxBitRate = CAST_MP3_BITRATE, format = "mp3", estimateContentLength = true)
+        val mp3 = octo.streamUrl(streamId(videoId), maxBitRate = CAST_MP3_BITRATE, format = "mp3", estimateContentLength = true)
         val mp3Probe = probe(octo, mp3) ?: return null
         if (mp3Probe.contentLength == null || !accepts(CAST_MP3_TYPE)) return null
         return castable(videoId, mp3, mp3Probe.copy(mimeType = CAST_MP3_TYPE), sourceSong)
     }
+
+    // A found song saved before it was added plays the library copy.
+    private fun streamId(videoId: String): String = OctoAdoptions.libraryId(videoId) ?: videoId
 
     private suspend fun probe(
         octo: OctoClient,

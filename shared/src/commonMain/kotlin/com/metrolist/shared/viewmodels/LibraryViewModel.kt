@@ -32,6 +32,7 @@ import com.metrolist.shared.model.librarySearchKey
 import com.metrolist.shared.model.parseDisplayCount
 import com.metrolist.shared.model.withDownloadsPlayable
 import com.metrolist.shared.network.isHttpTransportException
+import com.metrolist.shared.octo.OctoAdds
 import com.metrolist.shared.octo.OctoSession
 import com.metrolist.shared.playlist.LibraryBookmarkMutations
 import com.metrolist.shared.playlist.LibraryBookmarkSnapshot
@@ -86,6 +87,9 @@ import kotlin.time.Duration.Companion.seconds
 const val LIBRARY_REFRESH_TTL_MILLIS = 5 * 60 * 1000L
 const val LIBRARY_SEARCH_DEBOUNCE_MILLIS = 300L
 internal const val LIBRARY_SEARCH_PAGE_SIZE = 200
+
+// Songs Octo adds together land within moments of each other.
+private val OCTO_LANDED_REFRESH_DELAY = 3.seconds
 
 internal enum class LocalLibraryCollection(
     val tables: Set<String>,
@@ -363,6 +367,10 @@ class LibraryViewModel(
                     if (!first) refresh(force = true)
                     first = false
                 }
+        }
+        // A song Octo just added shows in the library at once; adds that land together refresh it once.
+        scope.launch {
+            OctoAdds.landed.debounce(OCTO_LANDED_REFRESH_DELAY).collect { refresh(force = true) }
         }
         scope.launch {
             val accountKey = currentLibraryAccountKey()

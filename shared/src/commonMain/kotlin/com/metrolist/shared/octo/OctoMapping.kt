@@ -87,9 +87,11 @@ private fun OctoSong.artistTinies(): List<ArtistTiny> =
             )
         }
 
-internal fun OctoClient.toSongItem(song: OctoSong): SongItem =
-    SongItem(
-        id = song.id,
+internal fun OctoClient.toSongItem(song: OctoSong): SongItem {
+    // A found song already added to the library is the library song, so likes, history and plays land there.
+    val libraryId = OctoAdoptions.libraryId(song.id).takeIf { song.isExternal }
+    return SongItem(
+        id = libraryId ?: song.id,
         title = song.title,
         thumbnail = thumbnail(song.coverArt ?: song.albumId),
         artists = song.artistTinies(),
@@ -102,8 +104,9 @@ internal fun OctoClient.toSongItem(song: OctoSong): SongItem =
         year = song.year,
         trackNumber = song.track,
         genre = song.genre,
-        isOnline = song.isExternal,
+        isOnline = song.isExternal && libraryId == null,
     )
+}
 
 internal fun OctoClient.toAlbumItem(album: OctoAlbum): AlbumItem =
     AlbumItem(

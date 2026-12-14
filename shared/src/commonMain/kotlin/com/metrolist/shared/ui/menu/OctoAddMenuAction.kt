@@ -15,6 +15,7 @@ import com.metrolist.shared.generated.resources.octo_add_to_library_description
 import com.metrolist.shared.generated.resources.octo_add_try_again
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.octo.OctoAddState
+import com.metrolist.shared.octo.OctoAdoptions
 import com.metrolist.shared.octo.OctoAdds
 import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.ui.components.PlayerMenuAction
@@ -31,7 +32,10 @@ internal fun octoAddMenuAction(
     song: SongItem,
     onDismiss: () -> Unit,
 ): PlayerMenuAction? {
-    val state = OctoAdds.states.collectAsState().value[song.id]
+    // A found song added in an earlier run of the app stays added.
+    val state =
+        OctoAdds.states.collectAsState().value[song.id]
+            ?: OctoAddState.Done.takeIf { song.isOnline && OctoAdoptions.isAdopted(song.id) }
     val inLibrary = SongMetadataState.isInLibraryAsState(song)
     if (state == null && (!song.isOnline || inLibrary)) return null
     return when (state) {

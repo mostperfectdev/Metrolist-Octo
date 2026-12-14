@@ -60,6 +60,8 @@ object OctoSession {
         val candidate = OctoClient(GlobalYouTube.client, url, credentials)
         return runCatching { candidate.ping() }.map {
             Settings.shared.apply {
+                // Library ids belong to one server and account.
+                if (octoServerUrl != url || octoUsername != credentials.username) OctoAdoptions.clear()
                 octoServerUrl = url
                 octoUsername = credentials.username
                 octoToken = credentials.token
