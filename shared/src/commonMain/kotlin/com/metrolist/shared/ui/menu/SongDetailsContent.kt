@@ -76,6 +76,9 @@ import com.metrolist.shared.generated.resources.media_id
 import com.metrolist.shared.generated.resources.mime_type
 import com.metrolist.shared.generated.resources.no
 import com.metrolist.shared.generated.resources.no_song_selected
+import com.metrolist.shared.generated.resources.octo_source_converted
+import com.metrolist.shared.generated.resources.octo_source_found
+import com.metrolist.shared.generated.resources.octo_source_library
 import com.metrolist.shared.generated.resources.percent_symbol
 import com.metrolist.shared.generated.resources.profile
 import com.metrolist.shared.generated.resources.sample_rate
@@ -96,6 +99,9 @@ import com.metrolist.shared.generated.resources.volume
 import com.metrolist.shared.generated.resources.yes
 import com.metrolist.shared.generated.resources.youtube_music
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.octo.OctoSession
+import com.metrolist.shared.octo.OctoSong
+import com.metrolist.shared.octo.OctoSource
 import com.metrolist.shared.settings.displayName
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.ui.components.Scrollbar
@@ -115,6 +121,7 @@ import com.metrolist.shared.utils.formatLoudness
 import com.metrolist.shared.utils.isDesktop
 import com.metrolist.shared.utils.parseAudienceCount
 import com.metrolist.shared.youtube.playback.PlaybackResource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -152,6 +159,19 @@ fun SongDetailsContent(
         val scope = rememberCoroutineScope()
         LaunchedEffect(song.id) {
             if (!song.isLocal) rating = GlobalYouTubeRepository.instance.getSongRating(song.id)
+        }
+        var octoFile by remember { mutableStateOf<OctoSong?>(null) }
+        LaunchedEffect(song.id) {
+            if (!song.isLocal && OctoSession.client != null) {
+                octoFile =
+                    try {
+                        OctoSource().songFile(song.id)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        null
+                    }
+            }
         }
         LaunchedEffect(song.id) {
             if (!song.isLocal) {
@@ -198,6 +218,15 @@ fun SongDetailsContent(
         val isExplicit = storedSong?.explicit ?: song.isExplicit
         val fileSize = runtimeResource?.contentLengthBytes ?: storedFormat?.contentLength?.takeIf { it > 0L }
         val loudnessDb = runtimeResource?.loudnessDb ?: storedFormat?.loudnessDb
+        // The cap the playing Octo stream asked for: 0 for the file as it is, null when it is not an Octo stream.
+        val octoStreamCap = runtimeResource?.url?.let { OctoSession.client?.streamMaxBitRate(it) }
+        // The server sends a file already under the cap as it is.
+        val octoConverted =
+            octoFile != null && octoStreamCap != null && octoStreamCap > 0 &&
+                octoFile?.bitRate?.let { it > octoStreamCap } != false
+        // Octo's record describes what plays only when the file streams as it is, or for a song not playing now.
+        val octoFormat = octoFile?.takeIf { runtimeResource == null || octoStreamCap == 0 }
+        val octoBitrate = if (octoConverted) octoStreamCap?.times(1000) else octoFormat?.bitRate?.times(1000)
         val details =
             buildList {
                 title.takeIf { it.isNotBlank() }?.let { add(stringResource(Res.string.title) to it) }
@@ -208,11 +237,25 @@ fun SongDetailsContent(
                 add(stringResource(Res.string.explicit) to stringResource(if (isExplicit) Res.string.yes else Res.string.no))
                 add(
                     stringResource(Res.string.source) to
-                        if (song.isLocal) {
-                            stringResource(Res.string.local_file)
-                        } else {
-                            runtimeResource?.let { streamSource(it) }
-                                ?: stringResource(Res.string.youtube_music)
+                        when {
+                            song.isLocal -> {
+                                stringResource(Res.string.local_file)
+                            }
+
+                            runtimeResource != null && octoStreamCap == null -> {
+                                streamSource(runtimeResource)
+                            }
+
+                            else -> {
+                                octoFile?.let { file ->
+                                    val origin =
+                                        stringResource(
+                                            if (file.isExternal) Res.string.octo_source_found else Res.string.octo_source_library,
+                                        )
+                                    if (octoConverted) stringResource(Res.string.octo_source_converted, origin) else origin
+                                } ?: runtimeResource?.let { streamSource(it) }
+                                    ?: stringResource(Res.string.youtube_music)
+                            }
                         },
                 )
                 runtimeResource?.clientName?.takeIf { it.isNotBlank() && it != "unknown" }?.let {
@@ -226,16 +269,16 @@ fun SongDetailsContent(
                     )
                 }
                 (runtimeResource?.itag ?: storedFormat?.itag)?.let { add(stringResource(Res.string.itag) to it.toString()) }
-                (runtimeResource?.mimeType ?: storedFormat?.mimeType)?.takeIf { it.isNotBlank() }?.let {
+                (runtimeResource?.mimeType ?: storedFormat?.mimeType ?: octoFormat?.contentType)?.takeIf { it.isNotBlank() }?.let {
                     add(stringResource(Res.string.mime_type) to it)
                 }
                 (runtimeResource?.codecs ?: storedFormat?.codecs)?.takeIf { it.isNotBlank() }?.let {
                     add(stringResource(Res.string.codecs) to it)
                 }
-                (runtimeResource?.bitrate ?: storedFormat?.bitrate)?.takeIf { it > 0 }?.let {
+                (runtimeResource?.bitrate ?: storedFormat?.bitrate ?: octoBitrate)?.takeIf { it > 0 }?.let {
                     add(stringResource(Res.string.bitrate) to stringResource(Res.string.bitrate_value, it / 1000))
                 }
-                (runtimeResource?.sampleRate ?: storedFormat?.sampleRate)?.takeIf { it > 0 }?.let {
+                (runtimeResource?.sampleRate ?: storedFormat?.sampleRate ?: octoFormat?.samplingRate)?.takeIf { it > 0 }?.let {
                     add(stringResource(Res.string.sample_rate) to stringResource(Res.string.sample_rate_value, it))
                 }
                 loudnessDb?.let {
@@ -251,7 +294,7 @@ fun SongDetailsContent(
                             )}${stringResource(Res.string.percent_symbol)}",
                     )
                 }
-                fileSize?.takeIf { it > 0 }?.let { add(stringResource(Res.string.file_size) to formatFileSize(it)) }
+                (fileSize ?: octoFormat?.size)?.takeIf { it > 0 }?.let { add(stringResource(Res.string.file_size) to formatFileSize(it)) }
                 add(
                     stringResource(Res.string.detail_in_library) to
                         stringResource(

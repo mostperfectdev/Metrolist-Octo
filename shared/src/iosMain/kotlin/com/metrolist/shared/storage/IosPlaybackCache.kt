@@ -180,6 +180,15 @@ internal class IosPlaybackCache(
             }
         }
 
+    // The server replaced the song's audio, so its captures may neither publish nor serve another play.
+    suspend fun forget(videoId: String) =
+        withContext(Dispatchers.Main) {
+            captures.filter { it.isFor(videoId) }.forEach {
+                it.mayPublish = false
+                if (it.users == 0) discard(it)
+            }
+        }
+
     fun close() {
         captures.toList().forEach {
             it.mayPublish = false
@@ -324,6 +333,8 @@ internal class IosPlaybackCapture(
     }
 
     fun owns(resource: PlaybackResource): Boolean = resource in resources
+
+    fun isFor(videoId: String): Boolean = resources.any { it.videoId == videoId }
 
     fun canRetireFor(replacement: PlaybackResource): Boolean = failed && currentResource.value.canRetireIosCaptureFor(replacement, failure)
 

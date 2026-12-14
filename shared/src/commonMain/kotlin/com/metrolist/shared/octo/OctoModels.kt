@@ -231,6 +231,57 @@ data class OctoExtension(
     val versions: List<Int> = emptyList(),
 )
 
+// Fix this song (octoSongFix): what the server offers for one song, and how a fix it runs goes.
+// Octo's states for a fix still running; any other state has ended.
+private val ACTIVE_FIX_STATES =
+    setOf("queued", "waiting", "working", "searching", "downloading", "checking", "replacing", "running", "pending", "inprogress")
+
+@Serializable
+data class OctoSongFixPutBack(
+    val available: Boolean = false,
+    val wasSummary: String? = null,
+    val nowSummary: String? = null,
+    val summary: String? = null,
+)
+
+@Serializable
+data class OctoSongFixStatus(
+    val fixId: String? = null,
+    @Serializable(with = LooseString::class) val id: String = "",
+    val issue: String? = null,
+    val mismatch: String? = null,
+    val state: String = "",
+    val stageText: String? = null,
+    val candidateIndex: Int? = null,
+    val candidateTotal: Int? = null,
+    // Whether a player of this song starts it again ("restart"), keeps its place ("keepPosition") or leaves it ("none").
+    val reloadMode: String? = null,
+    val detail: String? = null,
+    val putBackAvailable: Boolean = false,
+    val searchId: String? = null,
+) {
+    private val normalizedState: String get() = state.trim().lowercase()
+
+    val isActive: Boolean get() = searchId.isNullOrBlank() && normalizedState in ACTIVE_FIX_STATES
+
+    val isDone: Boolean get() = normalizedState == "done"
+
+    val isRequested: Boolean get() = normalizedState == "requested"
+
+    val isNotFound: Boolean get() = normalizedState == "notfound"
+}
+
+@Serializable
+data class OctoSongFixOptions(
+    @Serializable(with = LooseString::class) val id: String = "",
+    // "library" for a file in the library, "stream" for a song Octo plays from where it found it.
+    val origin: String = "library",
+    val canReplace: Boolean = false,
+    val canRequestFix: Boolean = false,
+    val putBack: OctoSongFixPutBack? = null,
+    val activeFix: OctoSongFixStatus? = null,
+)
+
 @Serializable
 data class OctoError(
     val code: Int = 0,
@@ -240,6 +291,10 @@ data class OctoError(
 class OctoException(
     val code: Int,
     message: String,
+    // The HTTP status when the server answered with something other than a Subsonic response.
+    val httpStatus: Int? = null,
+    // The address answered, but not as a Subsonic server.
+    val isNotMusicServer: Boolean = false,
 ) : Exception(message) {
     val isAuthenticationError: Boolean get() = code == 40 || code == 41 || code == 44
 }

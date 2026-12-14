@@ -5938,6 +5938,18 @@
     <string name="octo_connected_as">Connected to %1$s as %2$s</string>
     <string name="octo_not_connected">Not connected. Enter the address, username and password, then connect.</string>
     <string name="octo_connect_failed">Could not connect: %1$s</string>
+    <string name="octo_error_unreachable">Could not reach your Octo server. Check your connection and the server address.</string>
+    <string name="octo_error_sign_in">Your Octo server no longer accepts your sign-in. Sign in again in Settings, Content.</string>
+    <string name="octo_error_wrong_password">The username or password is wrong.</string>
+    <string name="octo_error_not_server">This address does not answer as a music server. Check the address and its port.</string>
+    <string name="octo_error_unavailable">Your Octo server is not answering right now. It may be restarting, so try again in a moment.</string>
+    <!-- Translators: %1$d is the HTTP status code. -->
+    <string name="octo_error_http">Your Octo server could not complete the request (HTTP %1$d). Try again later.</string>
+    <!-- Translators: %1$s is the error message the Octo server sent, in the server's own words. -->
+    <string name="octo_error_server_said">Your Octo server said: %1$s</string>
+    <!-- Translators: A switch that hides songs the Octo server found online but that are not files in the library. -->
+    <string name="octo_library_only">Library songs only</string>
+    <string name="octo_library_only_description">Leave songs found online out of albums, artists, search and radio</string>
     <string name="onboarding_octo_server_description">Connect the Octo server your music comes from. You can also do this later in Settings, Content.</string>
     <string name="octo_password_needed">Enter the password to connect.</string>
     <string name="octo_not_configured">Connect your Octo server in Settings, Content, to browse and play music.</string>
@@ -6061,6 +6073,12 @@
     <string name="octo_find_songs_close">Close search</string>
     <!-- Translators: Shown for a song the Octo server found online; adding it has the server download it into the library. -->
     <string name="octo_add_to_library_description">Your server downloads it</string>
+    <!-- Translators: Song details source for a song played from a file in the Octo server's library. -->
+    <string name="octo_source_library">Octo library</string>
+    <!-- Translators: Song details source for a song the Octo server found online and streams without a file in the library. -->
+    <string name="octo_source_found">Found online by Octo</string>
+    <!-- Translators: %1$s is where the song comes from, such as Octo library; the server converts it to a smaller stream as it plays. -->
+    <string name="octo_source_converted">%1$s, converted by the server</string>
     <string name="octo_add_waiting">Waiting to add to your library</string>
     <!-- Translators: %1$d is how far the download is, in percent; %2$s is the percent symbol. -->
     <string name="octo_add_progress">Adding to your library, %1$d%2$s</string>
@@ -6079,4 +6097,48 @@
         <item quantity="one">Added %2$s to your library, but %1$d song could not be added</item>
         <item quantity="other">Added %2$s to your library, but %1$d songs could not be added</item>
     </plurals>
+    <!-- Translators: Fix this song asks the Octo server to find and swap in a better copy of a song in the library. -->
+    <string name="octo_fix_song">Fix this song</string>
+    <string name="octo_fix_song_description">Your server swaps in a better copy</string>
+    <string name="octo_fix_loading">Checking what can be fixed</string>
+    <string name="octo_fix_load_failed">Could not reach your Octo server</string>
+    <string name="octo_fix_unavailable">This song can't be changed from this account</string>
+    <string name="octo_fix_what_is_wrong">What's wrong with this song?</string>
+    <string name="octo_fix_issue_instrumental">Instrumental or no vocals</string>
+    <string name="octo_fix_issue_instrumental_detail">Plays the backing track instead of the vocals</string>
+    <string name="octo_fix_issue_wrong_version">Wrong version</string>
+    <string name="octo_fix_issue_wrong_version_detail">Clean edit, live recording, remix or a different song</string>
+    <string name="octo_fix_issue_quality">Glitchy, cut off or low quality</string>
+    <string name="octo_fix_issue_quality_detail">Skips, ends early or sounds rough</string>
+    <string name="octo_fix_mismatch_prompt">Which wrong version is it?</string>
+    <string name="octo_fix_mismatch_clean">Clean instead of explicit</string>
+    <string name="octo_fix_mismatch_live">Live or acoustic</string>
+    <string name="octo_fix_mismatch_remix">Remix or speed change</string>
+    <string name="octo_fix_mismatch_different">Different song</string>
+    <string name="octo_fix_replace">Find and replace</string>
+    <!-- Translators: For a family member who may not change the library; the server's owner reviews the request. -->
+    <string name="octo_fix_request">Ask the owner to fix it</string>
+    <string name="octo_fix_request_note">Note for the owner (optional)</string>
+    <string name="octo_fix_request_sent">Fix request sent. A family manager will review this song.</string>
+    <string name="octo_fix_submit_failed">Could not start the fix</string>
+    <string name="octo_fix_put_back_title">Put back the previous copy</string>
+    <string name="octo_fix_put_back">Put back</string>
+    <string name="octo_fix_put_back_default">Restores the copy from before the last swap</string>
+    <!-- Translators: %1$s describes the earlier copy, such as FLAC 16/44.1; %2$s the copy playing now. -->
+    <string name="octo_fix_put_back_was_now">Restores %1$s, replacing %2$s</string>
+    <!-- Translators: %1$s describes the earlier copy, such as FLAC 16/44.1. -->
+    <string name="octo_fix_put_back_was">Restores %1$s</string>
+    <string name="octo_fix_working">Looking for a better copy</string>
+    <!-- Translators: %1$d is the copy being checked; %2$d is how many copies were found. -->
+    <string name="octo_fix_checking_copy">Checking copy %1$d of %2$d</string>
+    <string name="octo_fix_connection_lost">Lost the connection to your server. Checking again.</string>
+    <string name="octo_fix_working_note">You can close this. Your server keeps working on it.</string>
+    <string name="octo_fix_not_found">No verified replacement found. Your original file was left untouched.</string>
+    <string name="octo_fix_failed">Could not fix this song. Your original file was left untouched.</string>
+    <!-- Translators: %1$s is the song's title. -->
+    <string name="octo_fix_replaced">Replaced %1$s</string>
+    <!-- Translators: %1$s is the song's title. -->
+    <string name="octo_fix_put_back_done">Put back the previous copy of %1$s</string>
+    <!-- Translators: %1$s is the song's title. -->
+    <string name="octo_fix_song_failed">Could not fix %1$s</string>
 </resources>

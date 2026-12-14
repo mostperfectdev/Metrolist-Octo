@@ -1,6 +1,7 @@
 package com.metrolist.shared.model
 
 import com.metrolist.shared.api.PlaylistPage
+import com.metrolist.shared.octo.OctoProblem
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.utils.containsNormalized
@@ -382,6 +383,11 @@ sealed interface YouTubeRequestError {
 
     // No Octo server has been connected in Settings yet.
     data object NotConfigured : YouTubeRequestError
+
+    // The Octo server refused or failed the request.
+    data class Octo(
+        val problem: OctoProblem,
+    ) : YouTubeRequestError
 }
 
 @Serializable

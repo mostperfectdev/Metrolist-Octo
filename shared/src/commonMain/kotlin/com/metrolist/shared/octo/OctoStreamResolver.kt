@@ -10,12 +10,17 @@ import com.metrolist.innertubex.extraction.ContentHints
 import com.metrolist.innertubex.extraction.StreamResolveException
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.youtube.playback.LocalAudioSource
+import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import com.metrolist.shared.youtube.playback.StreamResolver
 import kotlinx.coroutines.CancellationException
 
 // The bitrate asked of the server for the Low quality setting; the server transcodes to it.
 private const val LOW_QUALITY_BITRATE = 128
+
+// The bitrate asked for the Auto setting on mobile data, so a lossless file is not streamed over a metered network.
+// The server sends a lossy file already under it as it is.
+private const val AUTO_MOBILE_BITRATE = 320
 
 // The `stream` parameter that starts a converted stream at a whole second, when the server lists `transcodeOffset`.
 private const val TIME_OFFSET_PARAMETER = "timeOffset"
@@ -55,7 +60,12 @@ class OctoStreamResolver(
                 reason = StreamResolveException.Reason.UNAVAILABLE,
                 message = "No Octo server is configured.",
             )
-        val maxBitRate = if (audioQuality == AudioQuality.LOW) LOW_QUALITY_BITRATE else 0
+        val maxBitRate =
+            when {
+                audioQuality == AudioQuality.LOW -> LOW_QUALITY_BITRATE
+                audioQuality == AudioQuality.AUTO && PlaybackNetworkStateStore.current.isCellular -> AUTO_MOBILE_BITRATE
+                else -> 0
+            }
         val url = octo.streamUrl(streamId(videoId), maxBitRate)
         // A stream the server sends in byte ranges has a known length, so playback saves it to the song cache as it
         // plays and pre-cache can fetch its start. A converted stream without ranges plays as one request.
