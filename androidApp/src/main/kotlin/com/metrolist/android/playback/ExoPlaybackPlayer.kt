@@ -48,6 +48,8 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.util.EventLogger
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ExtractorsFactory
 import com.metrolist.android.BuildConfig
 import com.metrolist.innertubex.extraction.generateClientPlaybackNonce
 import com.metrolist.innertubex.extraction.strategy.PlaybackClientCatalog
@@ -99,6 +101,7 @@ import com.metrolist.shared.youtube.playback.matchingLiveState
 import com.metrolist.shared.youtube.playback.sabrAudioPlaybackChunks
 import com.metrolist.shared.youtube.playback.sabrVideoPlaybackChunks
 import com.metrolist.shared.youtube.playback.toPlaybackLogDetails
+import com.metrolist.shared.youtube.playback.urlStartingAt
 import com.metrolist.shared.youtube.playback.withClientPlaybackNonce
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
@@ -4039,6 +4042,11 @@ private fun buildAudioMediaSource(
         } else {
             null
         }
+    // A stream with no byte ranges that the server restarts at the seek point; the seek map needs the song's length.
+    val restartsAtSeek =
+        captured == null && !resource.isSabr && resource.timeOffsetParameter != null && resource.contentLengthBytes == null
+    val timeOffsetDurationUs =
+        resource.durationSeconds?.takeIf { restartsAtSeek && it > 0L }?.times(C.MICROS_PER_SECOND)
     val factory: DataSource.Factory =
         if (captured != null) {
             captured.also(onAudioSourceOpened)
@@ -4069,6 +4077,11 @@ private fun buildAudioMediaSource(
                     initialPlayerTimeMs = initialPositionMs,
                 ).also(onAudioSourceOpened)
             DataSource.Factory { SeekableMediaDataSource(source) }
+        } else if (timeOffsetDurationUs != null) {
+            TimeOffsetDataSource.Factory(
+                buildDirectDataSourceFactory(context, resource, false, onResponseStatus, onAudioSourceOpened),
+                resource::urlStartingAt,
+            )
         } else {
             buildDirectDataSourceFactory(context, resource, false, onResponseStatus, onAudioSourceOpened)
         }
@@ -4084,6 +4097,7 @@ private fun buildAudioMediaSource(
         resource.mimeType,
         keepBufferDuringNetworkRecovery = true,
         tag = resource,
+        extractorsFactory = timeOffsetDurationUs?.let { durationUs -> ExtractorsFactory { arrayOf(TimeOffsetExtractor(durationUs)) } },
     )
 }
 
@@ -4190,6 +4204,7 @@ internal fun buildStreamingMediaSource(
     mimeType: String?,
     keepBufferDuringNetworkRecovery: Boolean = false,
     tag: Any? = null,
+    extractorsFactory: ExtractorsFactory? = null,
 ): MediaSource {
     val item =
         MediaItem
@@ -4203,7 +4218,7 @@ internal fun buildStreamingMediaSource(
         if (type == C.CONTENT_TYPE_OTHER) {
             // The default 1 MiB check interval can parse a minute of audio before applying backpressure.
             ProgressiveMediaSource
-                .Factory(dataSourceFactory)
+                .Factory(dataSourceFactory, extractorsFactory ?: DefaultExtractorsFactory())
                 .setContinueLoadingCheckIntervalBytes(65_536)
                 .setLoadErrorHandlingPolicy(PlaybackLoadErrorHandlingPolicy(keepBufferDuringNetworkRecovery))
         } else {

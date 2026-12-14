@@ -9,10 +9,23 @@ import java.nio.ByteOrder
 import java.nio.ShortBuffer
 
 class AudioDecoder private constructor(
-    val frameGrabber: FFmpegFrameGrabber,
+    initialGrabber: FFmpegFrameGrabber,
     internal val inputStream: InputStream? = null,
     private val copySamples: (Buffer?) -> ByteArray? = ::copyPcmSamples,
+    // Opens the stream again from a whole second, for a stream that seeks by restarting rather than by bytes.
+    private val openAtSecond: ((Long) -> FFmpegFrameGrabber)? = null,
 ) {
+    @Volatile
+    var frameGrabber: FFmpegFrameGrabber = initialGrabber
+        private set
+
+    // Guards swapping in a restarted grabber against a decode in progress.
+    private val grabberLock = Any()
+
+    // Where the current grabber's stream starts in the song; its own timestamps start at zero.
+    @Volatile
+    private var startOffsetMs = 0L
+
     var wantVideo: Boolean = false
         set(value) {
             field = value
@@ -23,29 +36,11 @@ class AudioDecoder private constructor(
     constructor(
         path: String,
         headers: Map<String, String> = emptyMap(),
+        restartUrlAt: ((Long) -> String)? = null,
     ) : this(
-        FFmpegFrameGrabber(path).apply {
-            if (path.startsWith("http://") || path.startsWith("https://")) {
-                options["probesize"] = "262144"
-                options["analyzeduration"] = "500000"
-                options["reconnect"] = "1"
-                options["reconnect_streamed"] = "1"
-                options["reconnect_delay_max"] = "5"
-                options["timeout"] = "15000000"
-                options["rw_timeout"] = "15000000"
-                val ua = headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
-                if (!ua.isNullOrBlank()) {
-                    options["user_agent"] = ua
-                }
-                headers
-                    .filterKeys { !it.equals("User-Agent", ignoreCase = true) }
-                    .takeIf { it.isNotEmpty() }
-                    ?.entries
-                    ?.joinToString(separator = "\r\n", postfix = "\r\n") { "${it.key}: ${it.value}" }
-                    ?.let { options["headers"] = it }
-            }
-        },
+        urlGrabber(path, headers),
         null,
+        openAtSecond = restartUrlAt?.let { urlAt -> { second -> urlGrabber(urlAt(second), headers) } },
     )
 
     internal constructor(
@@ -62,16 +57,7 @@ class AudioDecoder private constructor(
     )
 
     init {
-        try {
-            frameGrabber.videoStream = if (wantVideo) -1 else -2
-            frameGrabber.sampleFormat = AV_SAMPLE_FMT_S16
-            frameGrabber.pixelFormat = AV_PIX_FMT_RGBA
-            frameGrabber.start()
-        } catch (error: Throwable) {
-            val _ = runCatching { frameGrabber.stop() }
-            val _ = runCatching { frameGrabber.release() }
-            throw error
-        }
+        startGrabber(frameGrabber, wantVideo)
     }
 
     val sampleRate = frameGrabber.sampleRate
@@ -88,32 +74,39 @@ class AudioDecoder private constructor(
     fun readFrame(videoEnabled: Boolean): Frame? = frameGrabber.grabFrame(true, videoEnabled, true, false, false)
 
     fun readPCMFrame(videoListener: ((Frame) -> Unit)? = null): ByteArray? =
-        synchronized(frameGrabber) {
-            // FFmpeg owns frame buffers until the next grab or release, including during prebuffering.
-            while (true) {
-                val frame = readFrame(videoListener != null) ?: return null
-                if (frame.image != null) {
-                    videoFrameCount++
-                    videoListener?.invoke(frame)
+        synchronized(grabberLock) {
+            val grabber = frameGrabber
+            synchronized(grabber) {
+                // FFmpeg owns frame buffers until the next grab or release, including during prebuffering.
+                while (true) {
+                    val frame = grabber.grabFrame(true, videoListener != null, true, false, false) ?: return null
+                    if (frame.image != null) {
+                        videoFrameCount++
+                        videoListener?.invoke(frame)
+                    }
+
+                    val samples = frame.samples ?: continue
+                    if (samples.isEmpty()) continue
+
+                    val ptsMs = (frame.timestamp / 1000L).takeIf { it > 0L }
+                    if (ptsMs != null) {
+                        lastDecodedPtsMs = ptsMs + startOffsetMs
+                    }
+
+                    return copySamples(samples[0])
                 }
-
-                val samples = frame.samples ?: continue
-                if (samples.isEmpty()) continue
-
-                val ptsMs = (frame.timestamp / 1000L).takeIf { it > 0L }
-                if (ptsMs != null) {
-                    lastDecodedPtsMs = ptsMs
-                }
-
-                return copySamples(samples[0])
+                null
             }
-            null
         }
 
     fun seekTo(
         position: Long,
         managePlaybackPosition: Boolean = true,
     ) {
+        openAtSecond?.let { openAt ->
+            restartAt(position, openAt)
+            return
+        }
         val playbackInput = frameGrabberInputStream() as? PlaybackPositionInput
         if (managePlaybackPosition) playbackInput?.beginPlaybackSeek(position)
         try {
@@ -121,6 +114,33 @@ class AudioDecoder private constructor(
         } finally {
             if (managePlaybackPosition) playbackInput?.endPlaybackSeek(frameGrabber.timestamp / 1000)
         }
+    }
+
+    private fun restartAt(
+        position: Long,
+        openAt: (Long) -> FFmpegFrameGrabber,
+    ) {
+        val second = position / 1000L
+        val restarted = openAt(second).also { startGrabber(it, wantVideo) }
+        try {
+            // The stream starts at the whole second; decode past the rest so playback resumes where it was asked.
+            val remainderUs = (position - second * 1000L) * 1000L
+            while (restarted.timestamp < remainderUs) {
+                restarted.grabFrame(true, false, true, false, false) ?: break
+            }
+        } catch (error: Throwable) {
+            closeGrabber(restarted)
+            throw error
+        }
+        val previous =
+            synchronized(grabberLock) {
+                frameGrabber.also {
+                    frameGrabber = restarted
+                    startOffsetMs = second * 1000L
+                    lastDecodedPtsMs = null
+                }
+            }
+        closeGrabber(previous)
     }
 
     fun updatePlaybackSeekTarget(position: Long) {
@@ -132,7 +152,7 @@ class AudioDecoder private constructor(
     }
 
     fun getCurrentPosition(): Long =
-        (frameGrabber.timestamp / 1000).also { position ->
+        (frameGrabber.timestamp / 1000 + startOffsetMs).also { position ->
             (frameGrabberInputStream() as? PlaybackPositionInput)?.updatePlaybackPosition(position)
         }
 
@@ -144,14 +164,62 @@ class AudioDecoder private constructor(
     }
 
     fun close() {
+        closeGrabber(frameGrabber)
+    }
+
+    private fun frameGrabberInputStream(): InputStream? = frameGrabber.mediaInputStream
+
+    private fun startGrabber(
+        grabber: FFmpegFrameGrabber,
+        video: Boolean,
+    ) {
         try {
-            frameGrabber.stop()
-            frameGrabber.release()
+            grabber.videoStream = if (video) -1 else -2
+            grabber.sampleFormat = AV_SAMPLE_FMT_S16
+            grabber.pixelFormat = AV_PIX_FMT_RGBA
+            grabber.start()
+        } catch (error: Throwable) {
+            val _ = runCatching { grabber.stop() }
+            val _ = runCatching { grabber.release() }
+            throw error
+        }
+    }
+
+    private fun closeGrabber(grabber: FFmpegFrameGrabber) {
+        try {
+            grabber.stop()
+            grabber.release()
         } catch (_: Exception) {
         }
     }
 
-    private fun frameGrabberInputStream(): InputStream? = frameGrabber.mediaInputStream
+    private companion object {
+        fun urlGrabber(
+            path: String,
+            headers: Map<String, String>,
+        ): FFmpegFrameGrabber =
+            FFmpegFrameGrabber(path).apply {
+                if (path.startsWith("http://") || path.startsWith("https://")) {
+                    options["probesize"] = "262144"
+                    options["analyzeduration"] = "500000"
+                    options["reconnect"] = "1"
+                    options["reconnect_streamed"] = "1"
+                    options["reconnect_delay_max"] = "5"
+                    options["timeout"] = "15000000"
+                    options["rw_timeout"] = "15000000"
+                    val ua = headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
+                    if (!ua.isNullOrBlank()) {
+                        options["user_agent"] = ua
+                    }
+                    headers
+                        .filterKeys { !it.equals("User-Agent", ignoreCase = true) }
+                        .takeIf { it.isNotEmpty() }
+                        ?.entries
+                        ?.joinToString(separator = "\r\n", postfix = "\r\n") { "${it.key}: ${it.value}" }
+                        ?.let { options["headers"] = it }
+                }
+            }
+    }
 }
 
 internal fun copyPcmSamples(buffer: Buffer?): ByteArray? =

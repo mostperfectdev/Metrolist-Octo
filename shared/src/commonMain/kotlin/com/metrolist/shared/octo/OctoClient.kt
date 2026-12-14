@@ -45,6 +45,7 @@ private const val FAVORITING_CLIENT_NAME = "Metrolist"
 const val OCTO_TOP_SONGS = "octoTopSongs"
 const val OCTO_STATIONS = "octoStations"
 const val OCTO_RADIO_FOLLOW_UP = "octoRadioFollowUp"
+const val OCTO_TRANSCODE_OFFSET = "transcodeOffset"
 
 // The radio follow-up waits for Octo to finish the mix, so it may take far longer than an ordinary call.
 private const val RADIO_FOLLOW_UP_TIMEOUT_MS = 45_000L

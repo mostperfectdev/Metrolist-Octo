@@ -42,6 +42,8 @@ Other crossfades keep separate players and their gain ramps. All platforms use e
 
 On Android, `MusicService.seekTo` cancels an active crossfade and leaves an unstarted preload queued. A ready preload is discarded before EOF or crossfade handoff if its requested audio/video mode no longer matches the current settings.
 
+Octo's Low quality streams are converted while they play and have no byte ranges. When the server lists the `transcodeOffset` extension and the song's length is known, the resolver sets `PlaybackResource.timeOffsetParameter`, and a seek opens the stream again with `timeOffset` at the target's whole second. Android gives each second its own run of Media3 byte positions (`TimeOffsetSeeking.kt`), so a seek inside buffered audio needs no request and the rest of the second is dropped before playback. Desktop opens a new FFmpeg input on every seek and decodes past the rest of the second. Both add the second to the restarted stream's timestamps, which start at zero.
+
 ## Bluetooth resume
 
 Android and iOS share the disabled-by-default **Resume on Bluetooth connect** preference. On iOS, a new Bluetooth A2DP, HFP or LE output must become the active audio route while a prepared local queue is paused. Existing outputs at player startup, wired headphones, speakers, input-only devices and route overrides do not trigger playback. Detection reads the current route without activating the audio session or selecting an output.
