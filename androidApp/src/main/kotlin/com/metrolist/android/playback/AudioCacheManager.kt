@@ -1267,7 +1267,7 @@ class AudioCacheManager(
         range: String? = null,
     ): Request {
         val builder = Request.Builder().url(resource.url)
-        resource.headers.forEach { (name, value) -> builder.header(name, value) }
+        resource.offlineRequestHeaders.forEach { (name, value) -> builder.header(name, value) }
         if (range != null) builder.header("Range", range)
         return builder.build()
     }

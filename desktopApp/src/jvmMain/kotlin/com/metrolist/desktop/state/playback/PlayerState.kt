@@ -74,6 +74,7 @@ import com.metrolist.shared.playback.MusicPlayer
 import com.metrolist.shared.playback.MusicQueue
 import com.metrolist.shared.playback.MusicQueueSnapshot
 import com.metrolist.shared.playback.PLAYBACK_FORWARD_PRE_CACHE_COUNT
+import com.metrolist.shared.playback.PLAYBACK_FORWARD_PRE_CACHE_FOUND_SONGS
 import com.metrolist.shared.playback.PLAYBACK_PRE_CACHE_DELAY_MS
 import com.metrolist.shared.playback.PlaybackErrorContext
 import com.metrolist.shared.playback.PlaybackFailure
@@ -2287,6 +2288,7 @@ object PlayerState {
                     if (mode == RepeatMode.ONE || state.entries.isEmpty() || state.currentIndex !in state.entries.indices) {
                         emptyList()
                     } else {
+                        var foundSongs = 0
                         buildList(PLAYBACK_FORWARD_PRE_CACHE_COUNT) {
                             for (offset in 1..PLAYBACK_FORWARD_PRE_CACHE_COUNT) {
                                 val rawIndex = state.currentIndex + offset
@@ -2297,9 +2299,11 @@ object PlayerState {
                                         else -> continue
                                     }
                                 val candidate = state.entries[index].song
+                                if (candidate.isOnline && foundSongs >= PLAYBACK_FORWARD_PRE_CACHE_FOUND_SONGS) continue
                                 if (candidate.id != song?.id && !candidate.isLocal && !candidate.id.startsWith("local_") &&
                                     !isSongBlocked(candidate) && candidate.id !in this
                                 ) {
+                                    if (candidate.isOnline) foundSongs++
                                     add(candidate.id)
                                 }
                             }

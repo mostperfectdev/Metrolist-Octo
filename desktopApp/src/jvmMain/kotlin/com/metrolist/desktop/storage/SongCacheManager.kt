@@ -668,7 +668,7 @@ object SongCacheManager {
                                 } else if (cacheResource.isSabr) {
                                     fetchSabr(cacheResource, targetSong.id, cacheBudget, awaitReady)
                                 } else if (cacheResource.isDirectFile && cacheResource.contentLengthBytes == null) {
-                                    fetch(cacheResource.url, targetSong.id, false, cacheResource.headers, cacheBudget)
+                                    fetch(cacheResource.url, targetSong.id, false, cacheResource.offlineRequestHeaders, cacheBudget)
                                         ?: throw IOException("Audio cache download failed")
                                 } else {
                                     throw IOException("Playback capture is incomplete")
