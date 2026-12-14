@@ -6,6 +6,7 @@
 package com.metrolist.shared.octo
 
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
@@ -147,6 +148,13 @@ data class OctoAlbumList(
 @Serializable
 data class OctoSongList(
     val song: List<OctoSong> = emptyList(),
+)
+
+/** The first part of a two-part radio (octoRadioFollowUp); without a token the songs are the whole radio. */
+@Serializable
+data class OctoRadioStart(
+    val song: List<OctoSong> = emptyList(),
+    @SerialName("octoFollowUp") val followUp: String? = null,
 )
 
 @Serializable

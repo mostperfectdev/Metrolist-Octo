@@ -191,6 +191,7 @@ internal fun DesktopQueueContent(
                                 trackCount = queueSongs.size,
                                 totalDuration = totalDuration,
                             ),
+                        chips = PlayerState.queueChips,
                         tracks = tracks,
                         suggestedTracks = suggestedTracks,
                         isShuffleOn = PlayerState.shuffleEnabled,
@@ -239,7 +240,9 @@ internal fun DesktopQueueContent(
                             songFor(event.entryKey)?.let(SongLikeState::toggleLike)
                         }
 
-                        is QueueEvent.SelectChip -> {}
+                        is QueueEvent.SelectChip -> {
+                            PlayerState.selectQueueChip(event.id)
+                        }
 
                         is QueueEvent.SelectTrack -> {
                             selectedEntryKeys = selectedEntryKeys + event.entryKey

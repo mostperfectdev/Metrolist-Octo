@@ -8,6 +8,7 @@ package com.metrolist.shared.octo
 import com.metrolist.shared.network.bodyAsTextLimited
 import com.metrolist.shared.utils.md5Hex
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.forms.FormDataContent
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
@@ -37,6 +38,10 @@ private const val OCTO_RESPONSE_LIMIT = 16 * 1024 * 1024
 const val OCTO_TOP_SONGS = "octoTopSongs"
 const val OCTO_STATIONS = "octoStations"
 const val OCTO_SONG_FIX = "octoSongFix"
+const val OCTO_RADIO_FOLLOW_UP = "octoRadioFollowUp"
+
+// The radio follow-up waits for Octo to finish the mix, so it may take far longer than an ordinary call.
+private const val RADIO_FOLLOW_UP_TIMEOUT_MS = 45_000L
 
 /**
  * Subsonic token credentials: md5(password + salt) and the salt. The same pair is reused for every request so
@@ -174,10 +179,18 @@ class OctoClient(
         endpoint: String,
         params: List<Pair<String, String>> = emptyList(),
         form: List<Pair<String, String>>? = null,
+        timeoutMillis: Long? = null,
     ): JsonObject {
         val statement =
             if (form == null) {
-                http.prepareGet(url(endpoint, params))
+                http.prepareGet(url(endpoint, params)) {
+                    timeoutMillis?.let {
+                        timeout {
+                            requestTimeoutMillis = it
+                            socketTimeoutMillis = it
+                        }
+                    }
+                }
             } else {
                 http.preparePost(url(endpoint, params)) {
                     setBody(FormDataContent(Parameters.build { form.forEach { (key, value) -> append(key, value) } }))
@@ -439,18 +452,61 @@ class OctoClient(
             ?.let { json.decodeFromJsonElement(OctoPlaylist.serializer(), it).entry }
             .orEmpty()
 
-    /** Songs like the given one. `octoMix=client` asks Octo for its own order of fit; other servers ignore it. */
+    /**
+     * Songs like the given one. `octoMix=client` asks Octo for its own order of fit; other servers ignore it, as they
+     * ignore [discovery], which leans Octo's radio from library songs (0) toward songs never heard (100).
+     */
     suspend fun similarSongs(
         id: String,
         count: Int = 50,
+        discovery: Int? = null,
     ): List<OctoSong> =
         get(
             "getSimilarSongs2",
-            listOf("id" to id, "count" to "$count", "octoMix" to "client"),
+            radioParams(id, count, discovery),
             "similarSongs2",
             OctoSongList.serializer(),
             OctoSongList(),
         ).song
+
+    /**
+     * A radio in two parts (octoRadioFollowUp): the first songs at once and a token for [radioFollowUp]. A server
+     * without the extension answers the whole radio and no token.
+     */
+    suspend fun radioStart(
+        id: String,
+        count: Int,
+        discovery: Int?,
+    ): OctoRadioStart =
+        get(
+            "getSimilarSongs2",
+            radioParams(id, count, discovery) + ("octoProgressive" to "true"),
+            "similarSongs2",
+            OctoRadioStart.serializer(),
+            OctoRadioStart(),
+        )
+
+    /** The whole radio a [radioStart] token stands for, once Octo has finished it. */
+    suspend fun radioFollowUp(token: String): List<OctoSong> =
+        call("getSimilarSongs2", listOf("octoFollowUp" to token), timeoutMillis = RADIO_FOLLOW_UP_TIMEOUT_MS)["similarSongs2"]
+            ?.let { json.decodeFromJsonElement(OctoSongList.serializer(), it).song }
+            .orEmpty()
+
+    private fun radioParams(
+        id: String,
+        count: Int,
+        discovery: Int?,
+    ): List<Pair<String, String>> =
+        buildList {
+            add("id" to id)
+            add("count" to "$count")
+            add("octoMix" to "client")
+            discovery?.coerceIn(0, 100)?.let { percent ->
+                add("octoDiscovery" to "$percent")
+                // At 100 the listener asked for new songs only, which octo-player says outright.
+                if (percent == 100) add("octoOutsideOnly" to "true")
+            }
+        }
 
     suspend fun randomSongs(size: Int = 50): List<OctoSong> =
         get("getRandomSongs", listOf("size" to "$size"), "randomSongs", OctoSongList.serializer(), OctoSongList()).song
