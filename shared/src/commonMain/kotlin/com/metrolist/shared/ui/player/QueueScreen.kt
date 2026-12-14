@@ -585,7 +585,12 @@ fun QueueScreen(
                     )
                 }
 
-                if (state.chips.isNotEmpty()) {
+                if (state.chips.isOctoDiscovery()) {
+                    OctoRadioDiscoverySlider(
+                        chips = state.chips,
+                        onSelectChip = { onEvent(QueueEvent.SelectChip(it)) },
+                    )
+                } else if (state.chips.isNotEmpty()) {
                     ChipShelf(
                         options = state.chips,
                         selectedOption = state.chips.firstOrNull(RadioQueueChip::isSelected),

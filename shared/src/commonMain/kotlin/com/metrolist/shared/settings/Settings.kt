@@ -168,6 +168,7 @@ import com.metrolist.shared.constants.OctoImportFetchKey
 import com.metrolist.shared.constants.OctoImportHandoffKey
 import com.metrolist.shared.constants.OctoImportKeepPlaylistKey
 import com.metrolist.shared.constants.OctoImportStreamKey
+import com.metrolist.shared.constants.OctoRadioDiscoveryKey
 import com.metrolist.shared.constants.OctoSaltKey
 import com.metrolist.shared.constants.OctoServerUrlKey
 import com.metrolist.shared.constants.OctoTokenKey
@@ -388,6 +389,9 @@ class Settings(
     var octoImportKeepPlaylist by preference(OctoImportKeepPlaylistKey, true)
     var octoImportFetch by preference(OctoImportFetchKey, true)
     var octoImportStream by preference(OctoImportStreamKey, false)
+
+    // How far Octo's radio leans from library songs (0) toward songs never heard (100); octo-player starts at 50.
+    var octoRadioDiscovery by preference(OctoRadioDiscoveryKey, 50)
 
     private var storedAppLanguage by preference(AppLanguageKey, "SYSTEM")
     var appLanguage: String

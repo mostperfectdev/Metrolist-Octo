@@ -19,9 +19,11 @@ import com.metrolist.shared.generated.resources.octo_genre_mixes
 import com.metrolist.shared.generated.resources.octo_made_for_you
 import com.metrolist.shared.generated.resources.octo_more_lists
 import com.metrolist.shared.generated.resources.octo_most_played
+import com.metrolist.shared.generated.resources.octo_radio_discovery_value
 import com.metrolist.shared.generated.resources.octo_recently_added
 import com.metrolist.shared.generated.resources.octo_similar_artists
 import com.metrolist.shared.generated.resources.octo_year_mixes
+import com.metrolist.shared.generated.resources.percent_symbol
 import com.metrolist.shared.generated.resources.playlists
 import com.metrolist.shared.generated.resources.quick_picks
 import com.metrolist.shared.generated.resources.radio
@@ -35,6 +37,7 @@ import com.metrolist.shared.model.BrowsePageData
 import com.metrolist.shared.model.HomePageData
 import com.metrolist.shared.model.HomeSection
 import com.metrolist.shared.model.PlaylistItem
+import com.metrolist.shared.model.RadioQueueChip
 import com.metrolist.shared.model.RadioQueuePage
 import com.metrolist.shared.model.SearchFilter
 import com.metrolist.shared.model.SearchResultPage
@@ -43,12 +46,22 @@ import com.metrolist.shared.model.SearchSummary
 import com.metrolist.shared.model.SearchSummaryPage
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
+import com.metrolist.shared.settings.Settings
+import io.ktor.client.network.sockets.SocketTimeoutException
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
+import kotlin.math.roundToInt
 
 private const val SEARCH_PAGE_SIZE = 40
 
@@ -58,6 +71,17 @@ private const val STREAMED_IMPORT_PREFIX = "oi"
 private const val SEARCH_CONTINUATION_PREFIX = "octo-offset:"
 private const val RADIO_PAGE_SIZE = 50
 private const val RADIO_CONTINUATION_PREFIX = "octo-radio:"
+
+// The first continuation of a two-part radio: the seed and the server's follow-up token, apart by a unit separator.
+private const val RADIO_REST_PREFIX = "octo-radio-rest:"
+private const val RADIO_REST_SEPARATOR = '\u001F'
+private const val RADIO_FOLLOW_UP_ATTEMPTS = 2
+private const val RADIO_RESTS_KEPT = 4
+
+// The discovery slider moves in fives, as octo-player's does; each step is a radio chip the queue can switch to.
+const val OCTO_DISCOVERY_STEP = 5
+const val OCTO_DISCOVERY_CHIP_PREFIX = "octo-discovery:"
+const val OCTO_DISCOVERY_PLAYLIST_ID = "octo-discovery"
 
 // The browse id the app's Home and Browse screens show as genre cards; its page lists every genre.
 internal const val OCTO_GENRES_BROWSE_ID = "FEmusic_moods_and_genres"
@@ -103,6 +127,11 @@ class OctoSource(
     private val client: () -> OctoClient = OctoSession::requireClient,
 ) {
     private var cachedExtensions: Pair<OctoClient, Set<String>>? = null
+
+    // The rests of two-part radios being fetched, by follow-up token, so the queue gets them as soon as it asks.
+    private val radioRestScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val radioRestLock = Mutex()
+    private val radioRests = LinkedHashMap<String, Deferred<List<OctoSong>>>()
 
     private suspend fun extensions(octo: OctoClient): Set<String> {
         cachedExtensions?.takeIf { it.first === octo }?.let { return it.second }
@@ -542,25 +571,129 @@ class OctoSource(
         return albums
     }
 
-    /** Radio from a song: Octo mixes the library with songs it finds online. */
-    suspend fun radio(songId: String): RadioQueuePage {
-        val octo = client()
-        val seed = optional { octo.song(songId) }
-        val similar = octo.similarSongs(songId, RADIO_PAGE_SIZE).filter { it.id != songId }
-        val songs = listOfNotNull(seed) + similar
-        return RadioQueuePage(songs.map(octo::toSongItem), chips = emptyList(), continuation = radioContinuation(songId, similar))
+    /**
+     * Radio from a song: Octo mixes the library with songs it finds online, leaning toward new songs by [discovery].
+     * A server with octoRadioFollowUp answers the first songs at once; the rest is fetched right away and handed over
+     * by [continueRadio] through the page's continuation.
+     */
+    suspend fun radio(
+        songId: String,
+        discovery: Int = Settings.shared.octoRadioDiscovery,
+    ): RadioQueuePage =
+        coroutineScope {
+            val octo = client()
+            val level = discovery.coerceIn(0, 100)
+            val seed = async { optional { octo.song(songId) } }
+            val supported = OCTO_RADIO_FOLLOW_UP in extensions(octo)
+            val start =
+                if (supported) {
+                    octo.radioStart(songId, RADIO_PAGE_SIZE, level)
+                } else {
+                    OctoRadioStart(octo.similarSongs(songId, RADIO_PAGE_SIZE, level))
+                }
+            val first = start.song.filter { it.id != songId }
+            val songs = (listOfNotNull(seed.await()) + first).map(octo::toSongItem)
+            val chips = if (supported) discoveryChips(level) else emptyList()
+            val token = start.followUp?.trim()?.takeIf(String::isNotEmpty)
+            if (token == null) return@coroutineScope RadioQueuePage(songs, chips, radioContinuation(songId, first))
+            val rest = radioRestScope.async { radioRest(octo, token, songId, level, first) }
+            radioRestLock.withLock {
+                radioRests[token] = rest
+                while (radioRests.size > RADIO_RESTS_KEPT) radioRests.remove(radioRests.keys.first())?.cancel()
+            }
+            RadioQueuePage(songs, chips, "$RADIO_REST_PREFIX$songId$RADIO_REST_SEPARATOR$token")
+        }
+
+    // The rest of a two-part radio: the follow-up, tried twice when the connection drops, then the whole radio again.
+    private suspend fun radioRest(
+        octo: OctoClient,
+        token: String,
+        seedId: String,
+        discovery: Int,
+        sent: List<OctoSong>,
+    ): List<OctoSong> {
+        val songs = claimRadioRest(octo, token) ?: optional { octo.similarSongs(seedId, RADIO_PAGE_SIZE, discovery) }.orEmpty()
+        val sentIds = sent.mapTo(mutableSetOf(), OctoSong::id) + seedId
+        val sentNames = sent.mapNotNullTo(mutableSetOf(), ::sameSongKey)
+        return songs.filter { it.id !in sentIds && sameSongKey(it)?.let { key -> key !in sentNames } != false }.distinctBy { it.id }
+    }
+
+    private suspend fun claimRadioRest(
+        octo: OctoClient,
+        token: String,
+    ): List<OctoSong>? {
+        repeat(RADIO_FOLLOW_UP_ATTEMPTS) {
+            try {
+                return octo.radioFollowUp(token).ifEmpty { null }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: OctoException) {
+                // The server refused the token, so asking again cannot help.
+                return null
+            } catch (_: HttpRequestTimeoutException) {
+                // The server took too long once already; the whole radio again is quicker than waiting twice.
+                return null
+            } catch (_: SocketTimeoutException) {
+                return null
+            } catch (_: Exception) {
+                // A dropped connection gets one more try.
+            }
+        }
+        return null
+    }
+
+    // A found copy of a queued song comes back under another id, so the follow-up also drops songs by artist and title.
+    private fun sameSongKey(song: OctoSong): String? {
+        val title = song.title.trim().lowercase()
+        if (title.isEmpty()) return null
+        return song.artist
+            .orEmpty()
+            .trim()
+            .lowercase() + "\u0000" + title
+    }
+
+    /** One chip per step of the discovery slider; the queue shows them as a slider and restarts the radio on a move. */
+    private suspend fun discoveryChips(selected: Int): List<RadioQueueChip> {
+        val percent = getString(Res.string.percent_symbol)
+        val step = (selected / OCTO_DISCOVERY_STEP.toFloat()).roundToInt() * OCTO_DISCOVERY_STEP
+        return (0..100 step OCTO_DISCOVERY_STEP).map { level ->
+            RadioQueueChip(
+                id = "$OCTO_DISCOVERY_CHIP_PREFIX$level",
+                title = getString(Res.string.octo_radio_discovery_value, level, percent),
+                playlistId = OCTO_DISCOVERY_PLAYLIST_ID,
+                params = "$level",
+                isSelected = level == step,
+            )
+        }
     }
 
     /**
      * The next batch of a radio, so a station keeps playing: songs like the last one the previous batch ended on.
-     * The queue drops songs it already holds, and a token it has seen before ends the radio.
+     * The queue drops songs it already holds, and a token it has seen before ends the radio. The first continuation
+     * of a two-part radio hands over the rest of it.
      */
     suspend fun continueRadio(continuation: String): RadioQueuePage {
+        if (continuation.startsWith(RADIO_REST_PREFIX)) return handOverRadioRest(continuation.removePrefix(RADIO_REST_PREFIX))
         val seedId = continuation.removePrefix(RADIO_CONTINUATION_PREFIX).takeIf { it != continuation && it.isNotBlank() }
         if (seedId == null) return RadioQueuePage(emptyList(), chips = emptyList())
         val octo = client()
-        val similar = octo.similarSongs(seedId, RADIO_PAGE_SIZE).filter { it.id != seedId }
+        val similar = octo.similarSongs(seedId, RADIO_PAGE_SIZE, Settings.shared.octoRadioDiscovery).filter { it.id != seedId }
         return RadioQueuePage(similar.map(octo::toSongItem), chips = emptyList(), continuation = radioContinuation(seedId, similar))
+    }
+
+    private suspend fun handOverRadioRest(handOver: String): RadioQueuePage {
+        val seedId = handOver.substringBefore(RADIO_REST_SEPARATOR)
+        val token = handOver.substringAfter(RADIO_REST_SEPARATOR, "")
+        if (seedId.isBlank()) return RadioQueuePage(emptyList(), chips = emptyList())
+        val octo = client()
+        val pending = radioRestLock.withLock { radioRests.remove(token) }
+        // A rest that is no longer kept, after a restart or a newer radio, is fetched again as a whole radio.
+        val rest =
+            pending?.let { optional { it.await() } }
+                ?: octo.similarSongs(seedId, RADIO_PAGE_SIZE, Settings.shared.octoRadioDiscovery).filter { it.id != seedId }
+        // A radio with nothing after its first part keeps going from its seed.
+        val continuation = radioContinuation(seedId, rest) ?: "$RADIO_CONTINUATION_PREFIX$seedId"
+        return RadioQueuePage(rest.map(octo::toSongItem), chips = emptyList(), continuation = continuation)
     }
 
     private fun radioContinuation(
@@ -577,7 +710,9 @@ class OctoSource(
                 if (OCTO_TOP_SONGS in extensions(octo)) octo.artistTopSongs(artist.name, id) else octo.topSongs(artist.name, id)
             }.orEmpty()
         val seed = top.firstOrNull() ?: return emptyList()
-        return (listOf(seed) + octo.similarSongs(seed.id, 50)).distinctBy { it.id }.map(octo::toSongItem)
+        return (listOf(seed) + octo.similarSongs(seed.id, 50, Settings.shared.octoRadioDiscovery))
+            .distinctBy { it.id }
+            .map(octo::toSongItem)
     }
 
     suspend fun songs(ids: List<String>): List<SongItem> {

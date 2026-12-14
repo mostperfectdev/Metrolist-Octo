@@ -91,6 +91,7 @@ import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.model.parseDisplayCount
 import com.metrolist.shared.model.toSongItem
+import com.metrolist.shared.octo.OCTO_DISCOVERY_PLAYLIST_ID
 import com.metrolist.shared.octo.OCTO_GENRES_BROWSE_ID
 import com.metrolist.shared.octo.OCTO_LIBRARY_SHELF_PREFIX
 import com.metrolist.shared.octo.OCTO_PLAYLIST_TRACKS
@@ -3064,6 +3065,10 @@ class YouTubeRepository(
         if (playlistId != null && OctoIds.isPlaylist(playlistId)) {
             val songs = octo.playlistSections(playlistId)[OCTO_PLAYLIST_TRACKS].orEmpty().filterIsInstance<SongItem>()
             RadioQueuePage(BlockedContent.filterSongs(songs), chips = emptyList())
+        } else if (playlistId == OCTO_DISCOVERY_PLAYLIST_ID) {
+            // A step of the discovery slider: the same radio, leaning as far toward new songs as the step says.
+            val discovery = params?.toIntOrNull() ?: Settings.shared.octoRadioDiscovery
+            octo.radio(videoId, discovery).let { it.copy(songs = BlockedContent.filterSongs(it.songs)) }
         } else {
             startRadioQueue(videoId)
         }
