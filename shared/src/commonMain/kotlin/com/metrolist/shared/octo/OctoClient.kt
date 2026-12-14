@@ -138,6 +138,16 @@ class OctoClient(
         return builder.apply { appendCredentials() }.buildString()
     }
 
+    /**
+     * The bitrate cap a stream address from [streamUrl] asks this server for; 0 for the original file, null when the
+     * address is not one of this server's streams.
+     */
+    fun streamMaxBitRate(address: String): Int? {
+        if (!address.startsWith(baseUrl.trimEnd('/') + "/rest/stream")) return null
+        val builder = runCatching { URLBuilder(address) }.getOrNull() ?: return null
+        return builder.parameters["maxBitRate"]?.toIntOrNull() ?: 0
+    }
+
     /** Octo streams library files and songs it found online alike; `maxBitRate` 0 asks for the original file. */
     fun streamUrl(
         id: String,
