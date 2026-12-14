@@ -44,6 +44,7 @@ private const val FAVORITING_CLIENT_NAME = "Metrolist"
 // The extensions an Octo server lists in getOpenSubsonicExtensions when it supports them.
 const val OCTO_TOP_SONGS = "octoTopSongs"
 const val OCTO_STATIONS = "octoStations"
+const val OCTO_SONG_FIX = "octoSongFix"
 const val OCTO_RADIO_FOLLOW_UP = "octoRadioFollowUp"
 const val OCTO_TRANSCODE_OFFSET = "transcodeOffset"
 
@@ -137,6 +138,16 @@ class OctoClient(
         return builder.apply { appendCredentials() }.buildString()
     }
 
+    /**
+     * The bitrate cap a stream address from [streamUrl] asks this server for; 0 for the original file, null when the
+     * address is not one of this server's streams.
+     */
+    fun streamMaxBitRate(address: String): Int? {
+        if (!address.startsWith(baseUrl.trimEnd('/') + "/rest/stream")) return null
+        val builder = runCatching { URLBuilder(address) }.getOrNull() ?: return null
+        return builder.parameters["maxBitRate"]?.toIntOrNull() ?: 0
+    }
+
     /** Octo streams library files and songs it found online alike; `maxBitRate` 0 asks for the original file. */
     fun streamUrl(
         id: String,
@@ -209,12 +220,18 @@ class OctoClient(
             }
         val text =
             statement.execute { response ->
-                if (!response.status.isSuccess()) throw OctoException(0, "HTTP ${response.status.value}")
+                if (!response.status.isSuccess()) {
+                    throw OctoException(
+                        0,
+                        "HTTP ${response.status.value}",
+                        httpStatus = response.status.value,
+                    )
+                }
                 response.bodyAsTextLimited(OCTO_RESPONSE_LIMIT) ?: throw OctoException(0, "Response too large")
             }
         val body =
             runCatching { json.parseToJsonElement(text).jsonObject["subsonic-response"]?.jsonObject }.getOrNull()
-                ?: throw OctoException(0, "Not a Subsonic server")
+                ?: throw OctoException(0, "Not a Subsonic server", isNotMusicServer = true)
         if (body["status"]?.jsonPrimitive?.contentOrNull != "ok") {
             val error = body["error"]?.let { json.decodeFromJsonElement<OctoError>(it) } ?: OctoError()
             throw OctoException(error.code, error.message)
@@ -412,6 +429,42 @@ class OctoClient(
             listOf("search" to search, "copy" to copy, "anyway" to "$anyway"),
             "pick",
             OctoPick.serializer(),
+        )
+
+    /** What Fix this song can do for a song: replace it, ask the owner, or put back the copy from before a swap. */
+    suspend fun songFixOptions(id: String): OctoSongFixOptions =
+        require("getSongFixOptions", listOf("id" to id), "songFixOptions", OctoSongFixOptions.serializer())
+
+    /** Starts a fix: `replace` with what is wrong, `putBack`, or `requestFix` for a family member without the right. */
+    suspend fun fixSong(
+        id: String,
+        action: String,
+        issue: String? = null,
+        mismatch: String? = null,
+        note: String? = null,
+    ): OctoSongFixStatus {
+        val form =
+            buildList {
+                add("id" to id)
+                add("action" to action)
+                issue?.let { add("issue" to it) }
+                mismatch?.let { add("mismatch" to it) }
+                note?.trim()?.takeIf(String::isNotEmpty)?.let { add("note" to it) }
+            }
+        return call("fixSong", form = form)["songFix"]
+            ?.let { json.decodeFromJsonElement(OctoSongFixStatus.serializer(), it) }
+            ?: throw OctoException(70, "fixSong answered without songFix")
+    }
+
+    suspend fun songFixStatus(
+        fixId: String?,
+        songId: String,
+    ): OctoSongFixStatus =
+        require(
+            "getSongFixStatus",
+            fixId?.takeIf(String::isNotBlank)?.let { listOf("fixId" to it) } ?: listOf("id" to songId),
+            "songFix",
+            OctoSongFixStatus.serializer(),
         )
 
     /**

@@ -121,6 +121,7 @@ import com.metrolist.shared.ui.menu.artistNavigationMenuAction
 import com.metrolist.shared.ui.menu.blockArtistMenuAction
 import com.metrolist.shared.ui.menu.dislikeMenuAction
 import com.metrolist.shared.ui.menu.equalizerMenuAction
+import com.metrolist.shared.ui.menu.octoSongFixMenuAction
 import com.metrolist.shared.ui.menu.rememberDeleteUploadAction
 import com.metrolist.shared.ui.menu.songPrimaryActions
 import com.metrolist.shared.ui.menu.suggestToHostMenuAction
@@ -554,6 +555,12 @@ fun PlayerMenu(
                                                     },
                                                 description = artistName,
                                             )?.let(::add)
+                                            currentSong
+                                                ?.takeUnless { isGuest }
+                                                ?.toSongItem()
+                                                ?.let { song ->
+                                                    octoSongFixMenuAction(song, onDismiss)
+                                                }?.let(::add)
                                         },
                                 )
                             }

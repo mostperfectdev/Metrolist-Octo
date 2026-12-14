@@ -10,6 +10,7 @@ import com.metrolist.shared.generated.resources.youtube_request_failed
 import com.metrolist.shared.generated.resources.youtube_request_failed_http
 import com.metrolist.shared.model.YouTubeRequestError
 import com.metrolist.shared.octo.OctoNotConfiguredException
+import com.metrolist.shared.octo.octoProblem
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import kotlinx.io.IOException
 import org.jetbrains.compose.resources.StringResource
@@ -20,7 +21,7 @@ suspend fun Throwable.localizedPageLoadError(): String =
     if (this is OctoNotConfiguredException) {
         getString(Res.string.octo_not_configured)
     } else {
-        getString(
+        octoProblem()?.localizedText() ?: getString(
             Res.string.page_load_failed_with_error,
             (this as? InnerTubeHttpException)?.status?.toString() ?: this::class.simpleName ?: getString(Res.string.error_unknown),
         )
@@ -31,7 +32,7 @@ internal fun Throwable.toYouTubeRequestError(): YouTubeRequestError =
         is InnerTubeHttpException -> YouTubeRequestError.Http(status.value)
         is IOException, is HttpRequestTimeoutException -> YouTubeRequestError.Network
         is OctoNotConfiguredException -> YouTubeRequestError.NotConfigured
-        else -> YouTubeRequestError.Unknown
+        else -> octoProblem()?.let(YouTubeRequestError::Octo) ?: YouTubeRequestError.Unknown
     }
 
 @Composable
@@ -41,4 +42,5 @@ fun YouTubeRequestError.localizedYouTubeRequestError(networkError: StringResourc
         YouTubeRequestError.Network -> stringResource(networkError)
         YouTubeRequestError.Unknown -> stringResource(Res.string.youtube_request_failed)
         YouTubeRequestError.NotConfigured -> stringResource(Res.string.octo_not_configured)
+        is YouTubeRequestError.Octo -> problem.localized()
     }

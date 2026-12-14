@@ -48,6 +48,8 @@ import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.model.selectRadioQueueChip
 import com.metrolist.shared.octo.OctoPlaybackProblem
+import com.metrolist.shared.octo.OctoSongFix
+import com.metrolist.shared.octo.OctoSongFixed
 import com.metrolist.shared.playback.QUEUE_SOURCE_AUTO_MIX
 import com.metrolist.shared.playback.sponsorblock.observeSponsorBlockSkipping
 import com.metrolist.shared.scrobble.ScrobbleManager
@@ -1278,6 +1280,7 @@ internal class IosPlaybackController(
                 )
             }
         }
+        scope.launch { OctoSongFix.fixed.collect { reloadReplacedSong(it) } }
         scope.launch {
             var lastAudioQuality = Settings.shared.audioQuality
             snapshotFlow { Settings.shared.audioQuality }.distinctUntilChanged().collect { quality ->
@@ -3390,6 +3393,40 @@ internal class IosPlaybackController(
                 pendingPlayback.value = null
                 player.updateCastPlayback(castManager.state.value)
                 requestPlayback(song, queue.displayedItems, queue.currentIndex, position, autoplay)
+            }
+    }
+
+    // Octo swapped a song's file for a better copy: its saved audio is stale, and the song playing now loads the new
+    // copy from the server, keeping its place when the server asks.
+    private suspend fun reloadReplacedSong(fix: OctoSongFixed) {
+        try {
+            audioStorage?.removeReplacedCache(fix.songId)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Logger.w("IosPlaybackController", "Replaced audio removal failed id=${fix.songId} type=${error::class.simpleName}")
+        }
+        if (!fix.reload || castOwnsPlayback || guestLocked || inListenTogether) return
+        val song = player.currentSong.value?.takeIf { it.id == fix.songId } ?: return
+        val playbackInstanceId = player.playbackInstance.value?.first ?: return
+        preResolveJob?.cancel()
+        preResolveKey = null
+        audioQualityReloadJob?.cancel()
+        player.cancelCrossfadeTransition()
+        audioQualityReloadJob =
+            scope.launch {
+                try {
+                    val resource = resolveAudioResource(song)
+                    currentCoroutineContext().ensureActive()
+                    if (player.playbackInstance.value?.first != playbackInstanceId || player.currentSong.value?.id != song.id) {
+                        return@launch
+                    }
+                    if (player.replacePlaybackResource(song, resource) && !fix.keepPosition) seekToAutomatic(0L)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    logIosPlaybackError("Replaced song reload failed for ${song.id}", error)
+                }
             }
     }
 

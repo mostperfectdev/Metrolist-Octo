@@ -68,6 +68,7 @@ import com.metrolist.shared.model.moveSelection
 import com.metrolist.shared.model.previewThumbnailUrl
 import com.metrolist.shared.model.selectRadioQueueChip
 import com.metrolist.shared.octo.OctoPlaybackProblem
+import com.metrolist.shared.octo.OctoSongFix
 import com.metrolist.shared.playback.DESKTOP_PRELOAD_MIN_POSITION_MS
 import com.metrolist.shared.playback.MusicPlayer
 import com.metrolist.shared.playback.MusicQueue
@@ -1433,6 +1434,15 @@ object PlayerState {
 
     init {
         scope.launch { playbackUiVisible.collect(player::setProgressUiVisible) }
+        scope.launch {
+            OctoSongFix.fixed.collect { fix ->
+                withContext(Dispatchers.IO) {
+                    DirectPlaybackCache.forget(fix.songId)
+                    SongCacheManager.removeSongsFromCache(setOf(fix.songId))
+                }
+                if (fix.reload) reloadReplacedSong(fix.songId, fix.keepPosition)
+            }
+        }
         scope.launch { playbackUiVisible.collect(DiscordRpcManager::setForeground) }
         scope.launch {
             observeSponsorBlockSkipping(
@@ -3370,6 +3380,17 @@ object PlayerState {
     }
 
     private suspend fun playbackFetchErrorMessage(error: Throwable): String = getString(octoPlaybackProblem(error).message)
+
+    // Octo swapped the playing song's file for a better copy: play it again from the server, keeping its place when asked.
+    private fun reloadReplacedSong(
+        songId: String,
+        keepPosition: Boolean,
+    ) {
+        val track = queue.currentItem()?.takeIf { it.id == songId } ?: return
+        if (castManager.state.value.isConnected || isListenTogetherGuest() || deviceConnect.isFollowing) return
+        pendingResumePosition = songId to if (keepPosition) player.currentPlaybackPositionMs() else 0L
+        playTrackInternal(track, emptyList(), startPaused = !desiredPlayback.value)
+    }
 
     internal fun playTrackInternal(
         track: SongItem,
