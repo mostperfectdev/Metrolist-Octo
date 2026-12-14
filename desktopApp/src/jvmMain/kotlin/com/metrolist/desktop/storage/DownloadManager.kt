@@ -898,6 +898,7 @@ object DownloadManager {
                                 val resource =
                                     resolvePlaybackResource(song, refresh = attempt > 1)
                                         ?: throw IOException("Failed to resolve stream URL")
+                                if (!resource.cacheable) throw IOException("Resolved audio may not be kept")
                                 downloadedResource = resource
                                 var lastProgressBytes = 0L
                                 val onProgress: (Long, Long?) -> Unit = { written, total ->

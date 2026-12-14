@@ -186,6 +186,7 @@ internal fun playbackCaptureDirectory(context: Context): File = File(context.cac
 internal fun playbackCaptureBudgetBytes(cacheSizeMb: Int): Long = if (cacheSizeMb < 0) 512L * 1024 * 1024 else cacheSizeMb * 1024L * 1024L
 
 internal fun requireDownloadableAudioResource(resource: PlaybackResource) {
+    if (!resource.cacheable) throw DownloadTransferException(IllegalArgumentException("Resolved audio may not be kept"))
     if (resource.isSabr) return
     val isHttp = resource.url.startsWith("https://", ignoreCase = true) || resource.url.startsWith("http://", ignoreCase = true)
     if (!resource.isDirectFile || !isHttp) {
