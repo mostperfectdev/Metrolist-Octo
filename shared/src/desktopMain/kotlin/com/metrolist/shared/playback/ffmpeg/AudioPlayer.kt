@@ -149,7 +149,8 @@ class AudioPlayer(
         path: String,
         headers: Map<String, String> = emptyMap(),
         startPaused: Boolean = true,
-    ): Boolean = prepareDecoder(startPaused, null) { AudioDecoder(path, headers) }
+        restartUrlAt: ((Long) -> String)? = null,
+    ): Boolean = prepareDecoder(startPaused, null) { AudioDecoder(path, headers, restartUrlAt) }
 
     internal fun prepareStream(
         inputStream: InputStream,

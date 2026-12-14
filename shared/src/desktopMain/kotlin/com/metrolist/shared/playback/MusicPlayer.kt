@@ -36,6 +36,7 @@ import com.metrolist.shared.youtube.playback.PlaybackResource
 import com.metrolist.shared.youtube.playback.sabrAudioPlaybackChunks
 import com.metrolist.shared.youtube.playback.sabrVideoPlaybackChunks
 import com.metrolist.shared.youtube.playback.toPlaybackLogDetails
+import com.metrolist.shared.youtube.playback.urlStartingAt
 import com.metrolist.shared.youtube.playback.withClientPlaybackNonce
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -2186,7 +2187,12 @@ class MusicPlayer(
             prepareStream(input, resource.maximumSabrInputSize(), startPaused)
         } ?: resource.httpRangeInputStream(song, this, state)?.let { input ->
             prepareStream(input, resource.maximumDirectInputSize(), startPaused)
-        } ?: prepareFile(resource.url, resource.headers, startPaused)
+        } ?: prepareFile(
+            resource.url,
+            resource.headers,
+            startPaused,
+            restartUrlAt = resource.timeOffsetParameter?.let { resource::urlStartingAt },
+        )
     }
 
     private fun PlaybackResource.httpRangeInputStream(

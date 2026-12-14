@@ -38,6 +38,7 @@ private const val OCTO_RESPONSE_LIMIT = 16 * 1024 * 1024
 const val OCTO_TOP_SONGS = "octoTopSongs"
 const val OCTO_STATIONS = "octoStations"
 const val OCTO_RADIO_FOLLOW_UP = "octoRadioFollowUp"
+const val OCTO_TRANSCODE_OFFSET = "transcodeOffset"
 
 // The radio follow-up waits for Octo to finish the mix, so it may take far longer than an ordinary call.
 private const val RADIO_FOLLOW_UP_TIMEOUT_MS = 45_000L
