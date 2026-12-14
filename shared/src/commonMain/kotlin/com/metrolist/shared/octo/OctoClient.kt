@@ -44,6 +44,7 @@ private const val FAVORITING_CLIENT_NAME = "Metrolist"
 // The extensions an Octo server lists in getOpenSubsonicExtensions when it supports them.
 const val OCTO_TOP_SONGS = "octoTopSongs"
 const val OCTO_STATIONS = "octoStations"
+const val OCTO_SONG_FIX = "octoSongFix"
 const val OCTO_RADIO_FOLLOW_UP = "octoRadioFollowUp"
 const val OCTO_TRANSCODE_OFFSET = "transcodeOffset"
 
@@ -412,6 +413,42 @@ class OctoClient(
             listOf("search" to search, "copy" to copy, "anyway" to "$anyway"),
             "pick",
             OctoPick.serializer(),
+        )
+
+    /** What Fix this song can do for a song: replace it, ask the owner, or put back the copy from before a swap. */
+    suspend fun songFixOptions(id: String): OctoSongFixOptions =
+        require("getSongFixOptions", listOf("id" to id), "songFixOptions", OctoSongFixOptions.serializer())
+
+    /** Starts a fix: `replace` with what is wrong, `putBack`, or `requestFix` for a family member without the right. */
+    suspend fun fixSong(
+        id: String,
+        action: String,
+        issue: String? = null,
+        mismatch: String? = null,
+        note: String? = null,
+    ): OctoSongFixStatus {
+        val form =
+            buildList {
+                add("id" to id)
+                add("action" to action)
+                issue?.let { add("issue" to it) }
+                mismatch?.let { add("mismatch" to it) }
+                note?.trim()?.takeIf(String::isNotEmpty)?.let { add("note" to it) }
+            }
+        return call("fixSong", form = form)["songFix"]
+            ?.let { json.decodeFromJsonElement(OctoSongFixStatus.serializer(), it) }
+            ?: throw OctoException(70, "fixSong answered without songFix")
+    }
+
+    suspend fun songFixStatus(
+        fixId: String?,
+        songId: String,
+    ): OctoSongFixStatus =
+        require(
+            "getSongFixStatus",
+            fixId?.takeIf(String::isNotBlank)?.let { listOf("fixId" to it) } ?: listOf("id" to songId),
+            "songFix",
+            OctoSongFixStatus.serializer(),
         )
 
     /**

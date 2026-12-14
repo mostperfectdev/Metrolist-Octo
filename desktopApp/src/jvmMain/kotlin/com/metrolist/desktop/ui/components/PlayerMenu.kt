@@ -114,6 +114,7 @@ import com.metrolist.shared.ui.menu.artistNavigationMenuAction
 import com.metrolist.shared.ui.menu.blockArtistMenuAction
 import com.metrolist.shared.ui.menu.dislikeMenuAction
 import com.metrolist.shared.ui.menu.equalizerMenuAction
+import com.metrolist.shared.ui.menu.octoSongFixMenuAction
 import com.metrolist.shared.ui.menu.rememberDeleteUploadAction
 import com.metrolist.shared.ui.menu.songPrimaryActions
 import com.metrolist.shared.ui.menu.suggestToHostMenuAction
@@ -623,6 +624,7 @@ fun PlayerMenuPanel(
                     currentTrack?.artists?.firstOrNull { it.id != null }?.let { artist ->
                         blockArtistMenuAction(onDismiss, { PlayerState.blockArtist(artist) }, artist.displayName)
                     },
+                    currentTrack?.takeUnless { isListenTogetherGuest }?.let { track -> octoSongFixMenuAction(track, onDismiss) },
                 ),
                 listOfNotNull(
                     equalizerMenuAction(onOpen = { showEqualizer = true }),

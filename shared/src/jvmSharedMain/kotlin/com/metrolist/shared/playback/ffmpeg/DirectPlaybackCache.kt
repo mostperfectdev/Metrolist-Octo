@@ -309,6 +309,18 @@ object DirectPlaybackCache {
         directory?.let(::reconcileDirectory)
     }
 
+    /** Drops every capture of [videoId], whose audio the server replaced; a capture still read stops publishing. */
+    fun forget(videoId: String) {
+        val dropped =
+            synchronized(this) {
+                captures.entries
+                    .filter { it.key.videoId == videoId }
+                    .map { it.value }
+                    .also { stale -> captures.values.removeAll(stale.toSet()) }
+            }
+        dropped.forEach(Capture::discard)
+    }
+
     // Keeps the captures that fit a new cache limit, so a limit change does not cut the song that plays off from the
     // cache. Captures no stream reads go first, and one that alone exceeds the limit goes as well.
     fun retainWithin(budgetBytes: Long) {

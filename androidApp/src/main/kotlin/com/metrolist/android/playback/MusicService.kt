@@ -121,6 +121,7 @@ import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.model.playlistOccurrenceIdentity
 import com.metrolist.shared.model.previewThumbnailUrl
+import com.metrolist.shared.octo.OctoSongFix
 import com.metrolist.shared.playback.MusicQueueEntry
 import com.metrolist.shared.playback.PauseOnMuteController
 import com.metrolist.shared.playback.PlaybackErrorContext
@@ -808,6 +809,7 @@ class MusicService :
         setupMediaSession()
         observePlaybackEvents()
         observeCastState()
+        observeOctoSongFixes()
         listeningHistory.start()
 
         playbackRestoreJob =
@@ -1042,6 +1044,21 @@ class MusicService :
             ?.map { it.address }
             ?.filterNot { it.isAnyLocalAddress || it.isLoopbackAddress || it.isMulticastAddress }
             .orEmpty()
+    }
+
+    // A song Octo swapped for a better copy: its cached audio is stale, and the song playing now reloads from the server.
+    private fun observeOctoSongFixes() {
+        serviceScope.launch {
+            OctoSongFix.fixed.collect { fix ->
+                audioCacheManager.removeReplacedCache(fix.songId)
+                if (!fix.reload || player.currentSong.value?.id != fix.songId || castManager.state.value.isConnected) return@collect
+                player.skipToQueueItem(
+                    index = player.queueState.value.currentIndex,
+                    positionMs = if (fix.keepPosition) player.getRealtimePositionMs() else 0L,
+                    resumePlayback = player.wantsPlayback,
+                )
+            }
+        }
     }
 
     private fun observeCastState() {
