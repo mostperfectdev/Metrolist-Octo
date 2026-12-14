@@ -209,6 +209,7 @@ import com.metrolist.shared.state.toggleArtistSubscription
 import com.metrolist.shared.storage.isAvailableCachedAudio
 import com.metrolist.shared.storage.isAvailableDownload
 import com.metrolist.shared.ui.OctoAddSnackbar
+import com.metrolist.shared.ui.OctoSongFixHost
 import com.metrolist.shared.ui.TokenLoginScreen
 import com.metrolist.shared.ui.YouTubeSyncSnackbar
 import com.metrolist.shared.ui.components.AccountPopupDialog
@@ -2020,6 +2021,7 @@ fun MobileApp(
 
             YouTubeSyncSnackbar(snackbarHostState)
             OctoAddSnackbar(snackbarHostState)
+            OctoSongFixHost(snackbarHostState)
             PopupVisibility(visible = YouTubeSessionState.showExpiredSessionNotice.collectAsState().value) {
                 AlertDialog(
                     onDismissRequest = YouTubeSessionState::dismissExpiredSessionNotice,

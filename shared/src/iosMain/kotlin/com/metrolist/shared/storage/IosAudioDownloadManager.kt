@@ -315,6 +315,21 @@ class IosAudioDownloadManager(
         }
     }
 
+    // The server swapped the song's file, so the cached audio and any capture of it are the copy it replaced.
+    suspend fun removeReplacedCache(songId: String) {
+        ready.await()
+        playbackCache.forget(songId)
+        withContext(Dispatchers.IO) {
+            storageMutex.withLock {
+                database
+                    .dao()
+                    .cachedAudio(songId)
+                    ?.takeIf { it.kind == KIND_CACHE }
+                    ?.let { removeStoredAudio(it) }
+            }
+        }
+    }
+
     suspend fun removeDownload(songId: String): Boolean {
         ready.await()
         val song = database.dao().getSongById(songId)?.toSongItem()

@@ -6071,4 +6071,48 @@
         <item quantity="one">Added %2$s to your library, but %1$d song could not be added</item>
         <item quantity="other">Added %2$s to your library, but %1$d songs could not be added</item>
     </plurals>
+    <!-- Translators: Fix this song asks the Octo server to find and swap in a better copy of a song in the library. -->
+    <string name="octo_fix_song">Fix this song</string>
+    <string name="octo_fix_song_description">Your server swaps in a better copy</string>
+    <string name="octo_fix_loading">Checking what can be fixed</string>
+    <string name="octo_fix_load_failed">Could not reach your Octo server</string>
+    <string name="octo_fix_unavailable">This song can't be changed from this account</string>
+    <string name="octo_fix_what_is_wrong">What's wrong with this song?</string>
+    <string name="octo_fix_issue_instrumental">Instrumental or no vocals</string>
+    <string name="octo_fix_issue_instrumental_detail">Plays the backing track instead of the vocals</string>
+    <string name="octo_fix_issue_wrong_version">Wrong version</string>
+    <string name="octo_fix_issue_wrong_version_detail">Clean edit, live recording, remix or a different song</string>
+    <string name="octo_fix_issue_quality">Glitchy, cut off or low quality</string>
+    <string name="octo_fix_issue_quality_detail">Skips, ends early or sounds rough</string>
+    <string name="octo_fix_mismatch_prompt">Which wrong version is it?</string>
+    <string name="octo_fix_mismatch_clean">Clean instead of explicit</string>
+    <string name="octo_fix_mismatch_live">Live or acoustic</string>
+    <string name="octo_fix_mismatch_remix">Remix or speed change</string>
+    <string name="octo_fix_mismatch_different">Different song</string>
+    <string name="octo_fix_replace">Find and replace</string>
+    <!-- Translators: For a family member who may not change the library; the server's owner reviews the request. -->
+    <string name="octo_fix_request">Ask the owner to fix it</string>
+    <string name="octo_fix_request_note">Note for the owner (optional)</string>
+    <string name="octo_fix_request_sent">Fix request sent. A family manager will review this song.</string>
+    <string name="octo_fix_submit_failed">Could not start the fix</string>
+    <string name="octo_fix_put_back_title">Put back the previous copy</string>
+    <string name="octo_fix_put_back">Put back</string>
+    <string name="octo_fix_put_back_default">Restores the copy from before the last swap</string>
+    <!-- Translators: %1$s describes the earlier copy, such as FLAC 16/44.1; %2$s the copy playing now. -->
+    <string name="octo_fix_put_back_was_now">Restores %1$s, replacing %2$s</string>
+    <!-- Translators: %1$s describes the earlier copy, such as FLAC 16/44.1. -->
+    <string name="octo_fix_put_back_was">Restores %1$s</string>
+    <string name="octo_fix_working">Looking for a better copy</string>
+    <!-- Translators: %1$d is the copy being checked; %2$d is how many copies were found. -->
+    <string name="octo_fix_checking_copy">Checking copy %1$d of %2$d</string>
+    <string name="octo_fix_connection_lost">Lost the connection to your server. Checking again.</string>
+    <string name="octo_fix_working_note">You can close this. Your server keeps working on it.</string>
+    <string name="octo_fix_not_found">No verified replacement found. Your original file was left untouched.</string>
+    <string name="octo_fix_failed">Could not fix this song. Your original file was left untouched.</string>
+    <!-- Translators: %1$s is the song's title. -->
+    <string name="octo_fix_replaced">Replaced %1$s</string>
+    <!-- Translators: %1$s is the song's title. -->
+    <string name="octo_fix_put_back_done">Put back the previous copy of %1$s</string>
+    <!-- Translators: %1$s is the song's title. -->
+    <string name="octo_fix_song_failed">Could not fix %1$s</string>
 </resources>

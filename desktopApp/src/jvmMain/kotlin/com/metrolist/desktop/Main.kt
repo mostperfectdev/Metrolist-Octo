@@ -230,6 +230,7 @@ import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.state.applyContentRegion
 import com.metrolist.shared.state.coreModule
 import com.metrolist.shared.ui.OctoAddSnackbar
+import com.metrolist.shared.ui.OctoSongFixHost
 import com.metrolist.shared.ui.YouTubeSyncSnackbar
 import com.metrolist.shared.ui.components.AlertDialog
 import com.metrolist.shared.ui.components.Dialog
@@ -710,6 +711,7 @@ private fun DesktopWindowScope.AppContent(
             }
             YouTubeSyncSnackbar(AppState.snackbarHostState)
             OctoAddSnackbar(AppState.snackbarHostState)
+            OctoSongFixHost(AppState.snackbarHostState)
             val snackbarScheme = rememberUpdatedState(colorScheme)
             SnackbarHost(AppState.snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter)) { data ->
                 val scheme = snackbarScheme.value

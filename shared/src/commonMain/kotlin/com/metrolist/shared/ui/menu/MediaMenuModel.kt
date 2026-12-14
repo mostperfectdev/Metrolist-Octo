@@ -216,6 +216,7 @@ fun songMediaMenuModel(
 ): MediaMenuModel {
     val unlikeLabel = stringResource(Res.string.unlike)
     val octoAddAction = octoAddMenuAction(song, onDismiss)
+    val octoSongFixAction = octoSongFixMenuAction(song, onDismiss)
     val libraryAction =
         if (octoAddAction != null) {
             octoAddAction.takeIf { showLibraryAction }
@@ -320,6 +321,7 @@ fun songMediaMenuModel(
                     download.takeIf { isPlayerMenu },
                     pinAction(isPinned, onDismiss, onTogglePin),
                     libraryAction,
+                    octoSongFixAction.takeUnless { isGuest },
                     hideAction(onDismiss, onHideFromLibrary),
                     dislikeMenuAction(isDisliked, onDismiss, onDislike),
                     blockArtistMenuAction(onDismiss, onBlockArtist),
