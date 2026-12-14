@@ -93,6 +93,8 @@ data class OctoArtist(
     val starred: String? = null,
     val isExternal: Boolean = false,
     val album: List<OctoAlbum> = emptyList(),
+    // Set while Octo is still looking up more of the artist's albums; asking again later returns a longer list.
+    val octoAlbumsPending: Boolean = false,
 )
 
 @Serializable

@@ -348,6 +348,8 @@ class YouTubeRepository(
         private const val HTTP_CONFLICT = 409
         private const val UPLOAD_PROCESSING_POLLS = 12
         private val UPLOAD_PROCESSING_POLL_INTERVAL = 10.seconds
+        private const val ARTIST_ALBUM_REFRESHES = 8
+        private val ARTIST_ALBUM_REFRESH_STEP = 1.5.seconds
         val SUPPORTED_UPLOAD_EXTENSIONS = setOf("mp3", "m4a", "wma", "flac", "ogg", "opus")
     }
 
@@ -903,6 +905,33 @@ class YouTubeRepository(
             offlineArtist(channelId).takeIf { it.sections.isNotEmpty() } ?: throw error
         }
     }
+
+    /**
+     * The artist page, then the page again each time it is read while Octo is still finding more of the artist's
+     * albums. Rereads stop when Octo has them all, after [ARTIST_ALBUM_REFRESHES] tries, or on the first failure,
+     * leaving the page last shown.
+     */
+    fun getArtistPages(channelId: String): Flow<ArtistPageResult> =
+        flow {
+            var page = getArtist(channelId)
+            emit(page)
+            var refreshes = 0
+            while (page.albumsPending && refreshes < ARTIST_ALBUM_REFRESHES) {
+                refreshes++
+                // Waits 1.5 s, 3 s, then 4.5 s between later tries.
+                delay(ARTIST_ALBUM_REFRESH_STEP * minOf(refreshes, 3))
+                page =
+                    try {
+                        BlockedContent.filterArtistPage(octo.artistWithMoreAlbums(channelId, page))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (error: Exception) {
+                        YtLogger.w(TAG, "artist album refresh failed type=${error::class.simpleName ?: "unknown"}")
+                        return@flow
+                    }
+                emit(page)
+            }
+        }
 
     @Suppress("unused")
     private suspend fun getYouTubeArtist(channelId: String): ArtistPageResult {

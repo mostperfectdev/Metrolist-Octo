@@ -43,6 +43,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -195,52 +197,70 @@ object ArtistState {
         if (artistChanged) artistSubscriptionJob?.cancel()
         artistLoadJob =
             AppState.scope.launch {
+                var loadedTracksState: MutableStateFlow<ArtistUiState>? = null
                 try {
-                    val result = withContext(Dispatchers.IO) { GlobalYouTubeRepository.instance.getArtist(id) }
-                    val subscribed =
-                        database.resolveArtistSubscribed(
-                            GlobalYouTubeRepository.instance,
-                            id,
-                            (result.sections["header"]?.firstOrNull() as? ArtistItem)?.isSubscribed == true,
-                        )
-                    if (retainedArtistId != id) return@launch
-                    unfilteredArtistData = result.sections
-                    artistData = markedBlockedHeader(BlockedContent.filterItemSections(unfilteredArtistData))
-                    artistSectionBrowseIds = result.sectionBrowseIds
-                    val tracksState =
-                        MutableStateFlow(
-                            ArtistUiState(
-                                unfilteredSections = result.sections,
-                                sections = artistData,
-                                sectionBrowseIds = result.sectionBrowseIds,
-                            ),
-                        )
-                    val tracksJob = Job(AppState.scope.coroutineContext[Job]).also { artistTracksJob = it }
-                    val tracksScope = CoroutineScope(AppState.scope.coroutineContext + tracksJob)
-                    artistTracksLoader =
-                        ArtistTracksLoader(id, tracksScope, tracksState).also { loader ->
-                            loader.loadItemMetadata(
-                                result.sections.values
-                                    .flatten()
-                                    .filter { it.id in metadataToReload },
-                            )
-                        }
-                    tracksScope.launch {
-                        tracksState.collect { state ->
-                            if (retainedArtistId == id) {
-                                artistTracksState = state
-                                unfilteredArtistData = state.unfilteredSections
-                                applyBlockedContentFilter()
+                    GlobalYouTubeRepository.instance
+                        .getArtistPages(id)
+                        .flowOn(Dispatchers.IO)
+                        .collect { result ->
+                            loadedTracksState?.let { state ->
+                                // Octo found more of the artist's albums after the page was first shown.
+                                if (retainedArtistId == id) {
+                                    state.update {
+                                        it.copy(
+                                            unfilteredSections = result.sections,
+                                            sections = markedBlockedHeader(BlockedContent.filterItemSections(result.sections)),
+                                        )
+                                    }
+                                }
+                                return@collect
                             }
-                        }
-                    }
-                    val header = (artistData["header"]?.firstOrNull() as? ArtistItem)
-                    subscription.applyBrowse(subscribed, subscriptionRevision)
+                            val subscribed =
+                                database.resolveArtistSubscribed(
+                                    GlobalYouTubeRepository.instance,
+                                    id,
+                                    (result.sections["header"]?.firstOrNull() as? ArtistItem)?.isSubscribed == true,
+                                )
+                            if (retainedArtistId != id) return@collect
+                            unfilteredArtistData = result.sections
+                            artistData = markedBlockedHeader(BlockedContent.filterItemSections(unfilteredArtistData))
+                            artistSectionBrowseIds = result.sectionBrowseIds
+                            val tracksState =
+                                MutableStateFlow(
+                                    ArtistUiState(
+                                        unfilteredSections = result.sections,
+                                        sections = artistData,
+                                        sectionBrowseIds = result.sectionBrowseIds,
+                                    ),
+                                ).also { loadedTracksState = it }
+                            val tracksJob = Job(AppState.scope.coroutineContext[Job]).also { artistTracksJob = it }
+                            val tracksScope = CoroutineScope(AppState.scope.coroutineContext + tracksJob)
+                            artistTracksLoader =
+                                ArtistTracksLoader(id, tracksScope, tracksState).also { loader ->
+                                    loader.loadItemMetadata(
+                                        result.sections.values
+                                            .flatten()
+                                            .filter { it.id in metadataToReload },
+                                    )
+                                }
+                            tracksScope.launch {
+                                tracksState.collect { state ->
+                                    if (retainedArtistId == id) {
+                                        artistTracksState = state
+                                        unfilteredArtistData = state.unfilteredSections
+                                        applyBlockedContentFilter()
+                                    }
+                                }
+                            }
+                            val header = (artistData["header"]?.firstOrNull() as? ArtistItem)
+                            subscription.applyBrowse(subscribed, subscriptionRevision)
 
-                    header?.title?.let { name ->
-                        loadArtistLastFmMetadata(name, header.id)
-                        loadAppleMusicArtwork(id, name)
-                    }
+                            header?.title?.let { name ->
+                                loadArtistLastFmMetadata(name, header.id)
+                                loadAppleMusicArtwork(id, name)
+                            }
+                            isArtistLoading = false
+                        }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
