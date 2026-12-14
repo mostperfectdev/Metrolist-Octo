@@ -110,7 +110,7 @@ object DirectPlaybackCache {
     ): Capture? {
         val effectiveBudget = minOf(budgetBytes, currentBudgetBytes())
         val size = resource.contentLengthBytes ?: return null
-        if (!resource.isDirectFile || !resource.url.startsWith("https://") ||
+        if (!resource.isDirectFile || resource.networkUrl == null ||
             effectiveBudget < 1024L || size !in 1024L..minOf(effectiveBudget, MAX_CAPTURE_BYTES)
         ) {
             return null
@@ -670,7 +670,7 @@ object DirectPlaybackCache {
                     Request
                         .Builder()
                         .url(resource.url)
-                        .apply { resource.headers.forEach { (name, value) -> header(name, value) } }
+                        .apply { resource.offlineRequestHeaders.forEach { (name, value) -> header(name, value) } }
                         .header("Accept", "*/*")
                         .header("Accept-Encoding", "identity")
                         .header("Range", "bytes=$start-$end")

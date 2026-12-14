@@ -922,7 +922,7 @@ object DownloadManager {
                                             resource.url,
                                             "${song.id}.source",
                                             false,
-                                            resource.headers,
+                                            resource.offlineRequestHeaders,
                                             onProgress,
                                             expectedFailureStatusCodes =
                                                 RETRYABLE_STREAM_FAILURE_STATUS_CODES.takeIf { attempt < maxRetries }.orEmpty(),

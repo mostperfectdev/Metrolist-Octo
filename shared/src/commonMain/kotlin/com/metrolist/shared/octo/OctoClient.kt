@@ -165,7 +165,7 @@ class OctoClient(
                 header(HttpHeaders.Range, "bytes=0-0")
                 header(OCTO_PURPOSE_HEADER, "scout")
             }.execute { response ->
-                if (!response.status.isSuccess()) return@execute OctoStreamProbe(null, null)
+                if (!response.status.isSuccess()) return@execute OctoStreamProbe(null, null, byteRanges = false)
                 val type =
                     response.headers[HttpHeaders.ContentType]
                         ?.substringBefore(';')
@@ -181,7 +181,7 @@ class OctoClient(
                     } else {
                         response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
                     }
-                OctoStreamProbe(type, length?.takeIf { it > 0L })
+                OctoStreamProbe(type, length?.takeIf { it > 0L }, byteRanges = response.status == HttpStatusCode.PartialContent)
             }
 
     // `form` goes in a POST body instead of the address, for values too long for a URL.
@@ -602,10 +602,17 @@ class OctoClient(
     }
 }
 
-/** What a stream address answers with: its audio type and its whole length, when the server says. */
+/**
+ * What a stream address answers with: its audio type, its whole length when the server says, and whether it answered
+ * the probe's byte range, so the stream can be read in parts.
+ */
 data class OctoStreamProbe(
     val mimeType: String?,
     val contentLength: Long?,
+    val byteRanges: Boolean,
 )
 
 private const val OCTO_PURPOSE_HEADER = "X-Octo-Purpose"
+
+/** Marks a stream read that saves the song for later, so Octo does not take it as the song playing. */
+val OCTO_OFFLINE_HEADERS = mapOf(OCTO_PURPOSE_HEADER to "offline")

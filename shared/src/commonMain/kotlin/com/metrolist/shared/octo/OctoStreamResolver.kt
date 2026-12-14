@@ -56,22 +56,29 @@ class OctoStreamResolver(
                 message = "No Octo server is configured.",
             )
         val maxBitRate = if (audioQuality == AudioQuality.LOW) LOW_QUALITY_BITRATE else 0
+        val url = octo.streamUrl(streamId(videoId), maxBitRate)
+        // A stream the server sends in byte ranges has a known length, so playback saves it to the song cache as it
+        // plays and pre-cache can fetch its start. A converted stream without ranges plays as one request.
+        val ranged = probe(octo, url)?.takeIf { it.byteRanges && it.contentLength != null }
         val durationSeconds = sourceSong?.duration?.takeIf { it > 0 }
         // A converted stream cannot seek by bytes until the conversion is done; restarting it at the seek point needs
         // the song's length, since the stream does not say it.
-        val seeksByTimeOffset = maxBitRate > 0 && durationSeconds != null && OCTO_TRANSCODE_OFFSET in extensions(octo)
+        val seeksByTimeOffset =
+            ranged == null && maxBitRate > 0 && durationSeconds != null && OCTO_TRANSCODE_OFFSET in extensions(octo)
         return PlaybackResource(
             videoId = videoId,
-            url = octo.streamUrl(streamId(videoId), maxBitRate),
+            url = url,
             headers = emptyMap(),
             loudnessDb = null,
             expiresAt = null,
+            contentLengthBytes = ranged?.contentLength,
+            mimeType = ranged?.mimeType,
             durationSeconds = durationSeconds,
             clientName = "octo",
             profileId = "octo-stream",
-            // Transcoded Subsonic streams have no known length, so the player must not demand bounded ranges.
-            requireBoundedRange = false,
+            requireBoundedRange = ranged != null,
             timeOffsetParameter = TIME_OFFSET_PARAMETER.takeIf { seeksByTimeOffset },
+            offlineHeaders = OCTO_OFFLINE_HEADERS,
         )
     }
 
