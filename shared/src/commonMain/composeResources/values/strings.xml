@@ -6061,6 +6061,12 @@
     <string name="octo_find_songs_close">Close search</string>
     <!-- Translators: Shown for a song the Octo server found online; adding it has the server download it into the library. -->
     <string name="octo_add_to_library_description">Your server downloads it</string>
+    <!-- Translators: Song details source for a song played from a file in the Octo server's library. -->
+    <string name="octo_source_library">Octo library</string>
+    <!-- Translators: Song details source for a song the Octo server found online and streams without a file in the library. -->
+    <string name="octo_source_found">Found online by Octo</string>
+    <!-- Translators: %1$s is where the song comes from, such as Octo library; the server converts it to a smaller stream as it plays. -->
+    <string name="octo_source_converted">%1$s, converted by the server</string>
     <string name="octo_add_waiting">Waiting to add to your library</string>
     <!-- Translators: %1$d is how far the download is, in percent; %2$s is the percent symbol. -->
     <string name="octo_add_progress">Adding to your library, %1$d%2$s</string>
