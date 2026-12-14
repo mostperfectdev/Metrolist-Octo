@@ -187,7 +187,8 @@ internal fun playbackCaptureBudgetBytes(cacheSizeMb: Int): Long = if (cacheSizeM
 
 internal fun requireDownloadableAudioResource(resource: PlaybackResource) {
     if (resource.isSabr) return
-    if (!resource.isDirectFile || !resource.url.startsWith("https://", ignoreCase = true)) {
+    val isHttp = resource.url.startsWith("https://", ignoreCase = true) || resource.url.startsWith("http://", ignoreCase = true)
+    if (!resource.isDirectFile || !isHttp) {
         throw DownloadTransferException(IllegalArgumentException("Resolved audio is not a downloadable file"))
     }
 }

@@ -17,6 +17,9 @@ import kotlinx.coroutines.CancellationException
 // The bitrate asked of the server for the Low quality setting; the server transcodes to it.
 private const val LOW_QUALITY_BITRATE = 128
 
+// The `stream` parameter that starts a converted stream at a whole second, when the server lists `transcodeOffset`.
+private const val TIME_OFFSET_PARAMETER = "timeOffset"
+
 // What a device that cannot play a song's own file gets, as in octo-player.
 private const val CAST_MP3_BITRATE = 320
 private const val CAST_MP3_TYPE = "audio/mpeg"
@@ -29,6 +32,8 @@ class OctoStreamResolver(
     private val localAudioSource: LocalAudioSource? = null,
     private val client: () -> OctoClient? = { OctoSession.client },
 ) : StreamResolver {
+    private var cachedExtensions: Pair<OctoClient, Set<String>>? = null
+
     override suspend fun resolve(
         videoId: String,
         hints: ContentHints,
@@ -40,7 +45,7 @@ class OctoStreamResolver(
         return remote(videoId, audioQuality, sourceSong)
     }
 
-    private fun remote(
+    private suspend fun remote(
         videoId: String,
         audioQuality: AudioQuality,
         sourceSong: SongItem?,
@@ -51,18 +56,29 @@ class OctoStreamResolver(
                 message = "No Octo server is configured.",
             )
         val maxBitRate = if (audioQuality == AudioQuality.LOW) LOW_QUALITY_BITRATE else 0
+        val durationSeconds = sourceSong?.duration?.takeIf { it > 0 }
+        // A converted stream cannot seek by bytes until the conversion is done; restarting it at the seek point needs
+        // the song's length, since the stream does not say it.
+        val seeksByTimeOffset = maxBitRate > 0 && durationSeconds != null && OCTO_TRANSCODE_OFFSET in extensions(octo)
         return PlaybackResource(
             videoId = videoId,
-            url = octo.streamUrl(videoId, maxBitRate),
+            url = octo.streamUrl(streamId(videoId), maxBitRate),
             headers = emptyMap(),
             loudnessDb = null,
             expiresAt = null,
-            durationSeconds = sourceSong?.duration?.takeIf { it > 0 },
+            durationSeconds = durationSeconds,
             clientName = "octo",
             profileId = "octo-stream",
             // Transcoded Subsonic streams have no known length, so the player must not demand bounded ranges.
             requireBoundedRange = false,
+            timeOffsetParameter = TIME_OFFSET_PARAMETER.takeIf { seeksByTimeOffset },
         )
+    }
+
+    private suspend fun extensions(octo: OctoClient): Set<String> {
+        cachedExtensions?.takeIf { it.first === octo }?.let { return it.second }
+        // An empty answer is how a failed call comes back, so it is asked again next time.
+        return octo.extensions().mapTo(mutableSetOf()) { it.name }.also { if (it.isNotEmpty()) cachedExtensions = octo to it }
     }
 
     /**
@@ -76,16 +92,19 @@ class OctoStreamResolver(
         accepts: (String) -> Boolean,
     ): PlaybackResource? {
         val octo = client() ?: return null
-        val original = octo.streamUrl(videoId, format = "raw")
+        val original = octo.streamUrl(streamId(videoId), format = "raw")
         val originalProbe = probe(octo, original)
         if (originalProbe?.mimeType?.let(accepts) == true && originalProbe.contentLength != null) {
             return castable(videoId, original, originalProbe, sourceSong)
         }
-        val mp3 = octo.streamUrl(videoId, maxBitRate = CAST_MP3_BITRATE, format = "mp3", estimateContentLength = true)
+        val mp3 = octo.streamUrl(streamId(videoId), maxBitRate = CAST_MP3_BITRATE, format = "mp3", estimateContentLength = true)
         val mp3Probe = probe(octo, mp3) ?: return null
         if (mp3Probe.contentLength == null || !accepts(CAST_MP3_TYPE)) return null
         return castable(videoId, mp3, mp3Probe.copy(mimeType = CAST_MP3_TYPE), sourceSong)
     }
+
+    // A found song saved before it was added plays the library copy.
+    private fun streamId(videoId: String): String = OctoAdoptions.libraryId(videoId) ?: videoId
 
     private suspend fun probe(
         octo: OctoClient,

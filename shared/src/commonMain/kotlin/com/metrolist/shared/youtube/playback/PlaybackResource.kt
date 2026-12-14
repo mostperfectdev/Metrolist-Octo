@@ -7,6 +7,7 @@ import com.metrolist.shared.api.musicvideo.CounterpartPositionMap
 import com.metrolist.shared.model.MUSIC_VIDEO_TYPE_LIVE
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.isLive
+import io.ktor.http.URLBuilder
 import kotlin.time.Instant
 
 data class PlaybackResource(
@@ -52,6 +53,9 @@ data class PlaybackResource(
     val videoHeaders: Map<String, String>? = null,
     val videoClientName: String? = null,
     val videoProfileId: String? = null,
+    // A stream with no byte ranges that the server starts at a later whole second when this query parameter
+    // carries it; the restarted stream's timestamps begin at zero.
+    val timeOffsetParameter: String? = null,
 ) {
     val networkUrl: String?
         get() =
@@ -90,6 +94,13 @@ data class PlaybackResource(
             first.isDrc == second.isDrc && first.mimeType == second.mimeType && first.durationMs == second.durationMs &&
             (first.contentLengthBytes ?: contentLengthBytes) == (second.contentLengthBytes ?: other.contentLengthBytes)
     }
+}
+
+/** This stream's address starting at [second], for a stream that seeks through [PlaybackResource.timeOffsetParameter]. */
+fun PlaybackResource.urlStartingAt(second: Long): String {
+    val parameter = timeOffsetParameter ?: return url
+    if (second <= 0L) return url
+    return URLBuilder(url).apply { parameters[parameter] = second.toString() }.buildString()
 }
 
 /** Keeps the queue's live state in step with the resolved stream; a recording gets its finite duration back. */

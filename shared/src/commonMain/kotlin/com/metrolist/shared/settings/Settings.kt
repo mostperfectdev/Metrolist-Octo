@@ -164,6 +164,7 @@ import com.metrolist.shared.constants.MultilineSongTitlesKey
 import com.metrolist.shared.constants.MusicVideoCacheJsonKey
 import com.metrolist.shared.constants.MusicVideoPlaybackEnabledKey
 import com.metrolist.shared.constants.MusicVideoQualityKey
+import com.metrolist.shared.constants.OctoAdoptionsJsonKey
 import com.metrolist.shared.constants.OctoImportFetchKey
 import com.metrolist.shared.constants.OctoImportHandoffKey
 import com.metrolist.shared.constants.OctoImportKeepPlaylistKey
@@ -392,6 +393,12 @@ class Settings(
 
     // How far Octo's radio leans from library songs (0) toward songs never heard (100); octo-player starts at 50.
     var octoRadioDiscovery by preference(OctoRadioDiscoveryKey, 50)
+
+    // The library id of each song Octo found online and then added to the library, by the found song's id.
+    var octoAdoptionsJson by preference(OctoAdoptionsJsonKey, "{}")
+    val octoAdoptions: Map<String, String> by derivedStateOf {
+        runCatching { Json.decodeFromString<Map<String, String>>(octoAdoptionsJson) }.getOrDefault(emptyMap())
+    }
 
     private var storedAppLanguage by preference(AppLanguageKey, "SYSTEM")
     var appLanguage: String

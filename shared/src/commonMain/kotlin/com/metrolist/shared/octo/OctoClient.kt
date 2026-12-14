@@ -31,13 +31,21 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.random.Random
 
 const val OCTO_API_VERSION = "1.16.1"
-private const val OCTO_CLIENT_NAME = "Metrolist"
 private const val OCTO_RESPONSE_LIMIT = 16 * 1024 * 1024
+
+// Octo gives the apps that name themselves Octo plain covers for songs it found online, since they badge those songs
+// themselves, and streams such a song from a lossless copy it already holds instead of from YouTube.
+private const val OCTO_CLIENT_NAME = "Octo"
+
+// Octo takes a star from its own apps as "add to the library" only. Metrolist's like and save also mean favorite, so
+// stars go out under Metrolist's own name, which has Octo favorite the library copy and list the song as starred.
+private const val FAVORITING_CLIENT_NAME = "Metrolist"
 
 // The extensions an Octo server lists in getOpenSubsonicExtensions when it supports them.
 const val OCTO_TOP_SONGS = "octoTopSongs"
 const val OCTO_STATIONS = "octoStations"
 const val OCTO_RADIO_FOLLOW_UP = "octoRadioFollowUp"
+const val OCTO_TRANSCODE_OFFSET = "transcodeOffset"
 
 // The radio follow-up waits for Octo to finish the mix, so it may take far longer than an ordinary call.
 private const val RADIO_FOLLOW_UP_TIMEOUT_MS = 45_000L
@@ -94,13 +102,14 @@ class OctoClient(
         params: List<Pair<String, String>> = emptyList(),
         json: Boolean = true,
         signed: Boolean = true,
+        client: String = OCTO_CLIENT_NAME,
     ): String =
         URLBuilder(baseUrl)
             .apply {
                 appendPathSegments("rest", endpoint)
                 if (signed) appendCredentials()
                 parameters.append("v", OCTO_API_VERSION)
-                parameters.append("c", OCTO_CLIENT_NAME)
+                parameters.append("c", client)
                 if (json) parameters.append("f", "json")
                 params.forEach { (key, value) -> parameters.append(key, value) }
             }.buildString()
@@ -123,6 +132,8 @@ class OctoClient(
         if (!address.startsWith(coverArtPrefix)) return null
         val builder = runCatching { URLBuilder(address) }.getOrNull() ?: return null
         if (builder.parameters.contains("t") || builder.parameters.contains("apiKey")) return null
+        // Addresses stored by earlier versions name the client Metrolist, which would get the badged cover.
+        builder.parameters["c"] = OCTO_CLIENT_NAME
         return builder.apply { appendCredentials() }.buildString()
     }
 
@@ -179,10 +190,11 @@ class OctoClient(
         params: List<Pair<String, String>> = emptyList(),
         form: List<Pair<String, String>>? = null,
         timeoutMillis: Long? = null,
+        client: String = OCTO_CLIENT_NAME,
     ): JsonObject {
         val statement =
             if (form == null) {
-                http.prepareGet(url(endpoint, params)) {
+                http.prepareGet(url(endpoint, params, client = client)) {
                     timeoutMillis?.let {
                         timeout {
                             requestTimeoutMillis = it
@@ -191,7 +203,7 @@ class OctoClient(
                     }
                 }
             } else {
-                http.preparePost(url(endpoint, params)) {
+                http.preparePost(url(endpoint, params, client = client)) {
                     setBody(FormDataContent(Parameters.build { form.forEach { (key, value) -> append(key, value) } }))
                 }
             }
@@ -482,7 +494,11 @@ class OctoClient(
         albumIds: List<String> = emptyList(),
         artistIds: List<String> = emptyList(),
     ) {
-        call("star", songIds.map { "id" to it } + albumIds.map { "albumId" to it } + artistIds.map { "artistId" to it })
+        call(
+            "star",
+            songIds.map { "id" to it } + albumIds.map { "albumId" to it } + artistIds.map { "artistId" to it },
+            client = FAVORITING_CLIENT_NAME,
+        )
     }
 
     suspend fun unstar(
@@ -490,7 +506,11 @@ class OctoClient(
         albumIds: List<String> = emptyList(),
         artistIds: List<String> = emptyList(),
     ) {
-        call("unstar", songIds.map { "id" to it } + albumIds.map { "albumId" to it } + artistIds.map { "artistId" to it })
+        call(
+            "unstar",
+            songIds.map { "id" to it } + albumIds.map { "albumId" to it } + artistIds.map { "artistId" to it },
+            client = FAVORITING_CLIENT_NAME,
+        )
     }
 
     /** The listener's 1 to 5 star rating of a song, album or artist; 0 removes it. */

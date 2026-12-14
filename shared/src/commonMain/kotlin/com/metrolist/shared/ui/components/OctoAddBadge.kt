@@ -31,6 +31,7 @@ import com.metrolist.shared.generated.resources.song_not_in_library_description
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.octo.OctoAddState
 import com.metrolist.shared.octo.OctoAdds
+import com.metrolist.shared.octo.OctoAdoptions
 import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.icons.SongStatusIcons
@@ -72,7 +73,7 @@ fun octoAddStateText(state: OctoAddState): String =
 @Composable
 fun hasOctoAddBadge(song: SongItem): Boolean =
     OctoAdds.states.collectAsState().value[song.id] != null ||
-        (song.isOnline && !SongMetadataState.isInLibraryAsState(song))
+        (song.isOnline && !SongMetadataState.isInLibraryAsState(song) && !OctoAdoptions.isAdopted(song.id))
 
 /**
  * The status mark of a song Octo found online: the not-in-library mark, then while Octo adds it a progress ring,
@@ -86,7 +87,7 @@ fun OctoAddBadge(
 ) {
     val state = OctoAdds.states.collectAsState().value[song.id]
     if (state == null) {
-        if (!song.isOnline || SongMetadataState.isInLibraryAsState(song)) return
+        if (!song.isOnline || SongMetadataState.isInLibraryAsState(song) || OctoAdoptions.isAdopted(song.id)) return
         Icon(
             imageVector = SongStatusIcons.Online,
             contentDescription = stringResource(Res.string.song_not_in_library_description),
