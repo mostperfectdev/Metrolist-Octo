@@ -5938,6 +5938,15 @@
     <string name="octo_connected_as">Connected to %1$s as %2$s</string>
     <string name="octo_not_connected">Not connected. Enter the address, username and password, then connect.</string>
     <string name="octo_connect_failed">Could not connect: %1$s</string>
+    <string name="octo_error_unreachable">Could not reach your Octo server. Check your connection and the server address.</string>
+    <string name="octo_error_sign_in">Your Octo server no longer accepts your sign-in. Sign in again in Settings, Content.</string>
+    <string name="octo_error_wrong_password">The username or password is wrong.</string>
+    <string name="octo_error_not_server">This address does not answer as a music server. Check the address and its port.</string>
+    <string name="octo_error_unavailable">Your Octo server is not answering right now. It may be restarting, so try again in a moment.</string>
+    <!-- Translators: %1$d is the HTTP status code. -->
+    <string name="octo_error_http">Your Octo server could not complete the request (HTTP %1$d). Try again later.</string>
+    <!-- Translators: %1$s is the error message the Octo server sent, in the server's own words. -->
+    <string name="octo_error_server_said">Your Octo server said: %1$s</string>
     <string name="onboarding_octo_server_description">Connect the Octo server your music comes from. You can also do this later in Settings, Content.</string>
     <string name="octo_password_needed">Enter the password to connect.</string>
     <string name="octo_not_configured">Connect your Octo server in Settings, Content, to browse and play music.</string>
