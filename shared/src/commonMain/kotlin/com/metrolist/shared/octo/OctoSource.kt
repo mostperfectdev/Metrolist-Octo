@@ -147,6 +147,16 @@ class OctoSource(
             null
         }
 
+    // The listener's Library songs only switch leaves out what Octo found online; a found song already added stays.
+    private val libraryOnly: Boolean get() = Settings.shared.octoLibraryOnly
+
+    private fun List<OctoSong>.listedSongs(): List<OctoSong> =
+        if (libraryOnly) filter { !it.isExternal || OctoAdoptions.libraryId(it.id) != null } else this
+
+    private fun List<OctoAlbum>.listedAlbums(): List<OctoAlbum> = if (libraryOnly) filterNot { it.isExternal } else this
+
+    private fun List<OctoArtist>.listedArtists(): List<OctoArtist> = if (libraryOnly) filterNot { it.isExternal } else this
+
     suspend fun home(): HomePageData =
         coroutineScope {
             val octo = client()
@@ -159,7 +169,11 @@ class OctoSource(
                         val chart = octo.topChart(30)
                         HomeSection(
                             title = chart.name?.takeIf(String::isNotBlank) ?: getString(Res.string.charts),
-                            items = chart.entry.mapNotNull { it.song }.map(octo::toSongItem),
+                            items =
+                                chart.entry
+                                    .mapNotNull { it.song }
+                                    .listedSongs()
+                                    .map(octo::toSongItem),
                             isListStyle = true,
                             numItemsPerColumn = 4,
                         )
@@ -170,7 +184,7 @@ class OctoSource(
                     optional {
                         HomeSection(
                             title = getString(Res.string.quick_picks),
-                            items = octo.randomSongs(20).map(octo::toSongItem),
+                            items = octo.randomSongs(20).listedSongs().map(octo::toSongItem),
                             isListStyle = true,
                             numItemsPerColumn = 4,
                         )
@@ -181,7 +195,13 @@ class OctoSource(
                 title: String,
                 type: String,
                 browseId: String? = null,
-            ) = optional { HomeSection(title = title, items = octo.albumList(type, 20).map(octo::toAlbumItem), browseId = browseId) }
+            ) = optional {
+                HomeSection(
+                    title = title,
+                    items = octo.albumList(type, 20).listedAlbums().map(octo::toAlbumItem),
+                    browseId = browseId,
+                )
+            }
 
             val genres =
                 async {
@@ -207,7 +227,12 @@ class OctoSource(
                     optional {
                         HomeSection(
                             title = getString(Res.string.octo_favorite_albums),
-                            items = octo.starred().album.map(octo::toAlbumItem),
+                            items =
+                                octo
+                                    .starred()
+                                    .album
+                                    .listedAlbums()
+                                    .map(octo::toAlbumItem),
                             browseId = octoLibraryShelf(LIBRARY_SHELF_STARRED),
                         )
                     }
@@ -258,7 +283,9 @@ class OctoSource(
         val octo = client()
         val type = browseId.removePrefix(OCTO_LIBRARY_SHELF_PREFIX)
         val albums = if (type == LIBRARY_SHELF_STARRED) octo.starred().album else octo.albumList(type, LIBRARY_SHELF_SIZE)
-        return BrowsePageData(sections = listOf(HomeSection(title = "", items = albums.map(octo::toAlbumItem), hasTitle = false)))
+        return BrowsePageData(
+            sections = listOf(HomeSection(title = "", items = albums.listedAlbums().map(octo::toAlbumItem), hasTitle = false)),
+        )
     }
 
     /** Every genre on the server, as cards that open [genre]. */
@@ -281,11 +308,11 @@ class OctoSource(
                     listOf(
                         HomeSection(
                             title = getString(Res.string.songs),
-                            items = songs.await().map(octo::toSongItem),
+                            items = songs.await().listedSongs().map(octo::toSongItem),
                             isListStyle = true,
                             numItemsPerColumn = 4,
                         ),
-                        HomeSection(title = getString(Res.string.albums), items = albums.await().map(octo::toAlbumItem)),
+                        HomeSection(title = getString(Res.string.albums), items = albums.await().listedAlbums().map(octo::toAlbumItem)),
                     ).filter { it.items.isNotEmpty() },
             )
         }
@@ -293,9 +320,9 @@ class OctoSource(
     suspend fun searchSummary(query: String): SearchSummaryPage {
         val octo = client()
         val result = octo.search(query, artistCount = 10, albumCount = 10, songCount = 20)
-        val songs = result.song.map(octo::toSongItem)
-        val albums = result.album.map(octo::toAlbumItem)
-        val artists = result.artist.map { octo.toArtistItem(it) }
+        val songs = result.song.listedSongs().map(octo::toSongItem)
+        val albums = result.album.listedAlbums().map(octo::toAlbumItem)
+        val artists = result.artist.listedArtists().map { octo.toArtistItem(it) }
         val playlists = matchingPlaylists(octo, query)
         return SearchSummaryPage(
             listOf(
@@ -317,22 +344,29 @@ class OctoSource(
         val octo = client()
         val offset = continuation?.removePrefix(SEARCH_CONTINUATION_PREFIX)?.toIntOrNull() ?: 0
 
-        fun page(items: List<YTItem>): SearchResultPage =
+        // Whether more pages follow depends on what the server sent, before Library songs only took any out.
+        fun page(
+            items: List<YTItem>,
+            sent: Int = items.size,
+        ): SearchResultPage =
             SearchResultPage(
                 items = items,
-                continuation = "$SEARCH_CONTINUATION_PREFIX${offset + SEARCH_PAGE_SIZE}".takeIf { items.size >= SEARCH_PAGE_SIZE },
+                continuation = "$SEARCH_CONTINUATION_PREFIX${offset + SEARCH_PAGE_SIZE}".takeIf { sent >= SEARCH_PAGE_SIZE },
             )
         return when (filter) {
             SearchFilter.SONG -> {
-                page(octo.search(query, 0, 0, SEARCH_PAGE_SIZE, songOffset = offset).song.map(octo::toSongItem))
+                val songs = octo.search(query, 0, 0, SEARCH_PAGE_SIZE, songOffset = offset).song
+                page(songs.listedSongs().map(octo::toSongItem), songs.size)
             }
 
             SearchFilter.ALBUM -> {
-                page(octo.search(query, 0, SEARCH_PAGE_SIZE, 0, albumOffset = offset).album.map(octo::toAlbumItem))
+                val albums = octo.search(query, 0, SEARCH_PAGE_SIZE, 0, albumOffset = offset).album
+                page(albums.listedAlbums().map(octo::toAlbumItem), albums.size)
             }
 
             SearchFilter.ARTIST -> {
-                page(octo.search(query, SEARCH_PAGE_SIZE, 0, 0, artistOffset = offset).artist.map { octo.toArtistItem(it) })
+                val artists = octo.search(query, SEARCH_PAGE_SIZE, 0, 0, artistOffset = offset).artist
+                page(artists.listedArtists().map { octo.toArtistItem(it) }, artists.size)
             }
 
             SearchFilter.FEATURED_PLAYLIST, SearchFilter.COMMUNITY_PLAYLIST -> {
@@ -360,7 +394,10 @@ class OctoSource(
 
     suspend fun searchSuggestions(query: String): SearchSuggestions {
         val octo = client()
-        val result = octo.search(query, artistCount = 3, albumCount = 3, songCount = 5)
+        val result =
+            octo.search(query, artistCount = 3, albumCount = 3, songCount = 5).let {
+                it.copy(artist = it.artist.listedArtists(), album = it.album.listedAlbums(), song = it.song.listedSongs())
+            }
         val queries =
             (result.song.map { it.title } + result.artist.map { it.name } + result.album.map { it.name })
                 .filter { it.isNotBlank() }
@@ -375,7 +412,7 @@ class OctoSource(
         val album = octo.album(OctoIds.albumId(albumId))
         val item = octo.toAlbumItem(album)
         val songs =
-            album.song.map { song ->
+            album.song.listedSongs().map { song ->
                 octo.toSongItem(song).let { mapped ->
                     mapped.copy(
                         album = mapped.album ?: AlbumTiny(item.id, item.title),
@@ -393,6 +430,7 @@ class OctoSource(
                             .artist(artistId)
                             .album
                             .filter { it.id != album.id }
+                            .listedAlbums()
                             .map(octo::toAlbumItem)
                     }
                 }.orEmpty()
@@ -421,6 +459,7 @@ class OctoSource(
             sections["header"] = listOf(header)
             topSongs
                 .await()
+                .listedSongs()
                 .map(octo::toSongItem)
                 .takeIf { it.isNotEmpty() }
                 ?.let { sections[getString(Res.string.top_tracks)] = it }
@@ -428,10 +467,12 @@ class OctoSource(
                 .takeIf { it.isNotEmpty() }
                 ?.let { sections[getString(Res.string.albums)] = it }
             artistInfo.similarArtist
+                .listedArtists()
                 .map { octo.toArtistItem(it) }
                 .takeIf { it.isNotEmpty() }
                 ?.let { sections[getString(Res.string.octo_similar_artists)] = it }
-            ArtistPageResult(sections, albumsPending = artist.octoAlbumsPending)
+            // Albums Octo is still finding are ones it found online, which Library songs only leaves out anyway.
+            ArtistPageResult(sections, albumsPending = artist.octoAlbumsPending && !libraryOnly)
         }
 
     /** [page] with the artist's Albums section read again, for a page Octo was still finding albums for. */
@@ -462,6 +503,7 @@ class OctoSource(
         artist: OctoArtist,
     ): List<YTItem> =
         artist.album
+            .listedAlbums()
             .sortedByDescending { it.year ?: 0 }
             .map(octo::toAlbumItem)
 
@@ -470,9 +512,11 @@ class OctoSource(
         val artist = octo.artist(OctoIds.artistId(artistId))
         return coroutineScope {
             artist.album
+                .listedAlbums()
                 .map { album -> async { optional { octo.album(album.id).song }.orEmpty() } }
                 .awaitAll()
                 .flatten()
+                .listedSongs()
                 .map(octo::toSongItem)
         }
     }
@@ -508,7 +552,7 @@ class OctoSource(
     ): List<SongItem> {
         val stationId = continuation.removePrefix(STATION_CONTINUATION_PREFIX)
         val octo = client()
-        return octo.stationSongs(stationId, STATION_PAGE_SIZE, loadedIds).mapIndexed { index, song ->
+        return octo.stationSongs(stationId, STATION_PAGE_SIZE, loadedIds).listedSongs().mapIndexed { index, song ->
             val position = loadedIds.size + index
             octo.toSongItem(song).copy(playlistSetVideoId = "$PLAYLIST_ENTRY_PREFIX$position", playlistAddedOrder = position)
         }
@@ -621,7 +665,7 @@ class OctoSource(
                     OctoRadioStart(octo.similarSongs(songId, RADIO_PAGE_SIZE, level))
                 }
             val first = start.song.filter { it.id != songId }
-            val songs = (listOfNotNull(seed.await()) + first).map(octo::toSongItem)
+            val songs = (listOfNotNull(seed.await()) + first.listedSongs()).map(octo::toSongItem)
             val chips = if (supported) discoveryChips(level) else emptyList()
             val token = start.followUp?.trim()?.takeIf(String::isNotEmpty)
             if (token == null) return@coroutineScope RadioQueuePage(songs, chips, radioContinuation(songId, first))
@@ -707,7 +751,11 @@ class OctoSource(
         if (seedId == null) return RadioQueuePage(emptyList(), chips = emptyList())
         val octo = client()
         val similar = octo.similarSongs(seedId, RADIO_PAGE_SIZE, Settings.shared.octoRadioDiscovery).filter { it.id != seedId }
-        return RadioQueuePage(similar.map(octo::toSongItem), chips = emptyList(), continuation = radioContinuation(seedId, similar))
+        return RadioQueuePage(
+            similar.listedSongs().map(octo::toSongItem),
+            chips = emptyList(),
+            continuation = radioContinuation(seedId, similar),
+        )
     }
 
     private suspend fun handOverRadioRest(handOver: String): RadioQueuePage {
@@ -722,7 +770,7 @@ class OctoSource(
                 ?: octo.similarSongs(seedId, RADIO_PAGE_SIZE, Settings.shared.octoRadioDiscovery).filter { it.id != seedId }
         // A radio with nothing after its first part keeps going from its seed.
         val continuation = radioContinuation(seedId, rest) ?: "$RADIO_CONTINUATION_PREFIX$seedId"
-        return RadioQueuePage(rest.map(octo::toSongItem), chips = emptyList(), continuation = continuation)
+        return RadioQueuePage(rest.listedSongs().map(octo::toSongItem), chips = emptyList(), continuation = continuation)
     }
 
     private fun radioContinuation(
@@ -738,9 +786,10 @@ class OctoSource(
             optional {
                 if (OCTO_TOP_SONGS in extensions(octo)) octo.artistTopSongs(artist.name, id) else octo.topSongs(artist.name, id)
             }.orEmpty()
-        val seed = top.firstOrNull() ?: return emptyList()
+        val seed = top.listedSongs().firstOrNull() ?: return emptyList()
         return (listOf(seed) + octo.similarSongs(seed.id, 50, Settings.shared.octoRadioDiscovery))
             .distinctBy { it.id }
+            .listedSongs()
             .map(octo::toSongItem)
     }
 

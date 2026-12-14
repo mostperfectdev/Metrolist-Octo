@@ -138,5 +138,11 @@ internal fun SettingsPageRegistryBuilder.octoServerGroup() {
                 state = OctoConnectState.Idle
             }
         }
+        switch(
+            id = "octoLibraryOnly",
+            title = stringResource(Res.string.octo_library_only),
+            description = stringResource(Res.string.octo_library_only_description),
+            checked = settings.octoLibraryOnly,
+        ) { settings.octoLibraryOnly = it }
     }
 }

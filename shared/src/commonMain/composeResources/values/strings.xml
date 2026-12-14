@@ -5947,6 +5947,9 @@
     <string name="octo_error_http">Your Octo server could not complete the request (HTTP %1$d). Try again later.</string>
     <!-- Translators: %1$s is the error message the Octo server sent, in the server's own words. -->
     <string name="octo_error_server_said">Your Octo server said: %1$s</string>
+    <!-- Translators: A switch that hides songs the Octo server found online but that are not files in the library. -->
+    <string name="octo_library_only">Library songs only</string>
+    <string name="octo_library_only_description">Leave songs found online out of albums, artists, search and radio</string>
     <string name="onboarding_octo_server_description">Connect the Octo server your music comes from. You can also do this later in Settings, Content.</string>
     <string name="octo_password_needed">Enter the password to connect.</string>
     <string name="octo_not_configured">Connect your Octo server in Settings, Content, to browse and play music.</string>
