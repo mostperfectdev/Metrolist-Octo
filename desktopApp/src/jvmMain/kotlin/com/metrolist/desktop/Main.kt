@@ -1574,7 +1574,8 @@ private fun runDesktopApp(args: Array<String>) {
             }
         }
 
-        val appTitle = if (BuildConfig.DEBUG) "Metrolist Debug" else "Metrolist"
+        val appName = stringResource(Res.string.app_name)
+        val appTitle = if (BuildConfig.DEBUG) "$appName Debug" else appName
         val windowTitle =
             if (backendReady) {
                 PlayerState.currentTrack?.takeIf { it.title.isNotBlank() }?.let { track ->
