@@ -83,7 +83,7 @@ fun UpdatesSettingsScreen(colorScheme: ColorScheme) {
     val progress by DesktopUpdateManager.downloadProgress.collectAsState()
     val pending = UiState.availableUpdate
     val busy = UiState.isCheckingForUpdates || UiState.isDownloadingUpdate || UiState.updateManagerStarted
-    val nightlyBuilds = followsNightlyUpdates(Settings.shared.updateChannel, BuildConfig.APP_VERSION)
+    val nightlyBuilds = followsNightlyUpdates(Settings.shared.updateChannel)
 
     LaunchedEffect(Unit) {
         if (!UiState.hasCheckedForUpdates) AppState.checkForUpdates()
