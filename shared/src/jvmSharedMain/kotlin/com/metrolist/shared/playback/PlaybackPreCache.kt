@@ -13,6 +13,9 @@ const val PLAYBACK_PRE_CACHE_DELAY_MS = 1_500L
 const val PLAYBACK_PRE_CACHE_BYTES = 1_048_576L
 const val PLAYBACK_FORWARD_PRE_CACHE_COUNT = 2
 
+// Each song the music server found online costs it a search to fetch, so pre-cache takes at most this many ahead.
+const val PLAYBACK_FORWARD_PRE_CACHE_FOUND_SONGS = 1
+
 object PlaybackPreCache {
     suspend fun prefetch(
         resource: PlaybackResource,
@@ -28,7 +31,7 @@ object PlaybackPreCache {
         if (resource.isSabr) {
             return if (allowSabr) prefetchSabr(resource, directory, budgetBytes, audioQuality, currentBudgetBytes) else false
         }
-        if (!resource.isDirectFile || !resource.url.startsWith("https://")) return false
+        if (!resource.isDirectFile || resource.networkUrl == null) return false
         val mediaSize = resource.contentLengthBytes?.takeIf { it > 0L } ?: return false
         val capture =
             DirectPlaybackCache.begin(
@@ -43,7 +46,7 @@ object PlaybackPreCache {
             try {
                 HttpRangeInputStream(
                     url = resource.url,
-                    requestHeaders = resource.headers,
+                    requestHeaders = resource.offlineRequestHeaders,
                     mediaSize = mediaSize,
                     chunkSize = PLAYBACK_PRE_CACHE_BYTES.toInt(),
                     initialChunkSize = PLAYBACK_PRE_CACHE_BYTES.toInt(),

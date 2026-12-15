@@ -56,9 +56,16 @@ data class PlaybackResource(
     // A stream with no byte ranges that the server starts at a later whole second when this query parameter
     // carries it; the restarted stream's timestamps begin at zero.
     val timeOffsetParameter: String? = null,
+    // Added to requests that fetch the stream to keep rather than to play it now: pre-cache, cache completion and
+    // downloads.
+    val offlineHeaders: Map<String, String> = emptyMap(),
     // False for audio that must not be kept on the device, such as a song an Octo server streams but does not save.
     val cacheable: Boolean = true,
 ) {
+    /** The headers for a request that fetches this stream to keep it. */
+    val offlineRequestHeaders: Map<String, String>
+        get() = headers + offlineHeaders
+
     val networkUrl: String?
         get() =
             (sabrBootstrap?.serverAbrStreamingUrl ?: url).takeIf {
