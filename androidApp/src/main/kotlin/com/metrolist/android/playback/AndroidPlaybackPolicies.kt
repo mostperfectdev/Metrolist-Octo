@@ -76,6 +76,7 @@ import com.metrolist.shared.model.previewThumbnailUrl
 import com.metrolist.shared.model.withDownloadsPlayable
 import com.metrolist.shared.playback.MusicQueue
 import com.metrolist.shared.playback.MusicQueueSnapshot
+import com.metrolist.shared.playback.PLAYBACK_FORWARD_PRE_CACHE_FOUND_SONGS
 import com.metrolist.shared.playback.PlaybackCrossfadeState
 import com.metrolist.shared.playback.PlaybackFailure
 import com.metrolist.shared.playback.PlaybackFailureCategory
@@ -305,13 +306,16 @@ internal fun upcomingPreCacheSongs(
     }
     val currentId = queue[currentIndex].id
     val seenIds = mutableSetOf(currentId)
+    var foundSongs = 0
     return buildList(maxCount) {
         var cursor = currentIndex
         repeat(maxCount) {
             val nextIndex = nextQueuedIndex(queue.size, cursor, repeatMode, hasMore) ?: return@buildList
             val song = queue[nextIndex]
             cursor = nextIndex
+            if (song.isOnline && foundSongs >= PLAYBACK_FORWARD_PRE_CACHE_FOUND_SONGS) return@repeat
             if (!song.isLocal && !song.id.startsWith("local_") && !song.isUnavailable && seenIds.add(song.id)) {
+                if (song.isOnline) foundSongs++
                 add(song)
             }
         }
