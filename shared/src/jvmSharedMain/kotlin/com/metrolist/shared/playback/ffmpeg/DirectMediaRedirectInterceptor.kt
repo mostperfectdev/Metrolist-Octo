@@ -1,6 +1,8 @@
 package com.metrolist.shared.playback.ffmpeg
 
+import com.metrolist.shared.octo.OctoSession
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.Response
 import java.io.IOException
@@ -8,6 +10,9 @@ import java.io.IOException
 internal object DirectMediaRedirectInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         var request = chain.request()
+        // The connected Octo server's streams are fetched as they are, without following redirects, as the cast relay
+        // fetches them; the server is user-configured and often on a home network.
+        if (isOctoStreamEndpoint(request.url)) return chain.proceed(request)
         repeat(6) {
             val url = request.url
             if (!isTrustedDirectMediaEndpoint(url)) {
@@ -30,3 +35,10 @@ internal fun isTrustedDirectMediaEndpoint(url: HttpUrl): Boolean =
                 url.host == "youtube.com" || url.host.endsWith(".youtube.com")
         ) &&
         url.encodedPath == "/videoplayback"
+
+// Compared as parsed addresses, since OkHttp writes a host or port differently from the address the listener typed.
+private fun isOctoStreamEndpoint(url: HttpUrl): Boolean {
+    val server = OctoSession.client?.baseUrl?.toHttpUrlOrNull() ?: return false
+    return url.scheme == server.scheme && url.host == server.host && url.port == server.port &&
+        url.encodedPath == server.encodedPath.trimEnd('/') + "/rest/stream"
+}
