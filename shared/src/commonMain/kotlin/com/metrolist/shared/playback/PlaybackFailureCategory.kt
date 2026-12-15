@@ -47,11 +47,10 @@ fun playbackFailureCategoryFromSabr(kind: SabrFailureKind?): PlaybackFailureCate
     }
 
 object PlaybackFailureClassifier {
+    // Octo streams are signed with the account, not a token that expires, so a fresh URL is the same URL.
     fun fromHttpStatus(status: Int): PlaybackFailureCategory =
         when (status) {
-            401, 407 -> PlaybackFailureCategory.TOKEN
-            403 -> PlaybackFailureCategory.CDN_FORBIDDEN
-            404, 410 -> PlaybackFailureCategory.URL_EXPIRED
+            401, 403, 404, 407, 410 -> PlaybackFailureCategory.UNAVAILABLE
             408 -> PlaybackFailureCategory.TIMEOUT
             425 -> PlaybackFailureCategory.NETWORK
             429 -> PlaybackFailureCategory.RATE_LIMIT

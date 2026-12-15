@@ -47,6 +47,7 @@ import com.metrolist.shared.model.isNonMusicalVideo
 import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.model.selectRadioQueueChip
+import com.metrolist.shared.octo.OctoPlaybackProblem
 import com.metrolist.shared.octo.OctoSongFix
 import com.metrolist.shared.octo.OctoSongFixed
 import com.metrolist.shared.playback.QUEUE_SOURCE_AUTO_MIX
@@ -1855,8 +1856,11 @@ internal class IosPlaybackController(
         wantedPlayback: Boolean,
         category: PlaybackFailureCategory,
     ) {
+        val song = pendingPlayback.value?.song ?: player.currentSong.value
+        // AVPlayer reports no HTTP status, so the reason comes from the category alone.
+        val problem = OctoPlaybackProblem.of(error = null, song = song, httpStatus = null, category = category)
         val advance =
-            !guestLocked &&
+            !guestLocked && problem.skippable &&
                 shouldSkipAfterPlaybackFailure(
                     Settings.shared.autoSkipNextOnError,
                     wantedPlayback,
@@ -1870,6 +1874,7 @@ internal class IosPlaybackController(
         playbackError.value = PlaybackError.STREAM_UNAVAILABLE
         if (advance) {
             scope.launch {
+                song?.let { PlaybackSnackbarEvents.emit(problem.skippedLine(it)) }
                 if (generation == requestGeneration) skipToNextFromListenTogether(startPlaying = true)
             }
         }

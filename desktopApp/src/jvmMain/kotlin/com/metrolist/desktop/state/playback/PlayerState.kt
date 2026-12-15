@@ -13,7 +13,6 @@ import com.metrolist.desktop.deviceconnect.DesktopDeviceConnect
 import com.metrolist.desktop.playback.PlaybackErrorReporter
 import com.metrolist.desktop.state.app.AppState
 import com.metrolist.desktop.state.app.UiState
-import com.metrolist.desktop.state.auth.AuthState
 import com.metrolist.desktop.storage.DownloadManager
 import com.metrolist.desktop.storage.SongCacheManager
 import com.metrolist.desktop.utils.ComposeTrayManager
@@ -68,6 +67,7 @@ import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.model.moveSelection
 import com.metrolist.shared.model.previewThumbnailUrl
 import com.metrolist.shared.model.selectRadioQueueChip
+import com.metrolist.shared.octo.OctoPlaybackProblem
 import com.metrolist.shared.octo.OctoSongFix
 import com.metrolist.shared.playback.DESKTOP_PRELOAD_MIN_POSITION_MS
 import com.metrolist.shared.playback.MusicPlayer
@@ -124,7 +124,6 @@ import com.metrolist.shared.youtube.playback.PlaybackResource
 import com.metrolist.shared.youtube.playback.WebPoTokenHealth
 import com.metrolist.shared.youtube.playback.formatPlaybackLogDetails
 import com.metrolist.shared.youtube.playback.matchingLiveState
-import com.metrolist.shared.youtube.playback.playbackErrorResource
 import com.metrolist.shared.youtube.playback.playbackSessionIdentityFingerprint
 import com.metrolist.shared.youtube.playback.throwableDiagnostics
 import com.metrolist.shared.youtube.playback.toPlaybackLogDetails
@@ -1273,13 +1272,27 @@ object PlayerState {
         showPlayerError = true
     }
 
+    private fun octoPlaybackProblem(
+        error: Throwable?,
+        failure: PlaybackFailure? = null,
+        song: SongItem? = currentTrack,
+    ) = OctoPlaybackProblem.of(
+        error,
+        song,
+        httpStatus = error?.findPlaybackHttpStatusCode() ?: failure?.httpStatusCode,
+        category =
+            PlaybackFailureClassifier.fromThrowable(error).takeUnless { it == PlaybackFailureCategory.UNKNOWN }
+                ?: failure?.category ?: PlaybackFailureCategory.UNKNOWN,
+    )
+
     private fun handleTerminalPlaybackFailure(
+        problem: OctoPlaybackProblem,
         category: PlaybackFailureCategory,
         originalCategory: PlaybackFailureCategory = category,
     ) {
         val hasSuccessor = queue.peekNext() != null || (repeatMode == RepeatMode.ALL && queue.items.value.isNotEmpty())
         val advance =
-            hasSuccessor && !isListenTogetherGuest() && !deviceConnect.isFollowing &&
+            hasSuccessor && problem.skippable && !isListenTogetherGuest() && !deviceConnect.isFollowing &&
                 shouldSkipAfterPlaybackFailure(
                     Settings.shared.autoSkipNextOnError,
                     desiredPlayback.value,
@@ -1293,6 +1306,11 @@ object PlayerState {
         player.pause()
         isPlaybackResolving = false
         if (advance) {
+            // Moving on names the song and the reason, in place of the error dialog.
+            showPlayerError = false
+            currentTrack?.let { song ->
+                scope.launch { AppState.snackbarHostState.showSnackbar(problem.skippedLine(song)) }
+            }
             scope.launch {
                 if (isCurrentPlaybackTransition(generation)) skipNext(fromFailure = true)
             }
@@ -1336,7 +1354,7 @@ object PlayerState {
                         failure?.let { playbackFetchErrorMessage(it) } ?: getString(Res.string.playback_error_track_unavailable),
                         failure,
                     )
-                    handleTerminalPlaybackFailure(PlaybackFailureClassifier.fromThrowable(failure))
+                    handleTerminalPlaybackFailure(octoPlaybackProblem(failure), PlaybackFailureClassifier.fromThrowable(failure))
                 }
             }
         }
@@ -1533,7 +1551,7 @@ object PlayerState {
                         ) {
                             getString(Res.string.error_audio_output_unavailable)
                         } else {
-                            failure.message
+                            getString(octoPlaybackProblem(failure.cause, failure).message)
                         },
                         failure.cause,
                         failure,
@@ -1672,8 +1690,9 @@ object PlayerState {
                         }
                 val videoId = track.id
                 if (!PlaybackRecoveryPolicy.canRecover(failure)) {
-                    reportPlayerError(failure.message, failure.cause, failure)
-                    handleTerminalPlaybackFailure(failure.category)
+                    val problem = octoPlaybackProblem(failure.cause, failure, track)
+                    reportPlayerError(getString(problem.message), failure.cause, failure)
+                    handleTerminalPlaybackFailure(problem, failure.category)
                     player.finishInterruptedPlayback(failedPlaybackInstanceId, failure.playbackPositionMs)
                     return@collect
                 }
@@ -1993,7 +2012,7 @@ object PlayerState {
                                 Res.string.error_audio_output_unavailable,
                             )
                         } else {
-                            failure.message
+                            getString(octoPlaybackProblem(recoveryError, failure, track).message)
                         },
                         recoveryError,
                         failure,
@@ -2001,7 +2020,7 @@ object PlayerState {
                     if (networkFailure) interruptedNetworkPlaybackInstanceId = failedPlaybackInstanceId
                     val position = player.currentPlaybackPositionMs()
                     pendingResumePosition = videoId to position
-                    handleTerminalPlaybackFailure(category, failure.category)
+                    handleTerminalPlaybackFailure(octoPlaybackProblem(recoveryError, failure, track), category, failure.category)
                     player.finishInterruptedPlayback(failedPlaybackInstanceId, position)
                 }
             }
@@ -3364,7 +3383,7 @@ object PlayerState {
         )
     }
 
-    private suspend fun playbackFetchErrorMessage(error: Throwable): String = getString(error.playbackErrorResource(AuthState.isSignedIn))
+    private suspend fun playbackFetchErrorMessage(error: Throwable): String = getString(octoPlaybackProblem(error).message)
 
     // Octo swapped the playing song's file for a better copy: play it again from the server, keeping its place when asked.
     private fun reloadReplacedSong(
@@ -3785,7 +3804,10 @@ object PlayerState {
                                     ?: getString(Res.string.playback_error_track_unavailable),
                                 fallbackFailure,
                             )
-                            handleTerminalPlaybackFailure(PlaybackFailureClassifier.fromThrowable(fallbackFailure))
+                            handleTerminalPlaybackFailure(
+                                octoPlaybackProblem(fallbackFailure),
+                                PlaybackFailureClassifier.fromThrowable(fallbackFailure),
+                            )
                         }
                         return
                     }
@@ -3956,7 +3978,10 @@ object PlayerState {
                                     ?: getString(Res.string.playback_error_track_unavailable),
                                 resolveFailure,
                             )
-                            handleTerminalPlaybackFailure(PlaybackFailureClassifier.fromThrowable(resolveFailure))
+                            handleTerminalPlaybackFailure(
+                                octoPlaybackProblem(resolveFailure),
+                                PlaybackFailureClassifier.fromThrowable(resolveFailure),
+                            )
                         }
                         return@launch
                     }
