@@ -11,7 +11,7 @@
 
 <br>
 
-Metro Octo takes the Metrolist app and plays everything from an [Octo](https://github.com/winters27/octo) server instead of YouTube Music. Search, home, artists, albums, playlists, likes, radio and streams all come from the Octo server you connect in onboarding or in Settings, Content. Features that only work with YouTube Music are hidden.
+Metro Octo is a fork of the [Metrolist](https://github.com/MetrolistGroup/Metrolist) app that plays everything from an [Octo](https://github.com/winters27/octo) server instead of YouTube Music. Search, home, artists, albums, playlists, likes, radio and streams all come from the Octo server you connect in onboarding or in Settings, Content. Features that only work with YouTube Music are hidden.
 
 <div align="center">
 <h1>Features</h1>
