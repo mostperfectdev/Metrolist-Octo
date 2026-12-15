@@ -95,7 +95,8 @@ internal class IosPlaybackCache(
     fun acquire(resource: PlaybackResource): IosPlaybackCapture? {
         val remuxOpus = resource.isWebmOpus()
         val required = resource.requiresIosAudioCapture
-        val publish = Settings.shared.songCacheEnabled && Settings.shared.maxSongCacheSize != 0 && !resource.isSabr
+        val publish =
+            resource.cacheable && Settings.shared.songCacheEnabled && Settings.shared.maxSongCacheSize != 0 && !resource.isSabr
         if ((!publish && !required) ||
             (!resource.isSabr && (!resource.isDirectFile || !isTrustedAudioDownloadUrl(resource.url))) ||
             (!remuxOpus && !isIosPlayableAudioMimeType(resource.mimeType))

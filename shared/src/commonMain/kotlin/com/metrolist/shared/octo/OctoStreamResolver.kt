@@ -75,6 +75,8 @@ class OctoStreamResolver(
         // the song's length, since the stream does not say it.
         val seeksByTimeOffset =
             ranged == null && maxBitRate > 0 && durationSeconds != null && OCTO_TRANSCODE_OFFSET in extensions(octo)
+        // A server that streams songs found online without saving them does not want them kept on the device either.
+        val cacheable = sourceSong?.isOnline != true || OctoOutsideMusicState.refresh(octo).savesOutside
         return PlaybackResource(
             videoId = videoId,
             url = url,
@@ -89,6 +91,7 @@ class OctoStreamResolver(
             requireBoundedRange = ranged != null,
             timeOffsetParameter = TIME_OFFSET_PARAMETER.takeIf { seeksByTimeOffset },
             offlineHeaders = OCTO_OFFLINE_HEADERS,
+            cacheable = cacheable,
         )
     }
 

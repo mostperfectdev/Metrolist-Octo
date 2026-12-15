@@ -110,7 +110,7 @@ object DirectPlaybackCache {
     ): Capture? {
         val effectiveBudget = minOf(budgetBytes, currentBudgetBytes())
         val size = resource.contentLengthBytes ?: return null
-        if (!resource.isDirectFile || resource.networkUrl == null ||
+        if (!resource.cacheable || !resource.isDirectFile || resource.networkUrl == null ||
             effectiveBudget < 1024L || size !in 1024L..minOf(effectiveBudget, MAX_CAPTURE_BYTES)
         ) {
             return null

@@ -175,7 +175,7 @@ internal fun cacheableAudioResource(
     now: Instant = Clock.System.now(),
 ): PlaybackResource? =
     resource?.takeIf {
-        (it.isDirectFile || it.isSabr) && !it.isMuxedProgressive && it.profileId != CACHED_AUDIO_PROFILE_ID &&
+        it.cacheable && (it.isDirectFile || it.isSabr) && !it.isMuxedProgressive && it.profileId != CACHED_AUDIO_PROFILE_ID &&
             !it.url.startsWith("file:") &&
             (DirectPlaybackCache.hasComplete(it) || it.expiresAt?.let { expiry -> expiry > now + 60.seconds } != false)
     }
@@ -186,6 +186,7 @@ internal fun playbackCaptureDirectory(context: Context): File = File(context.cac
 internal fun playbackCaptureBudgetBytes(cacheSizeMb: Int): Long = if (cacheSizeMb < 0) 512L * 1024 * 1024 else cacheSizeMb * 1024L * 1024L
 
 internal fun requireDownloadableAudioResource(resource: PlaybackResource) {
+    if (!resource.cacheable) throw DownloadTransferException(IllegalArgumentException("Resolved audio may not be kept"))
     if (resource.isSabr) return
     val isHttp = resource.url.startsWith("https://", ignoreCase = true) || resource.url.startsWith("http://", ignoreCase = true)
     if (!resource.isDirectFile || !isHttp) {

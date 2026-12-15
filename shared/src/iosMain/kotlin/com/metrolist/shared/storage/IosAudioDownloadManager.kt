@@ -749,6 +749,7 @@ class IosAudioDownloadManager(
             val previous: CachedAudioEntity?
             var copiedCache: Pair<String?, Long>? = null
             storageMutex.withLock {
+                require(resource.cacheable) { "Resolved audio may not be kept" }
                 require(resource.isDirectFile && !resource.isSabr) { "Resolved audio is not a downloadable file" }
                 require(
                     resource.url.startsWith("https://", ignoreCase = true) || resource.url.startsWith("http://", ignoreCase = true),

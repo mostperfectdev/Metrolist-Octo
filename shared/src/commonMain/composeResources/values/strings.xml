@@ -6099,6 +6099,12 @@
     <string name="octo_add_done">Added to your library</string>
     <string name="octo_add_try_again">Try adding again</string>
     <string name="octo_add_failed">Could not add it to your library</string>
+    <!-- Translators: Shown where songs the Octo server found online could be added, when its owner set it to stream them without saving. -->
+    <string name="octo_outside_stream_only">This server plays songs found online but doesn't save them</string>
+    <!-- Translators: Shown where songs the Octo server found online could be added, when its owner turned them off. -->
+    <string name="octo_outside_off">Songs found online are off on this server</string>
+    <!-- Translators: Shown on an imported list when the Octo server does not save songs found online. -->
+    <string name="octo_import_no_save">This server doesn't save songs found online, so missing songs play from the internet</string>
     <!-- Translators: %1$s is the song's title. -->
     <string name="octo_add_song_failed">Could not add %1$s to your library</string>
     <!-- Translators: %1$s is a song's or an album's title. -->

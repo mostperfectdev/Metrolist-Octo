@@ -37,6 +37,7 @@ import com.metrolist.shared.octo.OctoFoundCopy
 import com.metrolist.shared.octo.OctoFoundSongs
 import com.metrolist.shared.octo.OctoSession
 import com.metrolist.shared.octo.OctoSource
+import com.metrolist.shared.octo.rememberOctoOutsideMusic
 import com.metrolist.shared.ui.utils.rememberFileSizeFormatter
 import com.metrolist.shared.utils.formatDuration
 import kotlinx.coroutines.CoroutineScope
@@ -211,6 +212,7 @@ internal fun SettingsPageRegistryBuilder.octoDownloadGroups() {
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val find = rememberOctoFindSongsState(source)
+    val refusal = rememberOctoOutsideMusic().refusal
 
     suspend fun reload() {
         octoAttempt { source.downloads() }.onSuccess { downloads = it }
@@ -241,7 +243,8 @@ internal fun SettingsPageRegistryBuilder.octoDownloadGroups() {
         title = stringResource(Res.string.octo_downloads_title),
         description =
             if (downloads.isEmpty()) {
-                stringResource(Res.string.octo_downloads_empty)
+                // Nothing will come while the server does not save songs found online, so say why.
+                stringResource(refusal ?: Res.string.octo_downloads_empty)
             } else {
                 stringResource(Res.string.octo_downloads_hint)
             },
@@ -258,7 +261,7 @@ internal fun SettingsPageRegistryBuilder.octoDownloadGroups() {
                 id = "octoDownload:${row.key}",
                 title = name,
                 description = row.status(),
-                enabled = !find.busy,
+                enabled = !find.busy && refusal == null,
             ) { find.start(row.songId, row.title ?: name) }
             if (row.keepAnyway) {
                 action(
@@ -326,8 +329,9 @@ internal fun OctoFindSongsSection(
 ) {
     val client by OctoSession.clientFlow.collectAsState()
     val source = remember(client) { client?.let { OctoSource() } } ?: return
+    // Fetching another copy is a download, which a server that does not save songs found online refuses.
     val available by produceState(false, source) {
-        value = octoAttempt { source.downloadsAvailable() }.getOrDefault(false)
+        value = octoAttempt { source.downloadsAvailable() && source.outsideMusic().savesOutside }.getOrDefault(false)
     }
     if (!available) return
     val find = rememberOctoFindSongsState(source)
