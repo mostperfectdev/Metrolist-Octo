@@ -102,10 +102,10 @@ jobs:
           cp "${apks[0]}" assets/Metrolist-Octo.apk
           notes="$VARIANT build of ${GITHUB_SHA:0:7} from main."
           if gh release view octo-latest > /dev/null 2>&1; then
-            gh release edit octo-latest --prerelease --latest=false --notes "$notes"
+            gh release edit octo-latest --prerelease --latest=false --title "Metro Octo (latest main)" --notes "$notes"
           else
             gh release create octo-latest --target "$GITHUB_SHA" --prerelease --latest=false \
-              --title "Metrolist Octo (latest main)" --notes "$notes"
+              --title "Metro Octo (latest main)" --notes "$notes"
           fi
           gh release upload octo-latest assets/Metrolist-Octo.apk --clobber
           # The tag never moves; apps compare the built commit with target_commitish, which GitHub stores apart from it.

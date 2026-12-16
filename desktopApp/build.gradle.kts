@@ -837,7 +837,7 @@ compose.desktop {
                 } else {
                     versionComponents.joinToString(".")
                 }
-            description = "Metrolist"
+            description = "Metro Octo"
             copyright = "© 2026 Metrolist"
             vendor = "MetrolistGroup"
 
