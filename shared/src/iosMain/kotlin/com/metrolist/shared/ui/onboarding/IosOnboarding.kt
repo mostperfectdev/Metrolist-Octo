@@ -59,7 +59,6 @@ import com.metrolist.shared.octo.OctoSession
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.settings.SettingsPlatform
 import com.metrolist.shared.ui.settings.SharedSettingsHost
-import com.metrolist.shared.utils.isCrashReportingAvailable
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -69,7 +68,6 @@ internal fun IosOnboarding(onComplete: (sendCrashReports: Boolean, login: Boolea
         buildList {
             add(OnboardingPage.WELCOME)
             add(OnboardingPage.OCTO_SERVER)
-            if (isCrashReportingAvailable()) add(OnboardingPage.CRASH_REPORTS)
             add(OnboardingPage.FINISH)
         }
     var pageIndex by rememberSaveable { mutableIntStateOf(0) }

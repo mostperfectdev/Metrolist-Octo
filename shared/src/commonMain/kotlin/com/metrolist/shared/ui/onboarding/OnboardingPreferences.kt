@@ -25,17 +25,15 @@ fun OnboardingPreferences(
     page: OnboardingPage,
     host: SharedSettingsHost,
 ) {
+    if (page == OnboardingPage.OCTO_SERVER) {
+        Column(Modifier.fillMaxWidth().padding(top = 24.dp)) { OctoServerSignIn() }
+        return
+    }
     var settingsRevision by remember { mutableIntStateOf(0) }
     var dialogItemId by remember { mutableStateOf<String?>(null) }
     val registry = rememberMetrolistSettingsRegistry(host, settingsRevision)
     val entries =
         when (page) {
-            OnboardingPage.OCTO_SERVER -> {
-                mapOf(
-                    SettingsPageId.CONTENT to setOf("octoServerAddress", "octoUsername", "octoPassword", "octoConnect", "octoSignOut"),
-                )
-            }
-
             OnboardingPage.LANGUAGE_LYRICS -> {
                 mapOf(
                     SettingsPageId.CONTENT to setOf("appLanguage"),
