@@ -118,14 +118,7 @@ internal fun SettingsPageRegistryBuilder.octoServerGroup() {
                         state = OctoConnectState.Idle
                         SongLikeState.refreshLikesFromRemoteAsync()
                     }.onFailure { error ->
-                        state =
-                            OctoConnectState.Failed(
-                                error.octoProblem()?.localizedText(signingIn = true)
-                                    ?: getString(
-                                        Res.string.octo_connect_failed,
-                                        error.message?.takeIf(String::isNotBlank) ?: error::class.simpleName.orEmpty(),
-                                    ),
-                            )
+                        state = OctoConnectState.Failed(error.octoConnectFailureText())
                     }
             }
         }
@@ -146,3 +139,10 @@ internal fun SettingsPageRegistryBuilder.octoServerGroup() {
         ) { settings.octoLibraryOnly = it }
     }
 }
+
+internal suspend fun Throwable.octoConnectFailureText(): String =
+    octoProblem()?.localizedText(signingIn = true)
+        ?: getString(
+            Res.string.octo_connect_failed,
+            message?.takeIf(String::isNotBlank) ?: this::class.simpleName.orEmpty(),
+        )

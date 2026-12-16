@@ -479,7 +479,7 @@ Android, desktop and iOS offer an opt-in **SponsorBlock (podcasts)** switch. Onl
 
 ### Sentry
 
-Only stable releases offer Sentry reporting. Builds whose app version contains `+` build metadata, including nightlies, never initialize Sentry or send crashes, ANRs, sessions or playback reports. These builds hide Sentry consent in onboarding and Privacy settings and preserve the saved consent for stable releases. Local crash logs and manual report sharing remain available.
+Only stable releases offer Sentry reporting. Builds whose app version contains `+` build metadata, including nightlies, never initialize Sentry or send crashes, ANRs, sessions or playback reports. These builds hide Sentry consent in Privacy settings and preserve the saved consent for stable releases. Metro Octo onboarding never asks for Sentry consent, so reporting stays off unless it is enabled in Privacy settings. Local crash logs and manual report sharing remain available.
 
 Android and desktop share Sentry event scrubbing, client statistics and playback error capture in `jvmSharedMain`. Sentry is a compile-only dependency there; Android debug builds keep their no-op reporting adapters and do not package the SDK. Platform adapters retain consent and release gating, Android breadcrumb deduplication and desktop local-file handling.
 

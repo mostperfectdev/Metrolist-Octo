@@ -115,9 +115,6 @@ fun DesktopOnboarding(onComplete: (sendCrashReports: Boolean, openLogin: Boolean
             buildList {
                 add(OnboardingPage.WELCOME)
                 add(OnboardingPage.OCTO_SERVER)
-                if (isCrashReportingAvailable()) add(OnboardingPage.CRASH_REPORTS)
-                add(OnboardingPage.LANGUAGE_LYRICS)
-                add(OnboardingPage.PLAYBACK)
                 add(OnboardingPage.FINISH)
             }
         }
