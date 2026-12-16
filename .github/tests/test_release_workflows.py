@@ -82,7 +82,7 @@ class ReleaseWorkflowsTest(unittest.TestCase):
                         if package.exists():
                             self.assertEqual(b'successful build output', package.read_bytes())
 
-    def test_stable_release_requires_and_checksums_ipa(self):
+    def test_stable_release_checksums_assets(self):
         script = step_script('release.yml', 'Validate and checksum release assets')
         assets = [
             'Metrolist.apk',
@@ -96,26 +96,25 @@ class ReleaseWorkflowsTest(unittest.TestCase):
             'metrolist-desktop-macos-arm64-14.0.0.dmg',
             'metrolist-desktop-macos-x64-14.0.0.dmg',
         ]
-        for include_ipa in (False, True):
-            with self.subTest(include_ipa=include_ipa), tempfile.TemporaryDirectory() as directory:
+        for missing in (None, 'Metrolist-izzy.apk'):
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as directory:
                 output = Path(directory) / 'release-assets'
                 output.mkdir()
-                (Path(directory) / 'scripts').symlink_to(ROOT / 'scripts')
-                for name in assets + (['Metrolist.ipa'] if include_ipa else []):
-                    (output / name).write_bytes(b'package')
+                for name in assets:
+                    if name != missing:
+                        (output / name).write_bytes(b'package')
                 result = subprocess.run(
                     ['bash', '-c', script], cwd=directory,
                     env={**os.environ, 'APP_VERSION': '14.0.0', 'GITHUB_REPOSITORY': 'MetrolistGroup/Metrolist'},
                     capture_output=True, text=True,
                 )
-                self.assertEqual(result.returncode == 0, include_ipa, result.stderr)
-                if include_ipa:
-                    sums = (output / 'SHA256SUMS').read_text()
-                    self.assertIn('Metrolist.ipa', sums)
-                    self.assertIn('Metrolist-with-Google-Cast.apk', sums)
-                    self.assertIn('metrolist-altstore.json', sums)
+                self.assertEqual(result.returncode == 0, missing is None, result.stderr)
+                if missing:
+                    self.assertIn(f'Missing release asset: release-assets/{missing}', result.stderr)
                 else:
-                    self.assertIn('Missing release asset: release-assets/Metrolist.ipa', result.stderr)
+                    sums = (output / 'SHA256SUMS').read_text()
+                    self.assertIn('Metrolist-with-Google-Cast.apk', sums)
+                    self.assertNotIn('Metrolist.ipa', sums)
 
 if __name__ == '__main__':
     unittest.main()

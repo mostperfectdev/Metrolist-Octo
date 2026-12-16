@@ -130,26 +130,6 @@ jobs:
       LYPRIO_BASE_URL: ${{ secrets.LYPRIO_BASE_URL }}
       LYPRIO_HMAC_KEY: ${{ secrets.LYPRIO_HMAC_KEY }}
 
-  ios:
-    needs: version
-    if: needs.version.outputs.changed == 'true'
-    uses: ./.github/workflows/reusable-ios-build.yml
-    permissions:
-      contents: read
-    with:
-      flex-scheduling: ${{ github.event_name == 'schedule' }}
-      app-version: ${{ needs.version.outputs.value }}
-      run-verification: ${{ github.event_name == 'workflow_dispatch' }}
-      build-ipa: true
-      upload-artifact: true
-      artifact-name: nightly-ios
-    secrets:
-      GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-      LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
-      LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
-      LYPRIO_BASE_URL: ${{ secrets.LYPRIO_BASE_URL }}
-      LYPRIO_HMAC_KEY: ${{ secrets.LYPRIO_HMAC_KEY }}
-
   notes:
     name: Write nightly notes
     needs: version
@@ -240,7 +220,7 @@ jobs:
 
   publish:
     name: Publish nightly prerelease
-    needs: [version, notes, android, linux, windows, macos, ios]
+    needs: [version, notes, android, linux, windows, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -276,12 +256,6 @@ jobs:
           name: desktop-macos-arm64
           path: artifacts/macos
 
-      - name: Download iOS IPA
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: nightly-ios
-          path: artifacts/ios
-
       - name: Prepare nightly assets
         shell: bash
         run: |
@@ -291,12 +265,11 @@ jobs:
           appimages=(artifacts/linux/*.AppImage)
           zips=(artifacts/windows/*.zip)
           dmgs=(artifacts/macos/*.dmg)
-          ipas=(artifacts/ios/*.ipa)
-          [[ ${#apks[@]} -eq 1 && ${#appimages[@]} -eq 1 && ${#zips[@]} -eq 1 && ${#dmgs[@]} -eq 1 && ${#ipas[@]} -eq 1 ]] || {
-            echo "Expected one signed APK, one native AppImage, one native portable ZIP, one macOS DMG and one iOS IPA" >&2
+          [[ ${#apks[@]} -eq 1 && ${#appimages[@]} -eq 1 && ${#zips[@]} -eq 1 && ${#dmgs[@]} -eq 1 ]] || {
+            echo "Expected one signed APK, one native AppImage, one native portable ZIP and one macOS DMG" >&2
             exit 1
           }
-          for file in "${apks[0]}" "${appimages[0]}" "${zips[0]}" "${dmgs[0]}" "${ipas[0]}"; do
+          for file in "${apks[0]}" "${appimages[0]}" "${zips[0]}" "${dmgs[0]}"; do
             test -s "$file" || { echo "Empty nightly asset: $file" >&2; exit 1; }
           done
           # Fixed names, so latest-nightly download links never change; the release notes carry the version.
@@ -305,7 +278,6 @@ jobs:
           cp "${appimages[0]}" nightly-assets/Metrolist-Desktop-linux-x64.AppImage
           cp "${zips[0]}" nightly-assets/Metrolist-Desktop-windows.zip
           cp "${dmgs[0]}" nightly-assets/Metrolist-Desktop-macos-arm64.dmg
-          cp "${ipas[0]}" nightly-assets/Metrolist.ipa
 
       - name: Publish nightly prerelease
         shell: bash
