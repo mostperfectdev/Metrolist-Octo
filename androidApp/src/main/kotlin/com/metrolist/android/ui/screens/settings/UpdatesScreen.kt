@@ -207,7 +207,7 @@ fun UpdatesScreen(
         }
 
     var nightlyBuilds by remember {
-        mutableStateOf(followsNightlyUpdates(AppSettings.shared.updateChannel, AppUpdateManager.currentVersion))
+        mutableStateOf(followsNightlyUpdates(AppSettings.shared.updateChannel))
     }
 
     LaunchedEffect(Unit) {

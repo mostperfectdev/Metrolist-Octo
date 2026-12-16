@@ -21,7 +21,22 @@ jobs:
     timeout-minutes: 5
     outputs:
       value: ${{ steps.variant.outputs.value }}
+      version: ${{ steps.version.outputs.value }}
     steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Add the commit as build metadata
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^appVersion=//p' gradle.properties)"
+          # The in-app updater matches the running build to octo-latest by this commit.
+          echo "value=${version%%+*}+${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+
       - name: Use a signed release build once signing secrets exist
         id: variant
         shell: bash
@@ -49,6 +64,7 @@ jobs:
       upload-artifact: true
       artifact-name: octo-android
       require-signing: ${{ needs.variant.outputs.value == 'release' }}
+      app-version: ${{ needs.variant.outputs.version }}
     secrets:
       GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
       KEYSTORE_PATH: ${{ secrets.KEYSTORE_PATH || secrets.KEYSTORE }}
@@ -92,3 +108,5 @@ jobs:
               --title "Metrolist Octo (latest main)" --notes "$notes"
           fi
           gh release upload octo-latest assets/Metrolist-Octo.apk --clobber
+          # The tag never moves; apps compare the built commit with target_commitish, which GitHub stores apart from it.
+          gh release edit octo-latest --target "$GITHUB_SHA"
