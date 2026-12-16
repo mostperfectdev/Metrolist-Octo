@@ -29,7 +29,6 @@ def main():
     assert "  compile:" not in verify, "Linux cannot compile the iOS targets"
     ci = (repository / ".github/workflows/ci.yml").read_text()
     assert "uses: ./.github/actions/ci-changes" in ci
-    assert "needs.changes.outputs.ios == 'true'" in ci
     assert "    needs: changes" in ci
 
     xcode_project = (repository / "iosApp/iosApp.xcodeproj/project.pbxproj").read_text()

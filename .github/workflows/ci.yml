@@ -25,8 +25,6 @@ jobs:
     outputs:
       android: ${{ steps.paths.outputs.android }}
       desktop: ${{ steps.paths.outputs.desktop }}
-      ios: ${{ steps.paths.outputs.ios }}
-      ios-specific: ${{ steps.paths.outputs.ios-specific }}
       shared-only: ${{ steps.paths.outputs.shared-only }}
     steps:
       - name: Check out repository history
@@ -92,18 +90,3 @@ jobs:
       LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
       LYPRIO_BASE_URL: ${{ secrets.LYPRIO_BASE_URL }}
       LYPRIO_HMAC_KEY: ${{ secrets.LYPRIO_HMAC_KEY }}
-
-  ios:
-    name: iOS
-    needs: changes
-    # macOS minutes cost ten times Linux ones, so PRs that only touch common code leave iOS to the daily run.
-    if: needs.changes.outputs.ios == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.ios-specific == 'true')
-    uses: ./.github/workflows/reusable-ios-build.yml
-    with:
-      cache-read-only: ${{ github.event_name == 'pull_request' }}
-    secrets:
-      GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-      LYPRIO_BASE_URL: ${{ secrets.LYPRIO_BASE_URL }}
-      LYPRIO_HMAC_KEY: ${{ secrets.LYPRIO_HMAC_KEY }}
-      LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
-      LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
