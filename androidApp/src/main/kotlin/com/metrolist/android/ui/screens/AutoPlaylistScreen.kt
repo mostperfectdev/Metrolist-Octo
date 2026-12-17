@@ -115,6 +115,7 @@ import com.metrolist.shared.generated.resources.edit_playlist_cover
 import com.metrolist.shared.generated.resources.episodes_for_later
 import com.metrolist.shared.generated.resources.error_unknown
 import com.metrolist.shared.generated.resources.filter_downloaded
+import com.metrolist.shared.generated.resources.library_all_songs
 import com.metrolist.shared.generated.resources.liked_songs
 import com.metrolist.shared.generated.resources.more
 import com.metrolist.shared.generated.resources.more_actions
@@ -238,6 +239,7 @@ fun AutoPlaylistScreen(
 
     val playlistTitles =
         mapOf(
+            "library" to stringResource(Res.string.library_all_songs),
             "liked" to stringResource(Res.string.liked_songs),
             "downloaded" to stringResource(Res.string.filter_downloaded),
             "top100" to stringResource(Res.string.my_top_100),
@@ -624,6 +626,14 @@ fun AutoPlaylistScreen(
                             Settings.shared.setCachedSongsOrder(cleaned)
                         }
                     }
+                    isLoading = false
+                }
+                return@LaunchedEffect
+            }
+
+            "library" -> {
+                database.dao().songsByNameAsc().collect { stored ->
+                    songs = withContext(Dispatchers.Default) { BlockedContent.filterSongs(stored.map { it.toSongItem() }) }
                     isLoading = false
                 }
                 return@LaunchedEffect

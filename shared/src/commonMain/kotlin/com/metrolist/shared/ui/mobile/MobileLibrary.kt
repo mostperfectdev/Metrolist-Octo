@@ -569,6 +569,14 @@ internal fun MobileSongCollectionScreen(
                         return@LaunchedEffect
                     } else {
                         when (type) {
+                            "library" -> {
+                                database.dao().songsByNameAsc().collect { stored ->
+                                    loadedSongs = stored.map { it.toSongItem() }
+                                    isLoading = false
+                                }
+                                return@LaunchedEffect
+                            }
+
                             "liked" -> {
                                 SongLikeState.likedSongsFlow.collect {
                                     loadedSongs = it
@@ -784,6 +792,7 @@ internal fun MobileSongCollectionScreen(
                 }
             val fallbackIcon =
                 when (type) {
+                    "library" -> MetrolistIcons.Outlined.LibraryMusic
                     "liked" -> MetrolistIcons.Filled.Favorite
                     "downloaded" -> MetrolistIcons.Outlined.Download
                     "top100" -> MetrolistIcons.AutoMirrored.Outlined.TrendingUp

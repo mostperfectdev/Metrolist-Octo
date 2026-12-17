@@ -72,6 +72,9 @@ import com.metrolist.shared.generated.resources.downloaded_songs_subtitle
 import com.metrolist.shared.generated.resources.downloaded_songs_title
 import com.metrolist.shared.generated.resources.edit_playlist_cover
 import com.metrolist.shared.generated.resources.error_occurred
+import com.metrolist.shared.generated.resources.library_all_songs
+import com.metrolist.shared.generated.resources.library_all_songs_subtitle
+import com.metrolist.shared.generated.resources.library_empty
 import com.metrolist.shared.generated.resources.liked_songs_empty
 import com.metrolist.shared.generated.resources.liked_songs_empty_hint
 import com.metrolist.shared.generated.resources.liked_songs_subtitle
@@ -134,6 +137,7 @@ import java.io.File
 @Composable
 fun LocalPlaylistScreen(type: String) {
     when (type) {
+        "library" -> LibrarySongsPlaylistScreen()
         "liked" -> LikedPlaylistScreen()
         "top100" -> TopPlaylistScreen()
         "downloaded" -> DownloadedPlaylistScreen()
@@ -141,6 +145,34 @@ fun LocalPlaylistScreen(type: String) {
         "uploaded" -> UploadedPlaylistScreen()
         else -> TopPlaylistScreen()
     }
+}
+
+@Composable
+private fun LibrarySongsPlaylistScreen() {
+    val database = remember { GlobalContext.get().get<MusicDatabase>() }
+    val songs by remember(database) {
+        database
+            .dao()
+            .songsByNameAsc()
+            .map { stored -> stored.map { it.toSongItem() } }
+    }.collectAsState(null)
+    val loaded = songs
+    if (loaded == null) {
+        val loadingNavigator = LocalNavigator.current
+        CollectionHeaderNavigation({ loadingNavigator.goBack() }) { LoadingScreen() }
+        return
+    }
+
+    LocalPlaylistLayout(
+        type = "library",
+        title = stringResource(Res.string.library_all_songs),
+        subtitle = stringResource(Res.string.library_all_songs_subtitle),
+        icon = MetrolistIcons.Outlined.LibraryMusic,
+        songs = loaded,
+        emptyMessage = stringResource(Res.string.library_empty),
+        emptyHint = "",
+        onArtistClick = ArtistState::fetchArtistData,
+    )
 }
 
 @Composable

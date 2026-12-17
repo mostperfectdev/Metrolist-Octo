@@ -118,7 +118,7 @@ internal suspend fun prepareAutoPlaylistSongs(
                     ordered.filterForPlaylistSearch(query)
                 }
 
-                "uploaded", "podcasts", "SE" -> {
+                "library", "uploaded", "podcasts", "SE" -> {
                     songs
                         .sortedForPlaylist(playlistSort, playlistDirection, listeningTimes = listeningTimes)
                         .filterForPlaylistSearch(query)

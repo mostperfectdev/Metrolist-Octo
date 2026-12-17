@@ -37,6 +37,8 @@ import com.metrolist.shared.generated.resources.grid_view
 import com.metrolist.shared.generated.resources.history_sort_listening_time
 import com.metrolist.shared.generated.resources.home_unavailable
 import com.metrolist.shared.generated.resources.keep_listening
+import com.metrolist.shared.generated.resources.library_all_songs
+import com.metrolist.shared.generated.resources.library_all_songs_subtitle
 import com.metrolist.shared.generated.resources.library_cached_songs
 import com.metrolist.shared.generated.resources.library_empty
 import com.metrolist.shared.generated.resources.library_favorite_songs
@@ -193,6 +195,14 @@ fun libraryContentText() =
 fun libraryAutoPlaylists(hasNewUploads: Boolean = false): List<LibraryAutoPlaylist> {
     val playlists =
         buildList {
+            add(
+                LibraryAutoPlaylist(
+                    "library",
+                    stringResource(Res.string.library_all_songs),
+                    stringResource(Res.string.library_all_songs_subtitle),
+                    MetrolistIcons.Outlined.LibraryMusic,
+                ),
+            )
             if (Settings.shared.showLikedPlaylist) {
                 add(
                     LibraryAutoPlaylist(
