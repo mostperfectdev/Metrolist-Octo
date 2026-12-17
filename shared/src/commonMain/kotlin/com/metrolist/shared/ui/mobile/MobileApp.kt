@@ -220,6 +220,7 @@ import com.metrolist.shared.ui.components.ChipShelf
 import com.metrolist.shared.ui.components.DynamicNotificationPill
 import com.metrolist.shared.ui.components.EXPANDED_ANCHOR
 import com.metrolist.shared.ui.components.HomeLoadingPlaceholder
+import com.metrolist.shared.ui.components.LibraryShortcuts
 import com.metrolist.shared.ui.components.MiniPlayer
 import com.metrolist.shared.ui.components.PopupContent
 import com.metrolist.shared.ui.components.PopupVisibility
@@ -1229,6 +1230,15 @@ fun MobileApp(
                                                                 modifier = Modifier.padding(top = MdSpacing.xs + MdSpacing.xxs),
                                                             )
                                                         }
+                                                    }
+                                                    item(key = "library_shortcuts") {
+                                                        LibraryShortcuts(
+                                                            onOpen = { filter ->
+                                                                Settings.shared.libraryFilter = filter
+                                                                selectTab(MobileRoute.Library)
+                                                            },
+                                                            modifier = Modifier.padding(horizontal = MdSpacing.sm),
+                                                        )
                                                     }
                                                     item(key = "wrapped_card") {
                                                         WrappedHomeCard(

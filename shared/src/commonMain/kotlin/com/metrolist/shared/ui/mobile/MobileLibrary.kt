@@ -149,6 +149,7 @@ import com.metrolist.shared.ui.screens.libraryContentText
 import com.metrolist.shared.ui.screens.playlistContentText
 import com.metrolist.shared.ui.screens.playlistOrderControlsText
 import com.metrolist.shared.ui.screens.rememberLibrarySearchScrollState
+import com.metrolist.shared.ui.screens.toLibraryFilter
 import com.metrolist.shared.ui.selection.rememberSelectionState
 import com.metrolist.shared.ui.theme.MdSpacing
 import com.metrolist.shared.viewmodels.LibraryViewModel
@@ -156,6 +157,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -248,6 +250,13 @@ internal fun MobileLibrary(
                 }
             },
         )
+    }
+
+    // Home's library shortcuts store a filter, and this screen may already be open behind Home.
+    LaunchedEffect(Unit) {
+        snapshotFlow { Settings.shared.libraryFilter }
+            .drop(1)
+            .collect { selectedFilter = it.toLibraryFilter() }
     }
 
     NavigationBackHandler(enabled = selectedFilter != null && !isSearchOpen) {

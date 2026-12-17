@@ -97,6 +97,7 @@ import com.metrolist.shared.settings.LibraryFilterType
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.ChipShelf
 import com.metrolist.shared.ui.components.HomeLoadingPlaceholder
+import com.metrolist.shared.ui.components.LibraryShortcuts
 import com.metrolist.shared.ui.components.PopupVisibility
 import com.metrolist.shared.ui.components.RefreshIndicator
 import com.metrolist.shared.ui.icons.MetrolistIcons
@@ -347,6 +348,12 @@ fun HomeScreen(
                                 onSelectionChange = viewModel.shared::toggleChip,
                                 label = { it.title },
                                 modifier = Modifier.padding(top = 1.dp),
+                            )
+                        }
+                        item(key = "library_shortcuts") {
+                            LibraryShortcuts(
+                                onOpen = onNavigateToLibrary,
+                                modifier = Modifier.padding(horizontal = 16.dp),
                             )
                         }
                         item(key = "wrapped_card") {

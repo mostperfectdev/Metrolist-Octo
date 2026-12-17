@@ -185,6 +185,9 @@ enum class LibraryFilter {
         get() = this == TRACKS || this == DOWNLOADED || this == LIKED
 }
 
+/** The Library chip a stored filter selects; All and Default select none. */
+fun LibraryFilterType.toLibraryFilter(): LibraryFilter? = LibraryFilter.entries.firstOrNull { it.name == name }
+
 enum class LibrarySortType {
     DOWNLOADED,
     RECENTLY_ADDED,
@@ -784,9 +787,16 @@ private fun LibraryHeader(
             }
 
             else -> {
-                LibraryFilter.entries
-                    .filterNot { it == LibraryFilter.TRACKS || (it == LibraryFilter.PODCASTS && Settings.shared.hidePodcasts) } +
-                    LibraryFilter.TRACKS
+                // The whole library comes first: songs, albums and artists, then the narrower views.
+                listOf(
+                    LibraryFilter.TRACKS,
+                    LibraryFilter.ALBUMS,
+                    LibraryFilter.ARTISTS,
+                    LibraryFilter.PLAYLISTS,
+                    LibraryFilter.LIKED,
+                    LibraryFilter.DOWNLOADED,
+                    LibraryFilter.PODCASTS,
+                ).filterNot { it == LibraryFilter.PODCASTS && Settings.shared.hidePodcasts }
             }
         }
     val visibleFilter = selectedFilter.takeIf { it in filterOptions }
