@@ -41,7 +41,10 @@ Metro Octo is a fork of the [Metrolist](https://github.com/MetrolistGroup/Metrol
 </p>
 <p><sub>Metro Octo has no store listings, Scoop bucket, Homebrew tap, Flatpak or AUR package. Those listed for Metrolist install upstream Metrolist, not this fork.</sub></p>
 
-<h3>iOS and desktop</h3>
+<h3>Windows</h3>
+<p>Every change to <code>main</code> is also published as a portable x64 ZIP: <a href="https://github.com/mostperfectdev/Metrolist-Octo/releases/download/octo-latest/Metrolist-Octo-Windows.zip">download the latest Windows build</a>.</p>
+
+<h3>iOS, macOS and Linux</h3>
 <p>No builds are published yet. To build one yourself, start with the <a href="docs/README.md">developer docs</a>.</p>
 
 </div>
