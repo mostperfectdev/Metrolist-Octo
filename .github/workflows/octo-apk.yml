@@ -1,7 +1,7 @@
-name: Octo APK
+name: Octo builds
 
-# Publishes an APK of every push to main under a fixed prerelease link, since GitHub's Android app cannot open
-# workflow artifacts.
+# Publishes an APK and a Windows ZIP of every push to main under fixed prerelease links, since GitHub's Android app
+# cannot open workflow artifacts.
 on:
   push:
     branches: [main]
@@ -72,6 +72,21 @@ jobs:
       KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
       KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
+  windows:
+    needs: variant
+    uses: ./.github/workflows/reusable-desktop-native.yml
+    permissions:
+      contents: read
+    with:
+      platform: windows-x64
+      artifact-name: octo-windows
+      app-version: ${{ needs.variant.outputs.version }}
+    secrets:
+      LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+      LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
+      LYPRIO_BASE_URL: ${{ secrets.LYPRIO_BASE_URL }}
+      LYPRIO_HMAC_KEY: ${{ secrets.LYPRIO_HMAC_KEY }}
+
   publish:
     name: Publish octo-latest prerelease
     needs: [variant, android]
@@ -110,3 +125,37 @@ jobs:
           gh release upload octo-latest assets/Metrolist-Octo.apk --clobber
           # The tag never moves; apps compare the built commit with target_commitish, which GitHub stores apart from it.
           gh release edit octo-latest --target "$GITHUB_SHA"
+
+  publish-windows:
+    name: Publish Windows ZIP to octo-latest
+    # Waits for the APK publish so only that job creates the release and moves its target, but still runs if it failed.
+    needs: [windows, publish]
+    if: ${{ !cancelled() && needs.windows.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download Windows ZIP
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: octo-windows
+          path: artifacts
+
+      - name: Upload to prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=(artifacts/*.zip)
+          [[ ${#zips[@]} -eq 1 ]] || { echo "Expected one ZIP, found ${#zips[@]}" >&2; exit 1; }
+          mkdir assets
+          cp "${zips[0]}" assets/Metrolist-Octo-Windows.zip
+          if ! gh release view octo-latest > /dev/null 2>&1; then
+            gh release create octo-latest --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Metro Octo (latest main)" --notes "Build of ${GITHUB_SHA:0:7} from main."
+          fi
+          gh release upload octo-latest assets/Metrolist-Octo-Windows.zip --clobber
