@@ -9,6 +9,7 @@ import com.metrolist.shared.listentogether.network.TrackInfo
 import com.metrolist.shared.model.AlbumTiny
 import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.octo.OctoSession
 import io.ktor.http.URLBuilder
 import io.ktor.http.takeFrom
 
@@ -28,6 +29,8 @@ fun TrackInfo.toSongItem(
 }
 
 internal fun isAllowedRemoteArtworkUrl(value: String): Boolean {
+    // Room members on the same Octo server share its unsigned cover addresses, which the image loader signs.
+    if (OctoSession.client?.signArtworkUrl(value) != null) return true
     val url = runCatching { URLBuilder().takeFrom(value) }.getOrNull() ?: return false
     if (url.protocol.name != "https" || !url.user.isNullOrEmpty() || !url.password.isNullOrEmpty()) return false
     if (url.port != 0 && url.port != 443) return false
