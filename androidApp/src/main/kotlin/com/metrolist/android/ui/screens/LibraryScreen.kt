@@ -168,11 +168,13 @@ import com.metrolist.shared.ui.screens.LibraryFilter
 import com.metrolist.shared.ui.screens.libraryAutoPlaylists
 import com.metrolist.shared.ui.screens.libraryContentText
 import com.metrolist.shared.ui.screens.rememberLibrarySearchScrollState
+import com.metrolist.shared.ui.screens.toLibraryFilter
 import com.metrolist.shared.ui.theme.gridCellShape
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.utils.ShareUrls
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -276,6 +278,17 @@ fun LibraryScreen(
         remember {
             mutableStateOf(selectedFilter.takeUnless { it == LibraryFilter.PODCASTS })
         }
+
+    // Home's library shortcuts store a filter, and this screen may already be open behind Home.
+    LaunchedEffect(Unit) {
+        snapshotFlow { Settings.shared.libraryFilter }
+            .drop(1)
+            .collect { type ->
+                val filter = type.toLibraryFilter()
+                selectedFilter = filter
+                if (filter != LibraryFilter.PODCASTS) lastRegularLibraryFilter = filter
+            }
+    }
 
     BackHandler(enabled = rootActive && selectedFilter != null) {
         selectedFilter = null
