@@ -378,6 +378,14 @@ fun LibraryScreen(
     suspend fun loadAutoPlaylistSongs(type: String): List<SongItem> {
         val songs =
             when (type) {
+                "library" -> {
+                    database
+                        .dao()
+                        .songsByNameAsc()
+                        .first()
+                        .map { it.toSongItem() }
+                }
+
                 "liked" -> {
                     SongLikeState.likedSongs.value.ifEmpty {
                         database
