@@ -5,6 +5,10 @@
 
 package com.metrolist.shared.state
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.shared.api.PlaylistPage
 import com.metrolist.shared.api.SongVote
@@ -28,6 +32,8 @@ import com.metrolist.shared.viewmodels.LIBRARY_REFRESH_TTL_MILLIS
 import com.metrolist.shared.youtube.logging.YtLogger
 import kotlinx.atomicfu.atomic
 import kotlinx.atomicfu.locks.ReentrantLock
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.atomicfu.locks.withLock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -91,6 +97,8 @@ object SongLikeState {
     private var successfulRefresh: SuccessfulRefresh? = null
     private val mutableRemotePreview = MutableStateFlow<Map<String, SongItem>?>(null)
     internal val remotePreview: StateFlow<Map<String, SongItem>?> = mutableRemotePreview.asStateFlow()
+    internal var remotePreviewState by mutableStateOf<Map<String, SongItem>?>(null)
+        private set
     val hasPartialLikes: Boolean get() = remotePreview.value != null
     val likedSongsForDisplay: List<SongItem> get() = currentLikedSongsDisplay.songs
     val currentLikedSongsDisplay: LikedSongsDisplay
@@ -121,6 +129,8 @@ object SongLikeState {
 
     private val _likedSongIds = MutableStateFlow<Set<String>>(_likedSongsFlow.value.mapTo(hashSetOf(), SongItem::id))
     val likedSongIds: StateFlow<Set<String>> = _likedSongIds.asStateFlow()
+    internal var likedSongIdsState by mutableStateOf(_likedSongIds.value)
+        private set
 
     // Songs Octo found online that it marks with the heart of the library copy the listener likes, a song under another
     // id. Holds that copy when it is among the likes here, or null when only the server's mark says so.
@@ -141,6 +151,28 @@ object SongLikeState {
 
     private val _dislikedSongIds = MutableStateFlow<Set<String>>(loadDislikedSongIds())
     val dislikedSongIds: StateFlow<Set<String>> = _dislikedSongIds.asStateFlow()
+    internal var dislikedSongIdsState by mutableStateOf(_dislikedSongIds.value)
+        private set
+
+    private val dislikedSongIdsLock = SynchronizedObject()
+
+    private fun setRemotePreview(preview: Map<String, SongItem>?) {
+        mutableRemotePreview.value = preview
+        Snapshot.withMutableSnapshot { remotePreviewState = preview }
+    }
+
+    private fun setLikedSongIds(ids: Set<String>) {
+        _likedSongIds.value = ids
+        Snapshot.withMutableSnapshot { likedSongIdsState = ids }
+    }
+
+    private fun updateDislikedSongIds(transform: (Set<String>) -> Set<String>) {
+        synchronized(dislikedSongIdsLock) {
+            val updated = transform(_dislikedSongIds.value)
+            _dislikedSongIds.value = updated
+            Snapshot.withMutableSnapshot { dislikedSongIdsState = updated }
+        }
+    }
 
     fun initialize() = Unit
 
@@ -177,7 +209,7 @@ object SongLikeState {
         remoteSyncGate.withLock {
             remoteSyncGeneration.begin()
             successfulRefresh = null
-            mutableRemotePreview.value = null
+            setRemotePreview(null)
             voteRevision.incrementAndGet()
             persistenceGate.withLock {
                 persistenceRevision.incrementAndGet()
@@ -186,7 +218,7 @@ object SongLikeState {
                 customOrderUpdates = emptyMap()
                 _likedSongRecency.value = loadLikedSongRecency()
                 updateLikedSongs(loadLikedSongs())
-                _dislikedSongIds.value = loadDislikedSongIds()
+                updateDislikedSongIds { loadDislikedSongIds() }
             }
         }
 
@@ -418,7 +450,7 @@ object SongLikeState {
         val localLikes = _likedSongsFlow.value.takeIf { previous.startsWith("signed-out|") && !current.startsWith("signed-out|") }
         remoteSyncGeneration.begin()
         successfulRefresh = null
-        mutableRemotePreview.value = null
+        setRemotePreview(null)
         savePendingVotes(localLikes.orEmpty().filterNot(SongItem::isLocal).associate { it.id to SongVote.LIKE })
         voteRevision.incrementAndGet()
         customOrdersCache = null
@@ -500,10 +532,10 @@ object SongLikeState {
         songs: List<SongItem>,
         ids: Set<String> = songs.mapTo(hashSetOf(), SongItem::id),
     ) {
-        val librarySongs = songs.map { it.copy(originalQueueItemId = null) }
+        val librarySongs = songs.map { it.copy(originalQueueItemId = null, queuePlaylistId = null) }
         updateLikedSongRecency(librarySongs)
         _likedSongsFlow.value = librarySongs
-        _likedSongIds.value = ids
+        setLikedSongIds(ids)
     }
 
     private fun loadDislikedSongIds(): Set<String> =
@@ -709,7 +741,7 @@ object SongLikeState {
                         successfulRefresh = null
                         val refresh = RemoteRefresh(requestSession, account, generation, snapshot, voteRevision.value)
                         activeRefresh = refresh
-                        mutableRemotePreview.value = emptyMap<String, SongItem>().takeIf { snapshot.isEmpty() }
+                        setRemotePreview(emptyMap<String, SongItem>().takeIf { snapshot.isEmpty() })
                         _isRefreshing.value = true
                         refresh to true
                     }
@@ -742,12 +774,13 @@ object SongLikeState {
                                                 refresh.localSnapshot.isEmpty()
                                             ) {
                                                 val pending = pendingVotes()
-                                                mutableRemotePreview.value =
+                                                setRemotePreview(
                                                     songs
                                                         .filter {
                                                             it.id !in refresh.removedIds &&
                                                                 pending[it.id].let { vote -> vote == null || vote == SongVote.LIKE }
-                                                        }.associateBy(SongItem::id)
+                                                        }.associateBy(SongItem::id),
+                                                )
                                             }
                                         }
                                     }
@@ -784,7 +817,7 @@ object SongLikeState {
                 remoteSyncGate.withLock {
                     if (activeRefresh === refresh) {
                         activeRefresh = null
-                        mutableRemotePreview.value = null
+                        setRemotePreview(null)
                         _isRefreshing.value = false
                     }
                 }
@@ -830,7 +863,7 @@ object SongLikeState {
             val index = currentList.indexOfFirst { it.id == song.id }
             val liked = !isLiked(song.id)
 
-            val likedSong = song.copy(originalQueueItemId = null)
+            val likedSong = song.copy(originalQueueItemId = null, queuePlaylistId = null)
             if (liked) {
                 currentList.add(0, likedSong)
                 removeDislike(song.id, sync = false)
@@ -854,7 +887,7 @@ object SongLikeState {
             val added =
                 songs
                     .filterNot { isMarkedOnly(it.id) }
-                    .map { (likedCopyTarget(it.id) ?: it).copy(originalQueueItemId = null) }
+                    .map { (likedCopyTarget(it.id) ?: it).copy(originalQueueItemId = null, queuePlaylistId = null) }
                     .filter { it.id.isNotBlank() && ids.add(it.id) }
             if (added.isEmpty()) return 0
             updateLikedSongs(added.asReversed() + _likedSongsFlow.value, ids)
@@ -922,7 +955,7 @@ object SongLikeState {
             updateLikedSongs(_likedSongsFlow.value.filterNot { it.id == song.id })
             saveLikedSongs()
 
-            _dislikedSongIds.update { it + song.id }
+            updateDislikedSongIds { it + song.id }
             saveDislikedSongIds()
             BlockedContent.rememberDislikedSong(song)
             syncDislike(song.id, disliked = true)
@@ -941,14 +974,15 @@ object SongLikeState {
     fun removeDislike(
         songId: String,
         sync: Boolean = true,
-    ): Boolean {
-        if (songId.isBlank() || !isDisliked(songId)) return false
-        _dislikedSongIds.update { it - songId }
-        saveDislikedSongIds()
-        BlockedContent.unblockSong(songId)
-        if (sync) syncDislike(songId, disliked = false)
-        return true
-    }
+    ): Boolean =
+        remoteSyncGate.withLock {
+            if (songId.isBlank() || !isDisliked(songId)) return@withLock false
+            updateDislikedSongIds { it - songId }
+            saveDislikedSongIds()
+            BlockedContent.unblockSong(songId)
+            if (sync) syncDislike(songId, disliked = false)
+            true
+        }
 
     internal fun voteObservationRevision(): Long = voteRevision.value
 
@@ -965,7 +999,7 @@ object SongLikeState {
             if (pending[id] == SongVote.DISLIKE) pending.remove(id)
             when (vote) {
                 SongVote.DISLIKE -> {
-                    _dislikedSongIds.update { it + id }
+                    updateDislikedSongIds { it + id }
                     if (BlockedContent.songs().none { it.id == id && it.title != id }) {
                         (_likedSongsFlow.value.firstOrNull { it.id == id } ?: dislikedSongs[id])
                             ?.let(BlockedContent::rememberDislikedSong)
@@ -1030,9 +1064,9 @@ object SongLikeState {
                     }
                 }
             }
-            mutableRemotePreview.update { preview ->
-                preview?.filterKeys { votes[it].let { vote -> vote == null || vote == SongVote.LIKE } }
-            }
+            setRemotePreview(
+                mutableRemotePreview.value?.filterKeys { votes[it].let { vote -> vote == null || vote == SongVote.LIKE } },
+            )
             savePendingVotes(pendingVotes() + votes)
         }
         if (sync) scope.launch { syncPendingVotes() }

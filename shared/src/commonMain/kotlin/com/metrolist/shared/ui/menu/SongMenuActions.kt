@@ -6,6 +6,7 @@ import com.metrolist.shared.generated.resources.add_to_playlist
 import com.metrolist.shared.generated.resources.adjust_audio_equalizer
 import com.metrolist.shared.generated.resources.block_artist
 import com.metrolist.shared.generated.resources.equalizer
+import com.metrolist.shared.generated.resources.listen_together
 import com.metrolist.shared.generated.resources.playback_speed
 import com.metrolist.shared.generated.resources.share
 import com.metrolist.shared.generated.resources.start_radio
@@ -13,6 +14,7 @@ import com.metrolist.shared.generated.resources.suggest_to_host
 import com.metrolist.shared.generated.resources.tempo_and_pitch
 import com.metrolist.shared.generated.resources.view_album
 import com.metrolist.shared.generated.resources.view_podcast
+import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.PlayerMenuAction
 import com.metrolist.shared.ui.icons.MetrolistIcons
@@ -83,6 +85,15 @@ fun suggestToHostMenuAction(
     onSuggest: () -> Unit,
 ): PlayerMenuAction =
     action(MetrolistIcons.AutoMirrored.Outlined.QueueMusic, stringResource(Res.string.suggest_to_host), onDismiss, onSuggest)
+
+@Composable
+fun listenTogetherMenuAction(
+    onDismiss: () -> Unit,
+    onNavigate: (() -> Unit)?,
+): PlayerMenuAction? =
+    onNavigate?.takeIf { Settings.shared.listenTogetherEnabled }?.let {
+        action(MetrolistIcons.Outlined.Group, stringResource(Res.string.listen_together), onDismiss, it)
+    }
 
 @Composable
 fun equalizerMenuAction(

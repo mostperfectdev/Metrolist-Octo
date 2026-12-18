@@ -47,7 +47,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import com.russhwolf.settings.Settings as KmpSettings
+import com.russhwolf.settings.Settings as MultiplatformSettings
 
 class LinuxCredentialRecoveryTest {
     @Test
@@ -583,7 +583,7 @@ class LinuxCredentialRecoveryTest {
             val previous = GlobalInnerTube.instance.sessionSnapshot()
             val stored = MapSettings()
             val failing =
-                object : KmpSettings by stored {
+                object : MultiplatformSettings by stored {
                     override fun putString(
                         key: String,
                         value: String,
@@ -828,7 +828,7 @@ class LinuxCredentialRecoveryTest {
                     var ordersWrites = 0
                     var failEnabled = true
                     val flaky =
-                        object : KmpSettings by stored {
+                        object : MultiplatformSettings by stored {
                             override fun putString(
                                 key: String,
                                 value: String,
@@ -891,7 +891,7 @@ class LinuxCredentialRecoveryTest {
                     val stored = MapSettings()
                     var failSongsWrite = true
                     val flaky =
-                        object : KmpSettings by stored {
+                        object : MultiplatformSettings by stored {
                             override fun putString(
                                 key: String,
                                 value: String,
@@ -950,7 +950,7 @@ class LinuxCredentialRecoveryTest {
                     val stored = MapSettings()
                     var failAssociationWrite = true
                     val flaky =
-                        object : KmpSettings by stored {
+                        object : MultiplatformSettings by stored {
                             override fun putString(
                                 key: String,
                                 value: String,

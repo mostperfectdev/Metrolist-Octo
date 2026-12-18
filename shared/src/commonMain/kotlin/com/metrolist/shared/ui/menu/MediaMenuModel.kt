@@ -22,7 +22,6 @@ import com.metrolist.shared.generated.resources.action_like
 import com.metrolist.shared.generated.resources.add_to_library
 import com.metrolist.shared.generated.resources.add_to_playlist
 import com.metrolist.shared.generated.resources.add_to_queue
-import com.metrolist.shared.generated.resources.add_to_queue_desc
 import com.metrolist.shared.generated.resources.artists
 import com.metrolist.shared.generated.resources.block_artist
 import com.metrolist.shared.generated.resources.cancel
@@ -46,7 +45,6 @@ import com.metrolist.shared.generated.resources.percent_symbol
 import com.metrolist.shared.generated.resources.pin_to_speed_dial
 import com.metrolist.shared.generated.resources.play
 import com.metrolist.shared.generated.resources.play_next
-import com.metrolist.shared.generated.resources.play_next_desc
 import com.metrolist.shared.generated.resources.play_oldest_first
 import com.metrolist.shared.generated.resources.remove
 import com.metrolist.shared.generated.resources.remove_all_downloads
@@ -81,6 +79,7 @@ import com.metrolist.shared.model.previewThumbnailUrl
 import com.metrolist.shared.settings.ArtistNameAliases
 import com.metrolist.shared.settings.HiddenHomeItems
 import com.metrolist.shared.settings.displayName
+import com.metrolist.shared.settings.displayNames
 import com.metrolist.shared.settings.displayTitle
 import com.metrolist.shared.state.SongLibraryState
 import com.metrolist.shared.ui.components.AlertDialog
@@ -162,7 +161,7 @@ fun artistNavigationMenuAction(
     return PlayerMenuAction(
         MetrolistIcons.Outlined.Person,
         if (artists.size > 1) viewArtistsLabel else viewArtistLabel,
-        description = artists.joinToString(", ") { it.displayName },
+        description = artists.displayNames(),
         onClick = {
             if (artists.size == 1) {
                 CollectionPreviews.record(artists.single())
@@ -209,8 +208,7 @@ fun songMediaMenuModel(
     additionalActions: List<PlayerMenuAction> = emptyList(),
     onShowDetails: (() -> Unit)? = null,
     isPlayerMenu: Boolean = false,
-    leadingPrimaryActions: List<PlayerMenuAction> = emptyList(),
-    trailingPrimaryActions: List<PlayerMenuAction> = emptyList(),
+    entryActions: List<PlayerMenuAction> = emptyList(),
     deleteUploadAction: PlayerMenuAction? = null,
     showLibraryAction: Boolean = !isGuest,
 ): MediaMenuModel {
@@ -267,16 +265,15 @@ fun songMediaMenuModel(
         )
 
     val primaryActions =
-        leadingPrimaryActions +
-            songPrimaryActions(
-                playbackEnabled = !song.isUnavailable,
-                onDismiss = onDismiss,
-                isGuest = isGuest,
-                onStartRadio = onStartRadio,
-                onAddToPlaylist = onAddToPlaylist,
-                onShare = onShare,
-                onAltShare = onAltShare,
-            ) + trailingPrimaryActions
+        songPrimaryActions(
+            playbackEnabled = !song.isUnavailable,
+            onDismiss = onDismiss,
+            isGuest = isGuest,
+            onStartRadio = onStartRadio,
+            onAddToPlaylist = onAddToPlaylist,
+            onShare = onShare,
+            onAltShare = onAltShare,
+        )
 
     val detailsAction =
         onShowDetails?.let {
@@ -300,22 +297,23 @@ fun songMediaMenuModel(
                     queueActions(onDismiss, onPlayNext, onAddToQueue)
                 }.map { it.copy(enabled = it.enabled && !song.isUnavailable) },
             removal =
-                listOfNotNull(
-                    onMoveUp?.let {
-                        action(MetrolistIcons.Default.ChevronLeft, moveUpLabel, onDismiss, it)
-                    },
-                    onMoveDown?.let {
-                        action(MetrolistIcons.Default.ChevronRight, moveDownLabel, onDismiss, it)
-                    },
-                    onRemove?.let {
-                        action(
-                            MetrolistIcons.Outlined.Delete,
-                            removeLabel ?: removeFromPlaylistLabel,
-                            onDismiss,
-                            it,
-                        )
-                    },
-                ),
+                entryActions +
+                    listOfNotNull(
+                        onMoveUp?.let {
+                            action(MetrolistIcons.Default.ChevronLeft, moveUpLabel, onDismiss, it)
+                        },
+                        onMoveDown?.let {
+                            action(MetrolistIcons.Default.ChevronRight, moveDownLabel, onDismiss, it)
+                        },
+                        onRemove?.let {
+                            action(
+                                MetrolistIcons.Outlined.Delete,
+                                removeLabel ?: removeFromPlaylistLabel,
+                                onDismiss,
+                                it,
+                            )
+                        },
+                    ),
             library =
                 listOfNotNull(
                     download.takeIf { isPlayerMenu },
@@ -351,7 +349,7 @@ fun songMediaMenuModel(
 
     return MediaMenuModel(
         title = song.title,
-        subtitle = song.artists.joinToString(", ") { it.displayName },
+        subtitle = song.artists.displayNames(),
         subtitleLinks =
             artistLinksText(
                 song.artists,
@@ -422,7 +420,7 @@ fun albumMediaMenuModel(
 
     return collectionMediaMenuModel(
         title = album.title,
-        subtitle = album.artists.joinToString(", ") { it.displayName },
+        subtitle = album.artists.displayNames(),
         subtitleLinks =
             artistLinksText(
                 album.artists,
@@ -810,9 +808,7 @@ internal fun queueActions(
     onAddToQueue: (() -> Unit)?,
 ): List<PlayerMenuAction> {
     val playNextLabel = stringResource(Res.string.play_next)
-    val playNextDesc = stringResource(Res.string.play_next_desc)
     val addToQueueLabel = stringResource(Res.string.add_to_queue)
-    val addToQueueDesc = stringResource(Res.string.add_to_queue_desc)
 
     return listOfNotNull(
         onPlayNext?.let {
@@ -821,7 +817,6 @@ internal fun queueActions(
                 playNextLabel,
                 onDismiss,
                 it,
-                playNextDesc,
             )
         },
         onAddToQueue?.let {
@@ -830,7 +825,6 @@ internal fun queueActions(
                 addToQueueLabel,
                 onDismiss,
                 it,
-                addToQueueDesc,
             )
         },
     )
