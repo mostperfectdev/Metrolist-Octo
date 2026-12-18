@@ -68,6 +68,7 @@ import com.metrolist.shared.generated.resources.disconnect_cast
 import com.metrolist.shared.generated.resources.listen_together_connected
 import com.metrolist.shared.generated.resources.music_assistant
 import com.metrolist.shared.generated.resources.music_assistant_failed
+import com.metrolist.shared.generated.resources.music_assistant_no_subsonic
 import com.metrolist.shared.generated.resources.music_assistant_songs_unavailable
 import com.metrolist.shared.generated.resources.no_compatible_devices
 import com.metrolist.shared.generated.resources.no_device_connected
@@ -329,7 +330,10 @@ fun ConnectedDevicesContent(
                 Settings.shared.castEnabled
             }?.let { Text(stringResource(it.stringResource), color = MaterialTheme.colorScheme.error) }
         if (syncState.error != null || syncState.controllerIds.isNotEmpty()) DeviceConnectPlaybackStatus(syncState)
-        musicAssistant.failure?.takeIf { speakers.isNotEmpty() }?.let { failure ->
+        if (speakers.isNotEmpty() && musicAssistant.hasSubsonicProvider == false) {
+            Text(stringResource(Res.string.music_assistant_no_subsonic), color = MaterialTheme.colorScheme.error)
+        }
+        musicAssistant.failure?.takeIf { speakers.isNotEmpty() && musicAssistant.hasSubsonicProvider != false }?.let { failure ->
             Text(
                 failure.reason?.let { stringResource(Res.string.music_assistant_failed, it) }
                     ?: stringResource(Res.string.music_assistant_songs_unavailable),
