@@ -153,6 +153,7 @@ import com.metrolist.shared.generated.resources.home_load_failed
 import com.metrolist.shared.generated.resources.lastfm_session_expired_description
 import com.metrolist.shared.generated.resources.lastfm_session_expired_title
 import com.metrolist.shared.generated.resources.library
+import com.metrolist.shared.generated.resources.library_all_songs
 import com.metrolist.shared.generated.resources.liked_songs
 import com.metrolist.shared.generated.resources.listen_together
 import com.metrolist.shared.generated.resources.loading
@@ -480,6 +481,7 @@ fun MobileApp(
         }.takeIf { it in visibleTabRoutes } ?: visibleTabRoutes.first()
     var selectedTab by remember { mutableStateOf(defaultTab) }
     val downloadsTitle = stringResource(Res.string.downloaded)
+    val allSongsTitle = stringResource(Res.string.library_all_songs)
     val routeStack =
         remember {
             mutableStateListOf<MobileRouteEntry>().apply {
@@ -1237,6 +1239,7 @@ fun MobileApp(
                                                                 Settings.shared.libraryFilter = filter
                                                                 selectTab(MobileRoute.Library)
                                                             },
+                                                            onOpenAllSongs = { open(MobileRoute.SongCollection("library", allSongsTitle)) },
                                                             modifier = Modifier.padding(horizontal = MdSpacing.sm),
                                                         )
                                                     }
