@@ -27,6 +27,7 @@ data class MusicAssistantPlayer(
     val type: String,
     val syncedTo: String?,
     val groupMembers: List<String>,
+    val canGroupWith: List<String>,
     val volumeLevel: Int?,
     val groupVolume: Int?,
     val state: String,
@@ -55,6 +56,7 @@ data class MusicAssistantPlayer(
                 type = json.string("type") ?: "player",
                 syncedTo = json.string("synced_to"),
                 groupMembers = json.stringList("group_members").ifEmpty { json.stringList("group_childs") },
+                canGroupWith = json.stringList("can_group_with").ifEmpty { json.stringList("can_sync_with") },
                 volumeLevel = json.int("volume_level"),
                 groupVolume = json.int("group_volume"),
                 state = json.string("playback_state") ?: json.string("state") ?: "idle",
@@ -134,3 +136,6 @@ internal fun JsonObject.stringList(key: String): List<String> =
 internal fun JsonElement?.objects(): List<JsonObject> = (this as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
 
 internal fun JsonElement.primitiveContent(): String? = runCatching { jsonPrimitive.content }.getOrNull()
+
+// The domain of Music Assistant's Open Subsonic provider. A URI on the domain resolves to its first signed-in instance.
+internal const val SUBSONIC_DOMAIN = "opensubsonic"

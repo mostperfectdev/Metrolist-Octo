@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +67,8 @@ import com.metrolist.shared.generated.resources.device_connect_pair_hint
 import com.metrolist.shared.generated.resources.disconnect_cast
 import com.metrolist.shared.generated.resources.listen_together_connected
 import com.metrolist.shared.generated.resources.music_assistant
+import com.metrolist.shared.generated.resources.music_assistant_failed
+import com.metrolist.shared.generated.resources.music_assistant_songs_unavailable
 import com.metrolist.shared.generated.resources.no_compatible_devices
 import com.metrolist.shared.generated.resources.no_device_connected
 import com.metrolist.shared.generated.resources.no_device_found
@@ -74,6 +77,7 @@ import com.metrolist.shared.generated.resources.none
 import com.metrolist.shared.generated.resources.scrobble_connecting
 import com.metrolist.shared.generated.resources.sonos_group_speakers
 import com.metrolist.shared.generated.resources.sonos_speaker_volume
+import com.metrolist.shared.musicassistant.MusicAssistant
 import com.metrolist.shared.musicassistant.MusicAssistantPlayer
 import com.metrolist.shared.musicassistant.musicAssistantPeerId
 import com.metrolist.shared.settings.Settings
@@ -118,8 +122,10 @@ fun ConnectedDevicesContent(
     val activePeer = peers.firstOrNull { it.id == syncState.targetId && it.id != deviceState?.localDeviceId }
     val availablePeers = peers.filterNot { it.id == activePeer?.id }
     val speakers = deviceState?.musicAssistantPlayers.orEmpty()
+    val musicAssistant by MusicAssistant.state.collectAsState()
+    val allSpeakers = musicAssistant.players.takeIf { speakers.isNotEmpty() }.orEmpty()
     // A Sonos room that Music Assistant also offers is listed once, through Music Assistant.
-    val speakerRooms = speakers.mapTo(mutableSetOf()) { it.name.lowercase() }
+    val speakerRooms = allSpeakers.mapTo(mutableSetOf()) { it.name.lowercase() }
     val availableCast =
         devices.filter { device ->
             Settings.shared.castEnabled && device.id != activeCast?.id &&
@@ -127,7 +133,26 @@ fun ConnectedDevicesContent(
         }
     val activeSpeaker = speakers.firstOrNull { musicAssistantPeerId(it.id) == syncState.targetId }
     val availableSpeakers = speakers.filterNot { it.id == activeSpeaker?.id }
-    val speakerNames = speakers.associate { it.id to it.name }
+    val speakerNames = allSpeakers.associate { it.id to it.name }
+    // Rooms that can play along with the speaker playing now, as the Sonos group controls offer them when casting.
+    val speakerGroup =
+        activeSpeaker
+            ?.let { leader ->
+                listOf(leader) +
+                    allSpeakers.filter {
+                        it.id != leader.id && it.available && it.enabled && !it.hidden &&
+                            (it.id in leader.groupMembers || it.id in leader.canGroupWith)
+                    }
+            }?.takeIf { it.size > 1 }
+            ?.map { player ->
+                SonosSpeaker(
+                    id = player.id,
+                    name = player.name,
+                    inGroup = player.id == activeSpeaker.id || player.id in activeSpeaker.groupMembers,
+                    isLeader = player.id == activeSpeaker.id,
+                    volume = player.volumeLevel?.coerceIn(0, 100)?.div(100f),
+                )
+            }.orEmpty()
     val musicAssistantLabel = stringResource(Res.string.music_assistant)
     val empty =
         activeCast == null && activePeer == null && activeSpeaker == null && availableCast.isEmpty() && availablePeers.isEmpty() &&
@@ -230,6 +255,27 @@ fun ConnectedDevicesContent(
                     }
                 }
             }
+            if (speakerGroup.isNotEmpty()) {
+                DeviceSectionTitle(stringResource(Res.string.sonos_group_speakers))
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    speakerGroup.forEachIndexed { index, speaker ->
+                        SonosSpeakerRow(
+                            speaker = speaker,
+                            index = index,
+                            count = speakerGroup.size,
+                            onGroupedChange = { grouped ->
+                                // Unchecking the last room left brings playback back here, like the Sonos controls.
+                                if (!grouped && speakerGroup.none { it.inGroup && it.id != speaker.id }) {
+                                    deviceState?.localDeviceId?.let(onTransferTo)
+                                } else {
+                                    activeSpeaker?.let { leader -> MusicAssistant.setGrouped(speaker.id, leader.id, grouped) }
+                                }
+                            },
+                            onVolumeChange = { MusicAssistant.setVolume(speaker.id, it) },
+                        )
+                    }
+                }
+            }
             DeviceSectionTitle(stringResource(Res.string.available_devices))
             if (availableCast.isEmpty() && availablePeers.isEmpty() && availableSpeakers.isEmpty()) {
                 Text(
@@ -283,6 +329,13 @@ fun ConnectedDevicesContent(
                 Settings.shared.castEnabled
             }?.let { Text(stringResource(it.stringResource), color = MaterialTheme.colorScheme.error) }
         if (syncState.error != null || syncState.controllerIds.isNotEmpty()) DeviceConnectPlaybackStatus(syncState)
+        musicAssistant.failure?.takeIf { speakers.isNotEmpty() }?.let { failure ->
+            Text(
+                failure.reason?.let { stringResource(Res.string.music_assistant_failed, it) }
+                    ?: stringResource(Res.string.music_assistant_songs_unavailable),
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         if (deviceState != null) {
             val pairedDevices = deviceState.pairedDevices
             if (pairedDevices.isNotEmpty()) {

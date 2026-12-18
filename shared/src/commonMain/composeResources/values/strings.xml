@@ -6277,4 +6277,8 @@
     <string name="music_assistant_unreachable">Could not reach Music Assistant. Its speakers come back when the server is reachable again.</string>
     <string name="music_assistant_signed_out">Music Assistant no longer accepts this sign-in. Enter the password and connect again.</string>
     <string name="music_assistant_bad_address">Enter the address of your Music Assistant server.</string>
+    <string name="music_assistant_no_subsonic">Music Assistant has no OpenSubsonic provider, so it cannot play your Octo songs. Add one for your Octo server in Music Assistant.</string>
+    <string name="music_assistant_songs_unavailable">Music Assistant could not load these songs. Check that its OpenSubsonic provider uses your Octo server.</string>
+    <!-- Translators: %1$s is the error message from the Music Assistant server. -->
+    <string name="music_assistant_failed">Music Assistant: %1$s</string>
 </resources>
