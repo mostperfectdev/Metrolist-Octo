@@ -147,6 +147,10 @@ class DeviceConnectRemote(
             playback.setExternalReportingEnabled(enabled = !isFollowing, session = canonical?.playback?.scrobbleSession)
             _state.value = _state.value.copy(playbackAvailable = true)
             canonical?.let { applyCanonical(it) }
+            // Peers found before the player was ready were never asked whether they play, so ask them now.
+            if (!isActive && peers.isNotEmpty() && !transferBlocked() && playback.snapshot().playing == false) {
+                peers.toList().forEach { val _ = send(it, DcSyncMessage(DcSyncMessageType.ATTACH, auto = true)) }
+            }
         }
     }
 
