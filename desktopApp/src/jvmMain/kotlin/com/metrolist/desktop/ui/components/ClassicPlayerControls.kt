@@ -126,7 +126,11 @@ internal fun ClassicPlayerHeaderActions(
 ) {
     PlayerMoreMenu(playerMenu, dialogs) {
         ClassicPlayerActionButtons(
-            onShareClick = { PlayerState.currentTrack?.let { UniversalShareLinks.shareSong(it) { text -> AppState.copyToClipboard(text) } } },
+            onShareClick = {
+                PlayerState.currentTrack?.let { track ->
+                    UniversalShareLinks.shareSong(track) { text -> AppState.copyToClipboard(text) }
+                }
+            },
             onShowPlayerMenu = { playerMenu.openAnchored() },
         )
     }
