@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -279,9 +281,7 @@ object MusicAssistant {
                 // Every hand-off loads the songs through this provider, so its absence explains why none can play.
                 val hasSubsonicProvider =
                     try {
-                        active.command("providers").objects().any {
-                            it.string("domain") == SUBSONIC_DOMAIN && it.boolean("available") != false
-                        }
+                        active.command("providers").hasSubsonicProvider()
                     } catch (_: MusicAssistantException) {
                         null
                     }
@@ -334,6 +334,12 @@ object MusicAssistant {
                 queues.update { it + (queue.id to queue) }
             }
 
+            "providers_updated" -> {
+                // Adding the provider in Music Assistant takes effect here without signing in again.
+                val providers = event.data as? JsonArray ?: return
+                _state.update { it.copy(hasSubsonicProvider = providers.hasSubsonicProvider()) }
+            }
+
             "queue_time_updated" -> {
                 val id = event.objectId ?: return
                 val elapsed = event.data?.primitiveContent()?.toDoubleOrNull() ?: return
@@ -365,6 +371,9 @@ object MusicAssistant {
     // AuthenticationRequired, AuthenticationFailed and InvalidToken in Music Assistant's error codes.
     private val SIGN_IN_ERRORS = setOf(20, 21, 23)
 }
+
+private fun JsonElement?.hasSubsonicProvider(): Boolean =
+    objects().any { it.string("domain") == SUBSONIC_DOMAIN && it.boolean("available") != false }
 
 /** Adds the scheme and Music Assistant's default port when the listener typed only a host or an address. */
 fun normalizeMusicAssistantUrl(input: String): String? {
