@@ -48,10 +48,11 @@ private val shortcuts =
         LibraryShortcut(LibraryFilterType.PLAYLISTS, Res.string.playlists, MetrolistIcons.AutoMirrored.Outlined.QueueMusic),
     )
 
-/** Tiles at the top of mobile Home that open the whole library's songs, albums, artists or playlists. */
+/** Tiles at the top of mobile Home: Songs opens the All songs playlist, the others open that Library view. */
 @Composable
 fun LibraryShortcuts(
     onOpen: (LibraryFilterType) -> Unit,
+    onOpenAllSongs: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -59,7 +60,9 @@ fun LibraryShortcuts(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { shortcut ->
                     Surface(
-                        onClick = { onOpen(shortcut.filter) },
+                        onClick = {
+                            if (shortcut.filter == LibraryFilterType.TRACKS) onOpenAllSongs() else onOpen(shortcut.filter)
+                        },
                         modifier = Modifier.weight(1f).height(52.dp),
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.secondaryContainer,

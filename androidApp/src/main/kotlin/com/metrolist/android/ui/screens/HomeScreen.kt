@@ -137,6 +137,7 @@ fun HomeScreen(
     onNavigateToVideoBrowse: (String, String?, String) -> Unit = onNavigateToBrowse,
     onNavigateToHomeSection: (HomeShelf) -> Unit = {},
     onNavigateToLibrary: (LibraryFilterType?) -> Unit = {},
+    onNavigateToAllSongs: () -> Unit = {},
     floatingActionsBottomInset: State<Dp>,
     scrollToTopEvents: Flow<Long> = emptyFlow(),
     viewModel: HomeViewModel = koinViewModel<HomeViewModel>(),
@@ -401,6 +402,7 @@ fun HomeScreen(
                         item(key = "library_shortcuts") {
                             LibraryShortcuts(
                                 onOpen = onNavigateToLibrary,
+                                onOpenAllSongs = onNavigateToAllSongs,
                                 modifier = Modifier.padding(horizontal = 16.dp),
                             )
                         }

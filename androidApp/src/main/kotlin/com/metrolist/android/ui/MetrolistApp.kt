@@ -2559,6 +2559,7 @@ fun getEntryProvider(
                     filter?.let { Settings.shared.libraryFilter = it }
                     navigator.navigate(Screen.Library)
                 },
+                onNavigateToAllSongs = { navigator.navigate(Screen.AutoPlaylist("library")) },
                 onNavigateToBrowse = { browseId, params, title ->
                     navigator.navigate(Screen.Browse(browseId, params, title))
                 },
