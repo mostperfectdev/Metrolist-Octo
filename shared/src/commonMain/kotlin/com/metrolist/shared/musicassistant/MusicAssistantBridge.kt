@@ -22,6 +22,7 @@ import com.metrolist.shared.model.AlbumTiny
 import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.octo.OctoSession
+import com.metrolist.shared.octo.thumbnail
 import com.metrolist.shared.octo.toSongItem
 import com.metrolist.shared.playback.MusicQueueSnapshot
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
@@ -40,7 +41,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -76,6 +79,7 @@ class MusicAssistantBridge(
     private val targets = mutableMapOf<String, Target>()
     private val songCache = mutableMapOf<String, SongItem>()
     private val requestedSongs = mutableSetOf<String>()
+    private val lookups = Semaphore(SONG_LOOKUPS)
     private val origin = TimeSource.Monotonic.markNow()
 
     /** Players to offer as playback targets; empty while Music Assistant is not connected. */
@@ -151,11 +155,14 @@ class MusicAssistantBridge(
     }
 
     /** The Octo song for a queue item, or a stand-in built from Music Assistant's metadata for anything else. */
-    private fun songFor(item: MusicAssistantQueueItem): SongItem {
+    private fun songFor(
+        item: MusicAssistantQueueItem,
+        resolve: Boolean = false,
+    ): SongItem {
         val octoId = octoSongId(item.media)
         if (octoId != null) {
             songCache[octoId]?.let { return it }
-            requestOctoSong(octoId)
+            if (resolve) requestOctoSong(octoId)
         }
         val media = item.media
         val artists =
@@ -166,7 +173,7 @@ class MusicAssistantBridge(
         return SongItem(
             id = octoId ?: (MA_SONG_PREFIX + (item.uri ?: item.id)),
             title = media?.string("name")?.takeIf(String::isNotBlank) ?: item.name,
-            thumbnail = remoteImage(media),
+            thumbnail = remoteImage(media) ?: octoAlbumCover(media),
             artists = artists,
             album = album,
             duration = (item.durationSeconds ?: media?.double("duration"))?.toLong()?.takeIf { it > 0 },
@@ -179,7 +186,7 @@ class MusicAssistantBridge(
         val octo = OctoSession.client ?: return
         if (!requestedSongs.add(id)) return
         scope.launch {
-            val song = runCatching { octo.toSongItem(octo.song(id)) }.getOrNull() ?: return@launch
+            val song = lookups.withPermit { runCatching { octo.toSongItem(octo.song(id)) }.getOrNull() } ?: return@launch
             post {
                 songCache[id] = song
                 targets.values.forEach { it.onSongResolved(id) }
@@ -200,6 +207,7 @@ class MusicAssistantBridge(
         private var canonical: DcPlaybackSnapshot? = null
         private var sessionId: String? = null
         private var attached = false
+        private var resolvedJob: Job? = null
 
         // The controller's queue as it was handed over, which goes back to it if Music Assistant never queued it.
         private var handedOver: DcLocalPlaybackState? = null
@@ -238,8 +246,14 @@ class MusicAssistantBridge(
             loadItems()
         }
 
+        // Songs resolve one by one; each would be a new queue for the controller, so they are shown together.
         fun onSongResolved(id: String) {
-            if (items?.any { octoSongId(it.media) == id } == true) publish()
+            if (items?.any { octoSongId(it.media) == id } != true || resolvedJob?.isActive == true) return
+            resolvedJob =
+                scope.launch {
+                    delay(RESOLVED_PUBLISH_MS.milliseconds)
+                    post { publish() }
+                }
         }
 
         fun onDisconnected() {
@@ -754,13 +768,15 @@ class MusicAssistantBridge(
         private fun mirrored(): DcLocalPlaybackState? {
             val queue = queue ?: return null
             val loaded = items ?: return null
-            val songs = loaded.map(::songFor)
             val start = pendingStart?.takeIf { !queue.isPlaying }
             val index =
-                start?.first?.takeIf { it in songs.indices }
+                start?.first?.takeIf { it in loaded.indices }
                     ?: loaded.indexOfFirst { it.id == queue.currentItemId }.takeIf { it >= 0 }
-                    ?: queue.currentIndex?.takeIf { it in songs.indices }
-                    ?: if (songs.isEmpty()) -1 else 0
+                    ?: queue.currentIndex?.takeIf { it in loaded.indices }
+                    ?: if (loaded.isEmpty()) -1 else 0
+            // Only the songs around the playing one are looked up on Octo; the rest follow as playback reaches them.
+            val resolved = (index - RESOLVE_BEHIND)..(index + RESOLVE_AHEAD)
+            val songs = loaded.mapIndexed { position, item -> songFor(item, resolve = position in resolved) }
             val durationMs =
                 ((queue.currentDurationSeconds ?: loaded.getOrNull(index)?.durationSeconds ?: 0.0) * 1_000).toLong().coerceAtLeast(0L)
             return DcLocalPlaybackState(
@@ -900,6 +916,10 @@ class MusicAssistantBridge(
         const val ITEMS_DEBOUNCE_MS = 250L
         const val POSITION_TOLERANCE_MS = 1_500L
         const val PREVIOUS_RESTART_MS = 3_000L
+        const val SONG_LOOKUPS = 4
+        const val RESOLVE_BEHIND = 2
+        const val RESOLVE_AHEAD = 30
+        const val RESOLVED_PUBLISH_MS = 500L
         val OPTIMISTIC_ACTIONS =
             setOf(DcPlaybackAction.PLAY, DcPlaybackAction.PAUSE, DcPlaybackAction.SEEK, DcPlaybackAction.VOLUME, DcPlaybackAction.REPEAT)
     }
@@ -918,6 +938,14 @@ internal fun octoSongId(media: JsonObject?): String? {
     val provider = media.string("provider")
     if (provider == SUBSONIC_DOMAIN || provider?.startsWith("$SUBSONIC_DOMAIN--") == true) return media.string("item_id")
     return null
+}
+
+/** The Octo cover of the album a Music Assistant track comes from, when Music Assistant got it from Octo. */
+private fun octoAlbumCover(media: JsonObject?): String? {
+    val album = media?.get("album") as? JsonObject ?: return null
+    val provider = album.string("provider") ?: return null
+    if (provider != SUBSONIC_DOMAIN && !provider.startsWith("$SUBSONIC_DOMAIN--")) return null
+    return OctoSession.client?.thumbnail(album.string("item_id"))
 }
 
 private fun remoteImage(media: JsonObject?): String? {
