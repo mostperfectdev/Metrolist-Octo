@@ -65,6 +65,7 @@ import com.metrolist.shared.generated.resources.device_connect_grant_permission
 import com.metrolist.shared.generated.resources.device_connect_pair_hint
 import com.metrolist.shared.generated.resources.disconnect_cast
 import com.metrolist.shared.generated.resources.listen_together_connected
+import com.metrolist.shared.generated.resources.music_assistant
 import com.metrolist.shared.generated.resources.no_compatible_devices
 import com.metrolist.shared.generated.resources.no_device_connected
 import com.metrolist.shared.generated.resources.no_device_found
@@ -73,6 +74,8 @@ import com.metrolist.shared.generated.resources.none
 import com.metrolist.shared.generated.resources.scrobble_connecting
 import com.metrolist.shared.generated.resources.sonos_group_speakers
 import com.metrolist.shared.generated.resources.sonos_speaker_volume
+import com.metrolist.shared.musicassistant.MusicAssistantPlayer
+import com.metrolist.shared.musicassistant.musicAssistantPeerId
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.DropdownMenu
 import com.metrolist.shared.ui.icons.MetrolistIcons
@@ -111,11 +114,24 @@ fun ConnectedDevicesContent(
             .takeIf { it.isNotEmpty() }
             ?.joinToString(" + ") { it.name }
             ?: activeCast?.name
-    val availableCast = devices.filter { Settings.shared.castEnabled && it.id != activeCast?.id }
     val peers = deviceState?.peers.orEmpty().filter { it.state == DeviceConnectManager.PeerState.CONNECTED }
     val activePeer = peers.firstOrNull { it.id == syncState.targetId && it.id != deviceState?.localDeviceId }
     val availablePeers = peers.filterNot { it.id == activePeer?.id }
-    val empty = activeCast == null && activePeer == null && availableCast.isEmpty() && availablePeers.isEmpty()
+    val speakers = deviceState?.musicAssistantPlayers.orEmpty()
+    // A Sonos room that Music Assistant also offers is listed once, through Music Assistant.
+    val speakerRooms = speakers.mapTo(mutableSetOf()) { it.name.lowercase() }
+    val availableCast =
+        devices.filter { device ->
+            Settings.shared.castEnabled && device.id != activeCast?.id &&
+                !(device.protocol == CastProtocol.SONOS && device.name.split(" + ").all { it.lowercase() in speakerRooms })
+        }
+    val activeSpeaker = speakers.firstOrNull { musicAssistantPeerId(it.id) == syncState.targetId }
+    val availableSpeakers = speakers.filterNot { it.id == activeSpeaker?.id }
+    val speakerNames = speakers.associate { it.id to it.name }
+    val musicAssistantLabel = stringResource(Res.string.music_assistant)
+    val empty =
+        activeCast == null && activePeer == null && activeSpeaker == null && availableCast.isEmpty() && availablePeers.isEmpty() &&
+            availableSpeakers.isEmpty()
     val connectingLabel = stringResource(Res.string.scrobble_connecting)
     Column(
         modifier.fillMaxWidth().verticalScrollWithDrag(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -145,10 +161,10 @@ fun ConnectedDevicesContent(
             }
         } else {
             DeviceSectionTitle(stringResource(Res.string.listen_together_connected))
-            if (activeCast == null && activePeer == null) {
+            if (activeCast == null && activePeer == null && activeSpeaker == null) {
                 EmptyDeviceSection(stringResource(Res.string.no_device_connected))
             } else {
-                val count = (if (activeCast != null) 1 else 0) + (if (activePeer != null) 1 else 0)
+                val count = listOfNotNull(activeCast, activePeer, activeSpeaker).size
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     activeCast?.let { device ->
                         ConnectedDeviceRow(
@@ -180,6 +196,17 @@ fun ConnectedDevicesContent(
                             onClick = { deviceState?.localDeviceId?.let(onTransferTo) },
                         )
                     }
+                    activeSpeaker?.let { speaker ->
+                        ConnectedDeviceRow(
+                            name = speaker.displayName(speakerNames),
+                            subtitle = musicAssistantLabel,
+                            icon = MetrolistIcons.Outlined.Cast,
+                            index = count - 1,
+                            count = count,
+                            connected = true,
+                            onClick = { deviceState?.localDeviceId?.let(onTransferTo) },
+                        )
+                    }
                 }
             }
             if (groupSpeakers.isNotEmpty()) {
@@ -204,7 +231,7 @@ fun ConnectedDevicesContent(
                 }
             }
             DeviceSectionTitle(stringResource(Res.string.available_devices))
-            if (availableCast.isEmpty() && availablePeers.isEmpty()) {
+            if (availableCast.isEmpty() && availablePeers.isEmpty() && availableSpeakers.isEmpty()) {
                 Text(
                     stringResource(Res.string.no_other_devices_nearby),
                     style = MaterialTheme.typography.bodyMedium,
@@ -213,13 +240,25 @@ fun ConnectedDevicesContent(
                 )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    val count = availableCast.size + availablePeers.size
+                    val count = availableSpeakers.size + availableCast.size + availablePeers.size
+                    // Music Assistant keeps playing after the app closes, so its speakers come before the app's own casting.
+                    availableSpeakers.forEachIndexed { index, speaker ->
+                        ConnectedDeviceRow(
+                            speaker.displayName(speakerNames),
+                            musicAssistantLabel,
+                            MetrolistIcons.Outlined.Cast,
+                            index,
+                            count,
+                            enabled = !castState.isConnected && castState.status != CastConnectionStatus.CONNECTING,
+                            onClick = { onTransferTo(musicAssistantPeerId(speaker.id)) },
+                        )
+                    }
                     availableCast.forEachIndexed { index, device ->
                         ConnectedDeviceRow(
                             device.name,
                             protocolName(device.protocol),
                             MetrolistIcons.Outlined.Cast,
-                            index,
+                            index + availableSpeakers.size,
                             count,
                             enabled = castState.status != CastConnectionStatus.CONNECTING,
                             onClick = { onDeviceClick(device) },
@@ -230,7 +269,7 @@ fun ConnectedDevicesContent(
                             peer.name,
                             stringResource(Res.string.app_name),
                             MetrolistIcons.Outlined.Devices,
-                            index + availableCast.size,
+                            index + availableSpeakers.size + availableCast.size,
                             count,
                             enabled = !castState.isConnected && castState.status != CastConnectionStatus.CONNECTING,
                             onClick = { onTransferTo(peer.id) },
@@ -303,6 +342,15 @@ fun ConnectedDevicesContent(
         Spacer(Modifier.height(8.dp))
     }
 }
+
+// Matches the "Kitchen + Living Room" names the Sonos rows use for a group.
+private fun MusicAssistantPlayer.displayName(names: Map<String, String>): String =
+    groupMembers
+        .takeIf { it.size > 1 }
+        ?.mapNotNull { names[it] }
+        ?.takeIf { it.size > 1 }
+        ?.joinToString(" + ")
+        ?: name
 
 @Composable
 private fun DeviceSectionTitle(title: String) {

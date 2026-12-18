@@ -99,3 +99,13 @@ On a dual-stack LAN, set `METROLIST_TEST_IPV6_DISCOVERY=1` and run `:shared:desk
 Explicit Radio requests start a fresh seed batch even when the seed is unchanged. Transferring an already populated Radio queue preserves its songs. Queue edits do not restart Radio.
 
 A seed-only explicit Radio transfer requests recommendations even when it replaces an existing Radio session. Desktop shuffle changes preserve an in-flight bootstrap while its session and seed remain the same.
+
+## Music Assistant
+
+`shared/src/commonMain/kotlin/com/metrolist/shared/musicassistant/` connects to a [Music Assistant](https://www.music-assistant.io/) server over its WebSocket API. Sign in under Integrations, Music Assistant; the app stores the server address, username and the session token from `auth/login`, never the password. One connection stays open while the app runs, reconnects with backoff from 2 to 60 seconds, and marks the sign-in as expired on authentication errors.
+
+Each selectable Music Assistant player or group becomes a virtual Device Connect target with the peer id `musicassistant:<player_id>`. `DeviceConnectManager` routes playback messages for those ids to `MusicAssistantBridge` instead of the network, so the device picker, player controls, queue and pull-back work as they do for a Metro Octo target. Music Assistant owns the queue: transferring replaces its queue with the current song and up to 150 upcoming songs as `opensubsonic://track/<id>` URIs, and the bridge adds more while 20 or fewer remain. Earlier songs stay on the device. Speed and pitch changes are refused.
+
+When the app opens and nothing plays locally, it follows a Music Assistant queue that is playing an Octo song, so any device shows and controls playback started elsewhere. Closing the app leaves Music Assistant playing. While the server is unreachable or signed out, its players leave the picker. Sonos devices whose names match a Music Assistant player are hidden from the cast list so each speaker appears once.
+
+Music Assistant must have its OpenSubsonic provider set up with the same Octo server; the bridge uses the first OpenSubsonic provider instance. Songs from other providers show with the metadata Music Assistant sends.

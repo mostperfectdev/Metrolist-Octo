@@ -6264,4 +6264,17 @@
     <string name="remote_api_revoke">Revoke</string>
     <!-- Translators: %1$s is the name of a client. -->
     <string name="remote_api_revoke_message">%1$s is disconnected and can no longer connect. This cannot be undone.</string>
+    <string name="music_assistant" translatable="false">Music Assistant</string>
+    <string name="settings_music_assistant_overview">Play on the speakers of your Music Assistant server</string>
+    <string name="music_assistant_description">Speakers from Music Assistant appear in the device list and keep playing after you close the app. Music Assistant needs its OpenSubsonic provider set up with your Octo server.</string>
+    <string name="music_assistant_address_placeholder" translatable="false">http://homeassistant.local:8095</string>
+    <!-- Translators: %1$s is the server name or address, %2$s is the number of speakers, such as "3 speakers". -->
+    <string name="music_assistant_connected">Connected to %1$s. %2$s available.</string>
+    <plurals name="music_assistant_speakers">
+        <item quantity="one">%1$d speaker</item>
+        <item quantity="other">%1$d speakers</item>
+    </plurals>
+    <string name="music_assistant_unreachable">Could not reach Music Assistant. Its speakers come back when the server is reachable again.</string>
+    <string name="music_assistant_signed_out">Music Assistant no longer accepts this sign-in. Enter the password and connect again.</string>
+    <string name="music_assistant_bad_address">Enter the address of your Music Assistant server.</string>
 </resources>

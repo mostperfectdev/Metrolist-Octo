@@ -292,6 +292,7 @@ private fun MetrolistIOSContent() {
                 identityProvider = AccountIdentity::snapshot,
                 localInfoProvider = { buildLocalDeviceInfo(DeviceConnectDeviceType.IOS) },
                 dispatcher = Dispatchers.Main,
+                enableMusicAssistant = true,
             ).also { manager ->
                 manager.remote.transferBlocked = { listenTogetherManager.hasActiveOrPendingRoom || playbackController.castOwnsPlayback }
                 playbackController.bindDeviceConnect(manager.remote)

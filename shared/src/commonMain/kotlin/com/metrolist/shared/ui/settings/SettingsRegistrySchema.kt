@@ -64,6 +64,7 @@ enum class SettingsPageId {
     DISCORD,
     SCROBBLING,
     DEVICE_CONNECT,
+    MUSIC_ASSISTANT,
     REMOTE_API,
     LISTEN_TOGETHER,
     EQUALIZER,

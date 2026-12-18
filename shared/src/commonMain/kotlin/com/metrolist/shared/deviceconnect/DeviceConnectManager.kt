@@ -12,6 +12,10 @@
 package com.metrolist.shared.deviceconnect
 
 import androidx.compose.runtime.snapshotFlow
+import com.metrolist.shared.musicassistant.MusicAssistantBridge
+import com.metrolist.shared.musicassistant.MusicAssistantPlayer
+import com.metrolist.shared.musicassistant.isMusicAssistantPeer
+import com.metrolist.shared.musicassistant.musicAssistantPeerId
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.utils.Logger
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
@@ -84,6 +88,7 @@ class DeviceConnectManager
         private val localAddressProvider: () -> Set<String> = { getLocalIpV4Addresses().toSet() },
         private val pairingTimeSource: TimeSource = TimeSource.Monotonic,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
+        enableMusicAssistant: Boolean = false,
     ) {
         constructor(
             serverPort: Int = 0,
@@ -93,6 +98,7 @@ class DeviceConnectManager
             AccountIdentity::snapshot,
             { buildLocalDeviceInfo(localDeviceType) },
             requestedServerPort = serverPort,
+            enableMusicAssistant = true,
         )
 
         enum class PeerState {
@@ -150,6 +156,8 @@ class DeviceConnectManager
             val pairingRequests: List<PairingRequest> = emptyList(),
             val pairedDevices: List<PairedDevice> = emptyList(),
             val log: List<LogEntry> = emptyList(),
+            /** Music Assistant players offered as playback targets; they need neither pairing nor Device Connect itself. */
+            val musicAssistantPlayers: List<MusicAssistantPlayer> = emptyList(),
         )
 
         private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -214,7 +222,9 @@ class DeviceConnectManager
             DeviceConnectRemote(
                 parentScope = scope,
                 localDeviceId = { localInfo?.deviceId ?: localInfoProvider().deviceId },
-                send = ::sendPlayback,
+                send = { peerId, message ->
+                    if (isMusicAssistantPeer(peerId)) musicAssistant?.onMessage(peerId, message) == true else sendPlayback(peerId, message)
+                },
                 useLegacyShuffle = { settings.useLegacyShuffle },
                 defaultDeviceId = {
                     settings.deviceConnectDefaultDeviceId.takeIf { id ->
@@ -248,6 +258,35 @@ class DeviceConnectManager
 
         // Guarded by stateMutex; duplicate sockets represent one playback participant.
         private val playbackPeers = mutableSetOf<String>()
+
+        private val musicAssistant: MusicAssistantBridge? =
+            if (enableMusicAssistant) MusicAssistantBridge(scope) { peerId, message -> remote.onMessage(peerId, message) } else null
+
+        @Volatile private var musicAssistantPeerIds = emptySet<String>()
+
+        init {
+            musicAssistant?.let { bridge ->
+                // Handing playback back to this device needs its id before Device Connect itself has started.
+                _state.value = _state.value.copy(localDeviceId = _state.value.localDeviceId.ifBlank { localInfoProvider().deviceId })
+                scope.launch {
+                    bridge.players.collect { players ->
+                        val ids = players.mapTo(mutableSetOf()) { musicAssistantPeerId(it.id) }
+                        val previous = musicAssistantPeerIds
+                        musicAssistantPeerIds = ids
+                        (previous - ids).forEach { remote.onPeerDisconnected(it, intentional = false) }
+                        (ids - previous).forEach { remote.onPeerConnected(it, supportsPlaybackClock = true) }
+                        stateMutex.withLock { _state.value = _state.value.copy(musicAssistantPlayers = players) }
+                        // A speaker that already plays the Octo library is followed as soon as it appears.
+                        if ((ids - previous).isNotEmpty()) remote.discoverPlayback()
+                    }
+                }
+            }
+        }
+
+        /** Stopping playback sessions also forgets every peer, so the Music Assistant players are offered again. */
+        private fun restoreMusicAssistantPeers() {
+            musicAssistantPeerIds.forEach { remote.onPeerConnected(it, supportsPlaybackClock = true) }
+        }
 
         suspend fun enable(context: Any?) {
             settings.deviceConnectEnabled = true
@@ -372,6 +411,7 @@ class DeviceConnectManager
         /** Caller must hold [lifecycleMutex]. */
         private suspend fun disposeLocked() {
             remote.stopAndAwait(pause = false)
+            restoreMusicAssistantPeers()
             heartbeatJob?.cancel()
             heartbeatJob = null
             val sessions =
@@ -2674,7 +2714,10 @@ class DeviceConnectManager
                     rebuildPeers()
                     connections.values.toList()
                 }
-            if (changed) remote.stopAndAwait()
+            if (changed) {
+                remote.stopAndAwait()
+                restoreMusicAssistantPeers()
+            }
             sessions.forEach { it.close(intentional = true, sendBye = false) }
             if (sessions.isNotEmpty()) {
                 logInfo("Account identity changed; prior Device Connect links were suspended.")
@@ -2795,6 +2838,7 @@ class DeviceConnectManager
                 disposeLocked()
                 logInfo("Device Connect release completed.")
                 remote.close()
+                musicAssistant?.close()
                 scope.cancel()
             }
         }
