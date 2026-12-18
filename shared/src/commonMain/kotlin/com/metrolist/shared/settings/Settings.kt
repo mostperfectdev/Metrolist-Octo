@@ -167,6 +167,9 @@ import com.metrolist.shared.constants.MetroEasterEggUnlockedKey
 import com.metrolist.shared.constants.MinimumSongDurationSecondsKey
 import com.metrolist.shared.constants.MonochromePlayerControlsKey
 import com.metrolist.shared.constants.MultilineSongTitlesKey
+import com.metrolist.shared.constants.MusicAssistantServerUrlKey
+import com.metrolist.shared.constants.MusicAssistantTokenKey
+import com.metrolist.shared.constants.MusicAssistantUsernameKey
 import com.metrolist.shared.constants.MusicVideoCacheJsonKey
 import com.metrolist.shared.constants.MusicVideoPlaybackEnabledKey
 import com.metrolist.shared.constants.MusicVideoQualityKey
@@ -392,6 +395,12 @@ class Settings(
     var octoUsername by preference(OctoUsernameKey, "")
     var octoToken by preference(OctoTokenKey, "")
     var octoSalt by preference(OctoSaltKey, "")
+
+    // The Music Assistant server that plays queues on the house speakers. Only its sign-in token is stored, never the
+    // password.
+    var musicAssistantServerUrl by preference(MusicAssistantServerUrlKey, "")
+    var musicAssistantUsername by preference(MusicAssistantUsernameKey, "")
+    var musicAssistantToken by preference(MusicAssistantTokenKey, "")
 
     // Whether the last new playlist went to the Octo server's own import, so the next import offers that again.
     var octoImportHandoff by preference(OctoImportHandoffKey, false)

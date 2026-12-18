@@ -782,7 +782,10 @@ private fun buildIntegrationsRegistry(
         }
     }
 
-    host.deviceConnect?.let { builder.deviceConnectPage(it) }
+    host.deviceConnect?.let {
+        builder.deviceConnectPage(it)
+        builder.musicAssistantPage(it)
+    }
     if (remoteApiSupported) {
         builder.remoteApiPage(host.onCopyText, host.onCopySensitiveText, host.onRequestLocalNetworkAccess, host.onMessage)
     }
@@ -836,6 +839,7 @@ private fun buildIntegrationsRegistry(
             SettingsPageId.DISCORD,
             SettingsPageId.SCROBBLING,
             SettingsPageId.DEVICE_CONNECT.takeIf { host.deviceConnect != null },
+            SettingsPageId.MUSIC_ASSISTANT.takeIf { host.deviceConnect != null },
             SettingsPageId.REMOTE_API.takeIf { remoteApiSupported },
             SettingsPageId.LISTEN_TOGETHER.takeIf { host.listenTogetherManager != null || host.onOpenListenTogether != null },
             SettingsPageId.CAR_LIGHTS.takeIf { host.carLightsSettings != null },
