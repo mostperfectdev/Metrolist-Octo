@@ -72,6 +72,10 @@ internal fun SettingsUiRegistryBuilder.musicAssistantPage(host: DeviceConnectSet
                         stringResource(Res.string.octo_not_connected)
                     }
 
+                    connection.status == MusicAssistantStatus.CONNECTED && connection.hasSubsonicProvider == false -> {
+                        stringResource(Res.string.music_assistant_no_subsonic)
+                    }
+
                     connection.status == MusicAssistantStatus.CONNECTED -> {
                         stringResource(
                             Res.string.music_assistant_connected,

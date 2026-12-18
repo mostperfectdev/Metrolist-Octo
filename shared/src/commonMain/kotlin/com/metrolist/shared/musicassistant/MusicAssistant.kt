@@ -34,6 +34,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.concurrent.Volatile
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
 enum class MusicAssistantStatus {
@@ -48,6 +49,10 @@ data class MusicAssistantState(
     val status: MusicAssistantStatus = MusicAssistantStatus.NOT_CONFIGURED,
     val serverName: String? = null,
     val players: List<MusicAssistantPlayer> = emptyList(),
+    /** Whether the server has an OpenSubsonic provider to play Octo songs from; null when the server did not say. */
+    val hasSubsonicProvider: Boolean? = null,
+    /** Why the last hand-off or speaker change failed, until the next hand-off succeeds. */
+    val failure: MusicAssistantFailure? = null,
 ) {
     val selectablePlayers: List<MusicAssistantPlayer>
         get() =
@@ -57,6 +62,14 @@ data class MusicAssistantState(
                 emptyList()
             }
 }
+
+/** A failed Music Assistant command: the server's [reason], or null when it could not load the songs it was given. */
+data class MusicAssistantFailure(
+    val reason: String?,
+)
+
+/** Music Assistant accepted songs but queued none of them, as when it cannot find them on the Octo server. */
+internal class MusicAssistantSongsUnavailableException : Exception()
 
 /**
  * The Music Assistant server that plays queues on the house speakers. While a server is signed in, one connection stays
@@ -136,6 +149,65 @@ object MusicAssistant {
         Settings.shared.musicAssistantToken = ""
     }
 
+    /** Adds [playerId] to the speakers that play along with [leaderId], or takes it out of that group. */
+    fun setGrouped(
+        playerId: String,
+        leaderId: String,
+        grouped: Boolean,
+    ) = launchCommand {
+        if (grouped) {
+            command(
+                "players/cmd/group",
+                buildJsonObject {
+                    put("player_id", playerId)
+                    put("target_player", leaderId)
+                },
+            )
+        } else {
+            command("players/cmd/ungroup", buildJsonObject { put("player_id", playerId) })
+        }
+    }
+
+    /** Sets the volume of the single speaker [playerId], from 0 to 1. */
+    fun setVolume(
+        playerId: String,
+        volume: Float,
+    ) = launchCommand {
+        command(
+            "players/cmd/volume_set",
+            buildJsonObject {
+                put("player_id", playerId)
+                put("volume_level", (volume * 100).roundToInt().coerceIn(0, 100))
+            },
+        )
+    }
+
+    internal fun reportFailure(failure: Throwable?) {
+        val reported =
+            failure?.let {
+                MusicAssistantFailure(
+                    reason =
+                        it.takeUnless { it is MusicAssistantSongsUnavailableException }?.let { error ->
+                            error.message?.takeIf(String::isNotBlank) ?: error::class.simpleName.orEmpty()
+                        },
+                )
+            }
+        _state.update { it.copy(failure = reported) }
+    }
+
+    private fun launchCommand(block: suspend () -> Unit) {
+        scope.launch {
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Logger.w(TAG, "command failed: ${failure.message}")
+                reportFailure(failure)
+            }
+        }
+    }
+
     /** Runs [command] on the open connection; throws when the server is not connected. */
     internal suspend fun command(
         command: String,
@@ -204,6 +276,15 @@ object MusicAssistant {
             val listener = scope.launch { active.events.collect(::onEvent) }
             try {
                 val players = active.command("players/all").objects().mapNotNull(MusicAssistantPlayer::parse)
+                // Every hand-off loads the songs through this provider, so its absence explains why none can play.
+                val hasSubsonicProvider =
+                    try {
+                        active.command("providers").objects().any {
+                            it.string("domain") == SUBSONIC_DOMAIN && it.boolean("available") != false
+                        }
+                    } catch (_: MusicAssistantException) {
+                        null
+                    }
                 queues.value =
                     active
                         .command("player_queues/all")
@@ -215,6 +296,7 @@ object MusicAssistant {
                         status = MusicAssistantStatus.CONNECTED,
                         serverName = info.string("name"),
                         players = players,
+                        hasSubsonicProvider = hasSubsonicProvider,
                     )
                 // Music Assistant only writes while something plays, so an idle connection is kept alive with a cheap
                 // command; a dropped one ends the session and the loop reconnects.

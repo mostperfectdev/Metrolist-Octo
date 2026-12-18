@@ -126,7 +126,9 @@ class MusicAssistantBridge(
         if (!isMusicAssistantPeer(peerId)) return false
         val playerId = peerId.removePrefix(PEER_PREFIX)
         post { target(playerId).onMessage(message) }
-        return MusicAssistant.state.value.status == MusicAssistantStatus.CONNECTED
+        // Taking playback back needs nothing from the server, so it works while Music Assistant is away.
+        return message.type == DcSyncMessageType.PULL || message.type == DcSyncMessageType.RELEASE ||
+            MusicAssistant.state.value.status == MusicAssistantStatus.CONNECTED
     }
 
     fun close() {
@@ -198,6 +200,9 @@ class MusicAssistantBridge(
         private var canonical: DcPlaybackSnapshot? = null
         private var sessionId: String? = null
         private var attached = false
+
+        // The controller's queue as it was handed over, which goes back to it if Music Assistant never queued it.
+        private var handedOver: DcLocalPlaybackState? = null
         private var rebuilding = 0
 
         // A paused hand-off cannot place Music Assistant's queue on an item without starting it, so the item and position
@@ -257,7 +262,7 @@ class MusicAssistantBridge(
                 }
 
                 DcSyncMessageType.PULL -> {
-                    if (message.sessionId == sessionId) pull()
+                    message.sessionId?.let(::pull)
                 }
 
                 DcSyncMessageType.COMMAND -> {
@@ -293,30 +298,68 @@ class MusicAssistantBridge(
             if (!validDcPlayback(playback) || !playback.isShareableDeviceConnectState()) {
                 return send(DcSyncMessage(DcSyncMessageType.ERROR, error = DcSyncError.INVALID_MESSAGE))
             }
-            attached = true
-            sessionId = snapshot.sessionId
+            // The controller keeps its own queue until this speaker confirms; confirming before Music Assistant has
+            // the songs left it following an empty speaker when they could not be loaded.
+            attached = false
+            sessionId = null
+            canonical = null
             remember(playback.queue.displayedItems)
-            val volume = player?.volume ?: playback.volume
-            canonical =
-                snapshot.copy(
-                    revision = (canonical?.revision ?: 0L) + 1L,
-                    queueRevision = (canonical?.queueRevision ?: 0L) + 1L,
-                    trackRevision = (canonical?.trackRevision ?: 0L) + 1L,
-                    queueStateId = newId(),
-                    anchorTimeMs = clockMs(),
-                    playback = playback.copy(volume = volume, ready = false, speed = 1f, pitch = null),
-                )
-            sendState()
+            handedOver = playback
             val queue = playback.queue
-            rebuild(queue.displayedItems, queue.currentIndex.coerceAtLeast(0), playback.positionMs, playback.playing, playback.repeatMode)
+            rebuild(
+                queue.displayedItems,
+                queue.currentIndex.coerceAtLeast(0),
+                playback.positionMs,
+                playback.playing,
+                playback.repeatMode,
+            ) { failure ->
+                if (failure != null) {
+                    send(DcSyncMessage(DcSyncMessageType.ERROR, sessionId = snapshot.sessionId, error = DcSyncError.UNAVAILABLE))
+                    return@rebuild
+                }
+                MusicAssistant.reportFailure(null)
+                attached = true
+                sessionId = snapshot.sessionId
+                canonical =
+                    snapshot.copy(
+                        revision = snapshot.revision + 1L,
+                        queueRevision = snapshot.queueRevision + 1L,
+                        trackRevision = snapshot.trackRevision + 1L,
+                        queueStateId = newId(),
+                        anchorTimeMs = clockMs(),
+                        playback = playback.copy(volume = player?.volume ?: playback.volume, ready = false, speed = 1f, pitch = null),
+                    )
+                sendState()
+            }
         }
 
-        private fun pull() {
-            val current = canonical ?: mirrored()?.let { snapshotOf(it) } ?: return
-            val handoff = current.copy(playback = current.playback.copy(positionMs = position(), ready = true))
-            send(DcSyncMessage(DcSyncMessageType.TRANSFER, sessionId = current.sessionId, snapshot = handoff))
+        /**
+         * Hands playback back to the controller that asks for it. Any controller that follows this speaker gets an
+         * answer, even one whose session this side no longer knows, so it is never left following a speaker it
+         * cannot leave. Without songs in Music Assistant's queue, the queue this speaker was handed comes back.
+         */
+        private fun pull(requested: String) {
+            val current = canonical
+            val playback =
+                mirrored()?.takeIf { it.queue.displayedItems.isNotEmpty() }?.copy(positionMs = position())
+                    ?: current?.playback?.takeIf { it.queue.displayedItems.isNotEmpty() }?.copy(positionMs = predictedPosition(current))
+                    ?: handedOver
+                    ?: DcLocalPlaybackState()
+            val handoff =
+                DcPlaybackSnapshot(
+                    sessionId = requested,
+                    revision = (current?.revision ?: 0L) + 1L,
+                    queueRevision = (current?.queueRevision ?: 0L) + 1L,
+                    trackRevision = (current?.trackRevision ?: 0L) + 1L,
+                    playback = playback.copy(ready = true),
+                    anchorTimeMs = clockMs(),
+                    queueStateId = newId(),
+                )
+            send(DcSyncMessage(DcSyncMessageType.TRANSFER, sessionId = requested, snapshot = handoff))
+            val wasPlaying = queue?.isPlaying == true
             end()
-            operate { MusicAssistant.command("player_queues/pause", queueArgs()) }
+            handedOver = null
+            if (wasPlaying) operate { MusicAssistant.command("player_queues/pause", queueArgs()) }
         }
 
         private fun release(pause: Boolean) {
@@ -579,6 +622,7 @@ class MusicAssistantBridge(
             positionMs: Long,
             playing: Boolean,
             repeat: DcRepeatMode?,
+            onQueued: ((Throwable?) -> Unit)? = null,
         ) {
             val upcoming = songs.drop(index)
             if (upcoming.isEmpty()) {
@@ -595,10 +639,20 @@ class MusicAssistantBridge(
                 rebuilding--
                 loadItems()
             }) {
-                if (queue?.shuffle == true) MusicAssistant.command("player_queues/shuffle", queueArgs.with("shuffle_enabled", false))
-                repeat?.let { MusicAssistant.command("player_queues/repeat", queueArgs.with("repeat_mode", it.name.lowercase())) }
-                MusicAssistant.command("player_queues/clear", queueArgs)
-                playMedia(sent.take(1), "add")
+                try {
+                    if (queue?.shuffle == true) MusicAssistant.command("player_queues/shuffle", queueArgs.with("shuffle_enabled", false))
+                    repeat?.let { MusicAssistant.command("player_queues/repeat", queueArgs.with("repeat_mode", it.name.lowercase())) }
+                    MusicAssistant.command("player_queues/clear", queueArgs)
+                    playMedia(sent.take(1), "add")
+                    // Older servers skip a song they cannot load without an error, which leaves the queue empty.
+                    if (MusicAssistant.command("player_queues/items", queueArgs.with("limit", 1)).objects().isEmpty()) {
+                        throw MusicAssistantSongsUnavailableException()
+                    }
+                } catch (failure: Exception) {
+                    if (failure !is CancellationException) post { onQueued?.invoke(failure) }
+                    throw failure
+                }
+                post { onQueued?.invoke(null) }
                 if (playing) playIndex(0, positionMs)
                 sent.drop(1).chunked(ADD_BATCH).forEach { batch -> playMedia(batch, "add") }
             }
@@ -826,6 +880,7 @@ class MusicAssistantBridge(
                     throw cancelled
                 } catch (failure: Exception) {
                     PlaybackEventLog.error(PlaybackEventKind.SYNC, "MusicAssistant", "Music Assistant command failed", failure)
+                    MusicAssistant.reportFailure(failure)
                     post { if (attached) error(DcSyncError.UNAVAILABLE) }
                 } finally {
                     post {
@@ -886,6 +941,3 @@ private fun JsonObject.with(
     key: String,
     value: Boolean,
 ): JsonObject = JsonObject(this + (key to JsonPrimitive(value)))
-
-// The domain of Music Assistant's Open Subsonic provider. A URI on the domain resolves to its first signed-in instance.
-private const val SUBSONIC_DOMAIN = "opensubsonic"
