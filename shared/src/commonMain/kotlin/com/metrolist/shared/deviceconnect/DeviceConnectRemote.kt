@@ -380,6 +380,7 @@ class DeviceConnectRemote(
                     peers = emptySet()
                     clockPeers.clear()
                     pitchPeers.clear()
+                    inProcessPeers.clear()
                     ignoredIdleStatePeers.clear()
                     completedPullSessions.clear()
                 }
