@@ -924,6 +924,9 @@ class MusicService :
         }
         isRunning = false
         running.value = false
+        // A speaker or device this one only controls keeps playing. Leaving it first keeps the pause below from
+        // reaching it as a remote command.
+        AndroidDeviceConnect.manager.remote.stopAndAwait(pause = false, clearPeers = false)
         pauseAllPlayersAndStopSelf()
     }
 
