@@ -90,6 +90,7 @@ import com.metrolist.shared.model.isLiveType
 import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.model.parseDisplayCount
+import com.metrolist.shared.model.playlistLibraryKey
 import com.metrolist.shared.model.toSongItem
 import com.metrolist.shared.octo.OCTO_DISCOVERY_PLAYLIST_ID
 import com.metrolist.shared.octo.OCTO_GENRES_BROWSE_ID
@@ -100,8 +101,12 @@ import com.metrolist.shared.octo.OctoIds
 import com.metrolist.shared.octo.OctoPlaylistContent
 import com.metrolist.shared.octo.OctoSession
 import com.metrolist.shared.octo.OctoSource
+import com.metrolist.shared.playlist.LibraryBookmarkMutations
 import com.metrolist.shared.playlist.LibraryDeletionTracker
 import com.metrolist.shared.playlist.PlaylistChanges
+import com.metrolist.shared.playlist.playlistAddMutex
+import com.metrolist.shared.playlist.playlistMutation
+import com.metrolist.shared.playlist.reconcilePlaylistAttempts
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.SongLikeState
@@ -378,7 +383,7 @@ class YouTubeRepository(
             { invalidateExpiredSession(it) },
             { playlistId, songId -> playlistContainsSong(playlistId, songId, allowOfflineFallback = false) },
             ::onPlaylistNotFound,
-            playlistMembership::added,
+            playlistMembership,
         )
 
     private suspend fun onPlaylistNotFound(id: String) {
@@ -625,12 +630,14 @@ class YouTubeRepository(
         token: String,
         isPersonal: Boolean = false,
         loadAllPages: Boolean = true,
+        visitorData: String? = null,
     ): Pair<List<HomeSection>, String?> = emptyList<HomeSection>() to null
 
     suspend fun getBrowseShelfContinuation(
         token: String,
         setLogin: Boolean = innerTube.useLoginForBrowse,
-    ): YouTubeDataPage<YTItem> = browseOperations.getBrowseShelfContinuation(token, setLogin)
+        visitorData: String? = null,
+    ): YouTubeDataPage<YTItem> = browseOperations.getBrowseShelfContinuation(token, setLogin, visitorData)
 
     suspend fun getCompleteLibraryItemsResult(force: Boolean = true): LibraryItemsResult =
         LibraryItemsResult(BlockedContent.filterItems(octo.libraryItems()), complete = true)
@@ -1216,9 +1223,7 @@ class YouTubeRepository(
         applyContentFilters: Boolean = true,
     ): PlaylistPage {
         if (!initial.hasMore) return initial.also { rememberPlaylistMembership(it, applyContentFilters) }
-        // Mix continuations keep generating songs and never end, so the loaded pages are the whole mix.
-        val header = initial.sections["header"]?.filterIsInstance<PlaylistItem>()?.firstOrNull()
-        if (header?.id?.isMixPlaylistId() == true || initial.isStation()) {
+        if (initial.isEndlessMix || initial.isStation()) {
             requireCurrentSession(initial.session)
             return initial.copy(pending = emptyList())
         }
@@ -1371,6 +1376,18 @@ class YouTubeRepository(
         )
     }
 
+    internal fun cachedPlaylistMembership(
+        playlistId: String,
+        session: PlaybackTrackingSession,
+    ): PlaylistMembership? = playlistMembership.cached(currentPageSession(session.snapshot), playlistId)
+
+    internal fun checkPlaylistSession(session: PlaybackTrackingSession) {
+        currentPageSession(session.snapshot)
+    }
+
+    internal suspend fun playlistSongCounts(playlistId: String): Map<String, Int> =
+        loadPlaylistMembership(playlistId, null, allowOfflineFallback = false).counts
+
     suspend fun playlistSongIds(
         playlistId: String,
         allowOfflineFallback: Boolean = true,
@@ -1392,7 +1409,7 @@ class YouTubeRepository(
     ) {
         val snapshot = page.membershipSnapshot ?: return
         if (applyContentFilters || page.isOffline || page.hasMore || page.sections["header"]?.firstOrNull() !is PlaylistItem) return
-        playlistMembership.remember(snapshot, PlaylistMembership(page.songs.mapTo(mutableSetOf()) { it.id }, true, true))
+        playlistMembership.remember(snapshot, PlaylistMembership(page.songs.groupingBy { it.id }.eachCount(), true, true))
     }
 
     private suspend fun loadPlaylistMembership(
@@ -1408,13 +1425,13 @@ class YouTubeRepository(
                     val hasHeader = initial.sections["header"]?.firstOrNull() is PlaylistItem
                     check(videoId != null || hasHeader) { "Playlist is unavailable" }
                     check(!initial.isOffline || allowOfflineFallback) { "Playlist is only available offline" }
-                    val namedIds = mutableSetOf<String>()
-                    val fallbackIds = mutableSetOf<String>()
+                    val namedIds = mutableMapOf<String, Int>()
+                    val fallbackIds = mutableMapOf<String, Int>()
                     var complete = false
                     playlistPages(initial, applyContentFilters = false).firstOrNull { page ->
                         val named = page.sections.filterKeys { it == "Tracks" || it == "Continuation" }.playlistSongs()
-                        named.mapTo(namedIds) { it.id }
-                        if (namedIds.isEmpty()) page.songs.mapTo(fallbackIds) { it.id }
+                        named.groupingBy { it.id }.eachCountTo(namedIds)
+                        if (namedIds.isEmpty()) page.songs.groupingBy { it.id }.eachCountTo(fallbackIds)
                         complete = !page.hasMore
                         videoId != null && videoId in namedIds.ifEmpty { fallbackIds }
                     }
@@ -1972,7 +1989,7 @@ class YouTubeRepository(
         }
     }
 
-    private val searchOperations = YouTubeSearchOperations(innerTube)
+    private val searchOperations = YouTubeSearchOperations(innerTube, ::resolveSongAlbum)
 
     private suspend fun <T> readSearch(
         authenticated: Boolean,
@@ -2076,7 +2093,10 @@ class YouTubeRepository(
         }
     }
 
-    suspend fun clearSearchHistory(initialFeedbackTokens: List<String>) = searchOperations.clearSearchHistory(initialFeedbackTokens)
+    suspend fun clearSearchHistory(
+        initialFeedbackTokens: List<String>,
+        onProgress: (Int) -> Unit = {},
+    ) = searchOperations.clearSearchHistory(initialFeedbackTokens, onProgress)
 
     suspend fun searchFiltered(
         query: String,
@@ -2827,7 +2847,14 @@ class YouTubeRepository(
         }
     }
 
-    suspend fun createPlaylist(title: String): Result<String> = octoResult { octo.createPlaylist(title) }
+    suspend fun createPlaylist(title: String): Result<String> {
+        val snapshot = LibraryBookmarkMutations.capture()
+        return octoResult { octo.createPlaylist(title) }.onSuccess { id ->
+            if (innerTube.sessionSnapshot() == snapshot.session) {
+                LibraryBookmarkMutations.record(snapshot.accountKey, playlistLibraryKey(id), true)
+            }
+        }
+    }
 
     suspend fun renamePlaylist(
         playlistId: String,
@@ -2859,14 +2886,19 @@ class YouTubeRepository(
     suspend fun addPlaylistToPlaylist(
         playlistId: String,
         sourcePlaylistId: String,
+        session: PlaybackTrackingSession = playbackTrackingSession(),
     ): Result<Unit> =
-        editPlaylistMembership(playlistId) {
-            octoResult {
-                val songs = getPlaylistPageData(sourcePlaylistId, applyContentFilters = false).songs.map(SongItem::id)
-                octo.addToPlaylist(playlistId, songs)
+        playlistMutation {
+            playlistAddMutex.withLock {
+                reconcilePlaylistAttempts(session, playlistId.removePrefix("VL"), songIds = null)
+                editPlaylistMembership(playlistId) {
+                    octoResult {
+                        val songs = getPlaylistPageData(sourcePlaylistId, applyContentFilters = false).songs.map(SongItem::id)
+                        octo.addToPlaylist(playlistId, songs)
+                    }
+                }.getOrThrow()
+                PlaylistChanges.notifyChanged(playlistId)
             }
-        }.also {
-            if (it.isSuccess) PlaylistChanges.notifyChanged(playlistId)
         }
 
     suspend fun addToPlaylist(
@@ -2876,8 +2908,34 @@ class YouTubeRepository(
         notifyChange: Boolean = true,
         session: PlaybackTrackingSession = playbackTrackingSession(),
     ): Result<Unit> =
+        playlistAddMutex.withLock {
+            addToPlaylistLocked(playlistId, videoId, allowDuplicate, notifyChange, session).map { }
+        }
+
+    internal suspend fun addToPlaylistLocked(
+        playlistId: String,
+        videoId: String,
+        allowDuplicate: Boolean,
+        notifyChange: Boolean,
+        session: PlaybackTrackingSession,
+    ): Result<String?> =
+        playlistMutation {
+            reconcilePlaylistAttempts(session, playlistId.removePrefix("VL"), setOf(videoId))
+            addPlaylistBatchLocked(playlistId, listOf(videoId), allowDuplicate, notifyChange, session).getOrThrow().singleOrNull()
+        }
+
+    internal suspend fun addPlaylistBatchLocked(
+        playlistId: String,
+        videoIds: List<String>,
+        allowDuplicate: Boolean = true,
+        notifyChange: Boolean = false,
+        session: PlaybackTrackingSession,
+    ): Result<List<String>> =
         try {
-            editPlaylistMembership(playlistId) { octoResult { octo.addToPlaylist(playlistId, listOf(videoId)) } }.also {
+            // Octo does not return the new entries' ids; a refetch fills them in.
+            editPlaylistMembership(playlistId) {
+                octoResult { octo.addToPlaylist(playlistId, videoIds) }
+            }.map { emptyList<String>() }.also {
                 if (it.isFailure && it.exceptionOrNull() !is PlaylistSongAlreadyPresentException) {
                     playlistMembership.invalidate(innerTube.sessionSnapshot(), playlistId)
                 }

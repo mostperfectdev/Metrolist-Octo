@@ -264,10 +264,9 @@ class HomeViewModel(
             _uiState,
             database
                 .dao()
-                .albumsLikedByCreateDateAsc()
-                .map { albums ->
-                    albums.mapTo(mutableSetOf()) { it.album.id }
-                }.distinctUntilChanged(),
+                .bookmarkedAlbumIds()
+                .map { it.toSet() }
+                .distinctUntilChanged(),
             snapshotFlow { Settings.shared.hiddenHomeItemsJson }.map { HomeContentFilter(HiddenHomeItems.all()) },
         ) { state, savedAlbumIds, homeFilter ->
             state
@@ -2719,10 +2718,10 @@ private fun homeFilterIdentity() =
         artists = BlockedContent.artists().mapTo(mutableSetOf()) { "${it.id}:${it.name}" },
         settings =
             Settings.shared.run {
-                listOf(explicitOnly, hideExplicit && !explicitOnly, hideVideoSongs, hideNonMusicalVideos, hidePodcasts)
+                listOf(explicitOnly, hideExplicit && !explicitOnly, hideVideoSongs, hideNonMusicalVideos, hidePodcasts, blockAiSlopArtists)
             },
         minimumDuration = Settings.shared.run { if (hideShortSongs) minimumSongDurationSeconds.toLong() else 0L },
-        aiArtists = Settings.shared.run { if (blockAiSlopArtists) AiSlopBlocklist.parse(aiSlopBlocklistCache) else emptySet() },
+        aiArtists = AiSlopBlocklist.activeEntries,
     )
 
 internal fun <K, T> boundedHomeChipCache(

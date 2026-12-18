@@ -1,5 +1,6 @@
 package com.metrolist.shared.model
 
+import androidx.compose.runtime.Immutable
 import com.metrolist.shared.api.PlaylistPage
 import com.metrolist.shared.octo.OctoProblem
 import com.metrolist.shared.settings.Settings
@@ -9,6 +10,7 @@ import com.metrolist.shared.utils.normalizeForSearch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
+@Immutable
 @Serializable
 sealed class YTItem {
     abstract val id: String
@@ -19,6 +21,7 @@ sealed class YTItem {
     open val isUnavailable: Boolean get() = false
 }
 
+@Immutable
 @Serializable
 data class SongItem(
     override val id: String,
@@ -63,6 +66,8 @@ data class SongItem(
     val playbackProgressPercent: Int? = null,
     override val isUnavailable: Boolean = false,
     val downloadedAt: Long? = null,
+    // Only the local queue snapshot persists playback origin. It stays out of shared song payloads.
+    @Transient val queuePlaylistId: String? = null,
 ) : YTItem()
 
 val SongItem.artworkExplicitness: Boolean?
@@ -79,6 +84,7 @@ fun SongItem.matchesNormalizedSongQuery(normalizedTerm: String): Boolean {
         album?.name?.containsNormalized(normalizedTerm) == true
 }
 
+@Immutable
 @Serializable
 data class AlbumItem(
     override val id: String,
@@ -107,6 +113,7 @@ fun albumTotalDuration(
         ?.takeIf { it.all { song -> song.duration != null && song.duration > 0 } }
         ?.sumOf { requireNotNull(it.duration) }
 
+@Immutable
 @Serializable
 data class ArtistItem(
     override val id: String,
@@ -129,6 +136,7 @@ data class ArtistItem(
 
 fun ArtistItem.forArtistScreenMenu(): ArtistItem = copy(thumbnail = banner ?: thumbnail)
 
+@Immutable
 @Serializable
 data class PlaylistItem(
     override val id: String,
@@ -172,6 +180,7 @@ fun PlaylistItem.withLocalArtwork(songs: List<SongItem>): PlaylistItem =
         this
     }
 
+@Immutable
 @Serializable
 data class PodcastItem(
     override val id: String,
@@ -184,6 +193,7 @@ data class PodcastItem(
     override val libraryUpdatedAt: Long? = null,
 ) : YTItem()
 
+@Immutable
 @Serializable
 data class EpisodeItem(
     override val id: String,
@@ -235,6 +245,7 @@ fun EpisodeItem.toSongItem(podcastTitle: String? = null): SongItem =
         isUnavailable = isUnavailable,
     )
 
+@Immutable
 @Serializable
 data class BrowseItem(
     override val id: String,
@@ -244,6 +255,7 @@ data class BrowseItem(
     val subtitle: String? = null,
 ) : YTItem()
 
+@Immutable
 @Serializable
 data class ArtistTiny(
     val id: String?,
@@ -251,12 +263,14 @@ data class ArtistTiny(
     val thumbnail: String? = null,
 )
 
+@Immutable
 @Serializable
 data class AlbumTiny(
     val id: String?,
     val name: String,
 )
 
+@Immutable
 @Serializable
 data class HomeSection(
     val title: String,
@@ -335,6 +349,7 @@ data class ArtistPageResult(
                 }?.key
 }
 
+@Immutable
 @Serializable
 data class Chip(
     val title: String,
@@ -363,6 +378,8 @@ data class BrowsePageData(
     val title: String? = null,
     val sections: List<HomeSection> = emptyList(),
     val continuation: String? = null,
+    /** Visitor that served the page. Some continuation tokens only resolve for that visitor. */
+    val visitorData: String? = null,
 )
 
 @Serializable
@@ -539,6 +556,7 @@ enum class LyricsProvider {
     LRCLIB,
     KUGOU,
     PAXSENIX,
+    LIMUSIC,
     YOUTUBESUBTITLE,
     YOUTUBE,
     ;
@@ -546,14 +564,22 @@ enum class LyricsProvider {
     companion object {
         val alwaysLastFallbacks: List<LyricsProvider> = listOf(YOUTUBESUBTITLE, YOUTUBE)
 
+        // Limusic looks lyrics up by YouTube video ID, which Octo songs do not have.
         val userConfigurable: List<LyricsProvider> =
             listOf(LYPRIO, BETTERLYRICS, LRCRED, UNISON, LRCLIB, KUGOU, PAXSENIX)
 
+        // Removed providers, as named in stored settings and saved lyrics.
+        private const val RETIRED_LYRICSPLUS = "LYRICSPLUS"
+        private const val RETIRED_VIDEO_ID_LYRICS = "ZEMER"
+        private val retiredProviderNames = listOf(RETIRED_LYRICSPLUS, RETIRED_VIDEO_ID_LYRICS)
+
+        internal fun retiredProviderName(token: String): String? = retiredProviderNames.find { it.equals(token.trim(), ignoreCase = true) }
+
         private val legacyDefaultUserOrders =
             listOf(
-                listOf("LYRICSPLUS", "BETTERLYRICS", "LRCLIB", "KUGOU"),
-                listOf("BETTERLYRICS", "UNISON", "LRCLIB", "KUGOU", "PAXSENIX", "LYRICSPLUS", "ZEMER"),
-                listOf("LYPRIO", "BETTERLYRICS", "UNISON", "LRCLIB", "KUGOU", "PAXSENIX", "LYRICSPLUS", "ZEMER"),
+                listOf(RETIRED_LYRICSPLUS, "BETTERLYRICS", "LRCLIB", "KUGOU"),
+                listOf("BETTERLYRICS", "UNISON", "LRCLIB", "KUGOU", "PAXSENIX") + retiredProviderNames,
+                listOf("LYPRIO", "BETTERLYRICS", "UNISON", "LRCLIB", "KUGOU", "PAXSENIX") + retiredProviderNames,
             )
 
         val afterUserLyricsFallbacks: List<LyricsProvider> = listOf(YOUTUBESUBTITLE, YOUTUBE)
@@ -573,6 +599,7 @@ enum class LyricsProvider {
                 "BetterLyrics" -> BETTERLYRICS
                 "lrc.red" -> LRCRED
                 "Unison" -> UNISON
+                "Limusic" -> LIMUSIC
                 "LrcLib" -> LRCLIB
                 "KuGou" -> KUGOU
                 "Paxsenix" -> PAXSENIX
@@ -617,12 +644,9 @@ enum class LyricsProvider {
             csv: String,
             parsed: List<LyricsProvider>,
         ): Boolean =
-            csv.split(",").mapNotNull {
-                when (val token = it.trim()) {
-                    "LyricsPlus", "LYRICSPLUS" -> "LYRICSPLUS"
-                    "Zemer", "ZEMER" -> "ZEMER"
-                    else -> parseTokenFromSettings(token)?.takeIf { provider -> provider in parsed }?.name
-                }
+            csv.split(",").mapNotNull { token ->
+                retiredProviderName(token)
+                    ?: parseTokenFromSettings(token)?.takeIf { provider -> provider in parsed }?.name
             } in legacyDefaultUserOrders
 
         fun preferredProvidersForFetch(

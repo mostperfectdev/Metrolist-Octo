@@ -14,15 +14,19 @@ import com.metrolist.shared.generated.resources.app_icon_haze_light
 import com.metrolist.shared.generated.resources.app_icon_leap_dark
 import com.metrolist.shared.generated.resources.app_icon_leap_light
 import com.metrolist.shared.generated.resources.app_icon_metromallow
+import com.metrolist.shared.generated.resources.app_icon_neural_aero
+import com.metrolist.shared.generated.resources.app_icon_neural_synth
 import com.metrolist.shared.generated.resources.app_icon_original
-import com.metrolist.shared.generated.resources.app_icon_pride_aurora
-import com.metrolist.shared.generated.resources.app_icon_pride_spectrum
+import com.metrolist.shared.generated.resources.app_icon_rainbow_aurora
+import com.metrolist.shared.generated.resources.app_icon_rainbow_spectrum
 import com.metrolist.shared.generated.resources.app_icon_static
 import com.metrolist.shared.generated.resources.app_icon_train_black
 import com.metrolist.shared.generated.resources.app_icon_train_white
 import com.metrolist.shared.generated.resources.app_icon_zenith_dark
 import com.metrolist.shared.generated.resources.app_icon_zenith_light
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.utils.isArabRegion
+import com.metrolist.shared.utils.systemCountryCode
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import platform.Foundation.NSNotificationCenter
@@ -44,8 +48,10 @@ private enum class IosAppIcon(
     LEAP_DARK(Res.string.app_icon_leap_dark),
     LAVENDER_LEAP(Res.string.app_icon_leap_light),
     METROMALLOW(Res.string.app_icon_metromallow),
-    PRIDE_SPECIAL(Res.string.app_icon_pride_aurora),
-    PRIDE_SPECTRUM(Res.string.app_icon_pride_spectrum),
+    NEURAL_AERO(Res.string.app_icon_neural_aero),
+    NEURAL_SYNTH(Res.string.app_icon_neural_synth),
+    PRIDE_SPECIAL(Res.string.app_icon_rainbow_aurora),
+    PRIDE_SPECTRUM(Res.string.app_icon_rainbow_spectrum),
     STATIC(Res.string.app_icon_static),
     ZENITH_WHITE(Res.string.app_icon_zenith_dark),
     ZENITH_BLACK(Res.string.app_icon_zenith_light),
@@ -105,11 +111,22 @@ actual fun rememberIosAppIconActions(onError: () -> Unit): IosAppIconActions {
             ) { IosAppIconSelection.sync() }
         onDispose { NSNotificationCenter.defaultCenter.removeObserver(observer) }
     }
+    val restricted = supported && isArabRegion(systemCountryCode())
     val choices =
         if (supported) {
-            IosAppIcon.entries.map { SettingsChoice(it.name, stringResource(it.label)) }
+            val visible =
+                IosAppIcon.entries.filterNot {
+                    restricted && (it == IosAppIcon.PRIDE_SPECIAL || it == IosAppIcon.PRIDE_SPECTRUM)
+                }
+            visible.map { SettingsChoice(it.name, stringResource(it.label)) }
         } else {
             emptyList()
         }
-    return IosAppIconActions(choices) { IosAppIconSelection.select(it) { latestError.value() } }
+    val selectedIconLabel =
+        IosAppIcon.entries
+            .firstOrNull { it.name == Settings.shared.appIcon }
+            ?.takeUnless {
+                restricted && (it == IosAppIcon.PRIDE_SPECIAL || it == IosAppIcon.PRIDE_SPECTRUM)
+            }?.let { stringResource(it.label) }
+    return IosAppIconActions(choices, selectedIconLabel) { IosAppIconSelection.select(it) { latestError.value() } }
 }

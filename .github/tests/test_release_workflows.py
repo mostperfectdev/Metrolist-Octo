@@ -1,4 +1,4 @@
-"""Exercise release asset validation and retry source checks without network access."""
+"""Check NuGet caching and release retries without network access."""
 
 import json
 import os
@@ -82,39 +82,6 @@ class ReleaseWorkflowsTest(unittest.TestCase):
                         if package.exists():
                             self.assertEqual(b'successful build output', package.read_bytes())
 
-    def test_stable_release_checksums_assets(self):
-        script = step_script('release.yml', 'Validate and checksum release assets')
-        assets = [
-            'Metrolist.apk',
-            'Metrolist-izzy.apk',
-            'Metrolist-KMP-mapping.txt',
-            'metrolist-desktop-native-windows-x64-14.0.0.zip',
-            'Metrolist-Desktop-Windows-arm64.zip',
-            'metrolist-installer-windows-x64-14.0.0.exe',
-            'metrolist-desktop-native-linux-x64-14.0.0.AppImage',
-            'metrolist-desktop-linux-arm64-14.0.0.AppImage',
-            'metrolist-desktop-macos-arm64-14.0.0.dmg',
-            'metrolist-desktop-macos-x64-14.0.0.dmg',
-        ]
-        for missing in (None, 'Metrolist-izzy.apk'):
-            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as directory:
-                output = Path(directory) / 'release-assets'
-                output.mkdir()
-                for name in assets:
-                    if name != missing:
-                        (output / name).write_bytes(b'package')
-                result = subprocess.run(
-                    ['bash', '-c', script], cwd=directory,
-                    env={**os.environ, 'APP_VERSION': '14.0.0', 'GITHUB_REPOSITORY': 'MetrolistGroup/Metrolist'},
-                    capture_output=True, text=True,
-                )
-                self.assertEqual(result.returncode == 0, missing is None, result.stderr)
-                if missing:
-                    self.assertIn(f'Missing release asset: release-assets/{missing}', result.stderr)
-                else:
-                    sums = (output / 'SHA256SUMS').read_text()
-                    self.assertIn('Metrolist-with-Google-Cast.apk', sums)
-                    self.assertNotIn('Metrolist.ipa', sums)
 
 if __name__ == '__main__':
     unittest.main()

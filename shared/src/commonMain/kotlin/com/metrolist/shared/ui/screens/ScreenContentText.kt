@@ -74,6 +74,7 @@ import com.metrolist.shared.generated.resources.quick_picks
 import com.metrolist.shared.generated.resources.recap
 import com.metrolist.shared.generated.resources.recent_from_searches
 import com.metrolist.shared.generated.resources.recent_searches
+import com.metrolist.shared.generated.resources.recently_played
 import com.metrolist.shared.generated.resources.recognize_music
 import com.metrolist.shared.generated.resources.recommended
 import com.metrolist.shared.generated.resources.remove_from_recent_question
@@ -111,8 +112,11 @@ import com.metrolist.shared.generated.resources.use_search_text
 import com.metrolist.shared.generated.resources.use_suggestion
 import com.metrolist.shared.generated.resources.verified_artists
 import com.metrolist.shared.generated.resources.voice_search
+import com.metrolist.shared.model.BuiltinPlaylist
 import com.metrolist.shared.model.CollectionSort
 import com.metrolist.shared.model.PlaylistSongSort
+import com.metrolist.shared.settings.HiddenLibraryItem
+import com.metrolist.shared.settings.HiddenLibraryItemType
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.CollectionFilterBarText
 import com.metrolist.shared.ui.components.PlaylistOrderControlsText
@@ -177,6 +181,9 @@ fun libraryContentText() =
                 LibrarySortType.SONG_COUNT to stringResource(Res.string.songs),
                 LibrarySortType.LENGTH to stringResource(Res.string.duration),
                 LibrarySortType.PLAYTIME to stringResource(Res.string.history_sort_listening_time),
+                LibrarySortType.MOST_PLAYED to stringResource(Res.string.collection_sort_most_played),
+                LibrarySortType.LAST_USED to stringResource(Res.string.stored_sort_last_used),
+                LibrarySortType.RECENTLY_PLAYED to stringResource(Res.string.recently_played),
                 LibrarySortType.MANUAL to stringResource(Res.string.manual),
             ),
         empty = stringResource(Res.string.library_empty),
@@ -189,6 +196,38 @@ fun libraryContentText() =
         searchPlaceholder = stringResource(Res.string.search_library),
         searchNoResults = stringResource(Res.string.search_no_results),
     )
+
+@Composable
+private fun libraryAutoPlaylistLabels(type: String): Pair<String, String>? {
+    val resources =
+        when (type) {
+            "liked" -> Res.string.liked to Res.string.library_favorite_songs
+            "downloaded" -> Res.string.filter_downloaded to Res.string.library_offline_songs
+            "top100" -> Res.string.my_top_100 to Res.string.library_top_songs
+            "cached" -> Res.string.cached_playlist to Res.string.library_cached_songs
+            else -> return null
+        }
+    return stringResource(resources.first) to stringResource(resources.second)
+}
+
+@Composable
+fun localizedHiddenLibraryItem(item: HiddenLibraryItem): HiddenLibraryItem =
+    when (item.type) {
+        HiddenLibraryItemType.AUTO -> {
+            val labels = libraryAutoPlaylistLabels(item.id)
+            val title = labels?.first ?: BuiltinPlaylist.fromId(item.id)?.let { stringResource(it.title) } ?: item.title
+            item.copy(title = title, subtitle = labels?.second ?: item.subtitle)
+        }
+
+        HiddenLibraryItemType.PLAYLIST -> {
+            val builtin = BuiltinPlaylist.fromId(item.id)
+            if (builtin != null) item.copy(title = stringResource(builtin.title)) else item
+        }
+
+        else -> {
+            item
+        }
+    }
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
@@ -204,41 +243,45 @@ fun libraryAutoPlaylists(hasNewUploads: Boolean = false): List<LibraryAutoPlayli
                 ),
             )
             if (Settings.shared.showLikedPlaylist) {
+                val (title, subtitle) = checkNotNull(libraryAutoPlaylistLabels("liked"))
                 add(
                     LibraryAutoPlaylist(
                         "liked",
-                        stringResource(Res.string.liked),
-                        stringResource(Res.string.library_favorite_songs),
+                        title,
+                        subtitle,
                         MetrolistIcons.Rounded.FavoriteBorder,
                     ),
                 )
             }
             if (Settings.shared.showDownloadedPlaylist) {
+                val (title, subtitle) = checkNotNull(libraryAutoPlaylistLabels("downloaded"))
                 add(
                     LibraryAutoPlaylist(
                         "downloaded",
-                        stringResource(Res.string.filter_downloaded),
-                        stringResource(Res.string.library_offline_songs),
+                        title,
+                        subtitle,
                         MetrolistIcons.Outlined.Download,
                     ),
                 )
             }
             if (Settings.shared.showTopPlaylist) {
+                val (title, subtitle) = checkNotNull(libraryAutoPlaylistLabels("top100"))
                 add(
                     LibraryAutoPlaylist(
                         "top100",
-                        stringResource(Res.string.my_top_100),
-                        stringResource(Res.string.library_top_songs),
+                        title,
+                        subtitle,
                         MetrolistIcons.AutoMirrored.Outlined.TrendingUp,
                     ),
                 )
             }
             if (Settings.shared.showCachedPlaylist) {
+                val (title, subtitle) = checkNotNull(libraryAutoPlaylistLabels("cached"))
                 add(
                     LibraryAutoPlaylist(
                         "cached",
-                        stringResource(Res.string.cached_playlist),
-                        stringResource(Res.string.library_cached_songs),
+                        title,
+                        subtitle,
                         MetrolistIcons.Outlined.Cached,
                     ),
                 )
@@ -259,6 +302,7 @@ fun collectionFilterBarText(
             put(CollectionSort.NEWEST, stringResource(Res.string.sort_by_create_date))
             put(CollectionSort.TITLE, stringResource(Res.string.title))
             put(CollectionSort.ARTIST, stringResource(Res.string.artist))
+            put(CollectionSort.DURATION, stringResource(Res.string.duration))
             put(CollectionSort.SIZE, stringResource(Res.string.file_size))
             put(CollectionSort.LAST_USED, stringResource(Res.string.stored_sort_last_used))
             put(CollectionSort.MOST_PLAYED, stringResource(Res.string.collection_sort_most_played))
@@ -295,6 +339,8 @@ fun playlistOrderControlsText() =
                 PlaylistSongSort.ALBUM to stringResource(Res.string.album),
                 PlaylistSongSort.DURATION to stringResource(Res.string.duration),
                 PlaylistSongSort.YEAR to stringResource(Res.string.sort_by_year),
+                PlaylistSongSort.MOST_PLAYED to stringResource(Res.string.collection_sort_most_played),
+                PlaylistSongSort.LAST_USED to stringResource(Res.string.stored_sort_last_used),
                 PlaylistSongSort.LISTENING_TIME to stringResource(Res.string.history_sort_listening_time),
             ),
         sortOptions = stringResource(Res.string.sort_options),
