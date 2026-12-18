@@ -123,7 +123,7 @@ import com.metrolist.shared.ui.menu.songPrimaryActions
 import com.metrolist.shared.ui.menu.suggestToHostMenuAction
 import com.metrolist.shared.ui.menu.tempoPitchMenuAction
 import com.metrolist.shared.ui.playback.LocalPlaybackController
-import com.metrolist.shared.utils.ShareUrls
+import com.metrolist.shared.utils.UniversalShareLinks
 import org.jetbrains.compose.resources.stringResource
 import org.koin.core.context.GlobalContext
 
@@ -601,7 +601,7 @@ fun PlayerMenuPanel(
                 onShare =
                     currentTrack?.let { track ->
                         {
-                            AppState.copyToClipboard(ShareUrls.song(track))
+                            UniversalShareLinks.shareSong(track) { text -> AppState.copyToClipboard(text) }
                         }
                     },
             ),

@@ -64,6 +64,7 @@ import com.metrolist.shared.ui.menu.songMediaMenuModel
 import com.metrolist.shared.ui.menu.withMediaMenuSongs
 import com.metrolist.shared.ui.playback.PlaybackController
 import com.metrolist.shared.utils.ShareUrls
+import com.metrolist.shared.utils.UniversalShareLinks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
@@ -185,10 +186,10 @@ internal fun MobileItemMenu(
                         onDislike = { playerSession.toggleDislike(song) },
                         onStartRadio = { playbackController.startRadio(song) },
                         onShare = {
-                            (onShareText ?: onCopyText).invoke(ShareUrls.song(song))
+                            UniversalShareLinks.shareSong(song, onShareText ?: onCopyText)
                         },
                         onAltShare = {
-                            onCopyText(ShareUrls.song(song))
+                            UniversalShareLinks.shareSong(song, onCopyText)
                         },
                         onPlayNext = { playbackController.playNext(listOf(song.fromPlaylist(queuePlaylistId))) },
                         onAddToQueue = { playbackController.addToQueue(listOf(song.fromPlaylist(queuePlaylistId))) },
@@ -379,7 +380,7 @@ internal fun MobileItemMenu(
                         onTogglePin = pin.toggle,
                         onShare = {
                             onDismiss()
-                            onCopyText(ShareUrls.album(item))
+                            UniversalShareLinks.shareAlbum(item, onCopyText)
                         },
                         onGoToArtist = { artistId ->
                             onDismiss()

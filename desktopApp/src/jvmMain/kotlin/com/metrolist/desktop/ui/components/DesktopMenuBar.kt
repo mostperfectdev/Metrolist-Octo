@@ -122,7 +122,7 @@ import com.metrolist.shared.ui.navigation.Navigator
 import com.metrolist.shared.ui.navigation.Screen
 import com.metrolist.shared.ui.navigation.screenForNavigationId
 import com.metrolist.shared.utils.OsUtil
-import com.metrolist.shared.utils.ShareUrls
+import com.metrolist.shared.utils.UniversalShareLinks
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import java.awt.Desktop
@@ -326,7 +326,7 @@ fun FrameWindowScope.DesktopMenuBar(
                     text = stringResource(Res.string.menu_copy_link),
                     icon = menuIcon(sharePainter),
                     onClick = {
-                        currentTrack?.let { AppState.copyToClipboard(ShareUrls.song(it)) }
+                        currentTrack?.let { UniversalShareLinks.shareSong(it) { text -> AppState.copyToClipboard(text) } }
                     },
                 )
             }

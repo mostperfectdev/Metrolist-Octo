@@ -35,7 +35,7 @@ import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.ui.components.PopupContent
 import com.metrolist.shared.ui.components.isLikedAsState
 import com.metrolist.shared.ui.screens.BrowseContent
-import com.metrolist.shared.utils.ShareUrls
+import com.metrolist.shared.utils.UniversalShareLinks
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.androidx.compose.koinViewModel
@@ -179,16 +179,18 @@ fun BrowseScreen(
             onPlay = { playerConnection?.playAlbum(album.id, album.title) },
             onShuffle = { playerConnection?.playAlbum(album.id, album.title, shuffle = true) },
             onShare = {
-                val chooser =
-                    Intent
-                        .createChooser(
-                            Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, ShareUrls.album(album))
-                            },
-                            shareAlbumText,
-                        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                context.startActivitySafely(chooser)
+                UniversalShareLinks.shareAlbum(album) { text ->
+                    val chooser =
+                        Intent
+                            .createChooser(
+                                Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, text)
+                                },
+                                shareAlbumText,
+                            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                    context.startActivitySafely(chooser)
+                }
             },
             onPlayNext = {
                 withAlbumSongs(album) { songs -> playerConnection?.addToQueue(songs, playNext = true) }
@@ -207,16 +209,18 @@ fun BrowseScreen(
             onAddToQueue = { playerConnection?.addToQueue(song) },
             onLike = { SongLikeState.toggleLike(song) },
             onShare = {
-                val chooser =
-                    Intent
-                        .createChooser(
-                            Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, ShareUrls.song(song))
-                            },
-                            shareSongText,
-                        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                context.startActivitySafely(chooser)
+                UniversalShareLinks.shareSong(song) { text ->
+                    val chooser =
+                        Intent
+                            .createChooser(
+                                Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, text)
+                                },
+                                shareSongText,
+                            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                    context.startActivitySafely(chooser)
+                }
             },
             onGoToAlbum = { song.album?.id?.let(onNavigateToAlbum) },
             onGoToArtist = onNavigateToArtist,

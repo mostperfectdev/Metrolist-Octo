@@ -59,6 +59,7 @@ import com.metrolist.shared.ui.components.PopupContent
 import com.metrolist.shared.ui.components.isLikedAsState
 import com.metrolist.shared.ui.screens.ArtistScreen
 import com.metrolist.shared.utils.ShareUrls
+import com.metrolist.shared.utils.UniversalShareLinks
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -359,16 +360,18 @@ fun ArtistScreenHost(
                     onPlay = { playerConnection?.playAlbum(album.id, album.title) },
                     onShuffle = { playerConnection?.playAlbum(album.id, album.title, shuffle = true) },
                     onShare = {
-                        val chooser =
-                            Intent
-                                .createChooser(
-                                    Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, ShareUrls.album(album))
-                                    },
-                                    shareAlbumText,
-                                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                        context.startActivitySafely(chooser)
+                        UniversalShareLinks.shareAlbum(album) { text ->
+                            val chooser =
+                                Intent
+                                    .createChooser(
+                                        Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, text)
+                                        },
+                                        shareAlbumText,
+                                    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                            context.startActivitySafely(chooser)
+                        }
                     },
                     onPlayNext = {
                         withAlbumSongs(album) { songs ->

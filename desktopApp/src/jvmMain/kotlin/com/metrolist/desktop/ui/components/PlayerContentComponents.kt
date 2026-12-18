@@ -98,7 +98,7 @@ import com.metrolist.shared.ui.menu.rememberCursorContextMenuState
 import com.metrolist.shared.ui.navigation.navigationPopupSource
 import com.metrolist.shared.ui.player.PlayerArtistLine
 import com.metrolist.shared.ui.player.PlayerArtworkShape
-import com.metrolist.shared.utils.ShareUrls
+import com.metrolist.shared.utils.UniversalShareLinks
 import com.metrolist.shared.utils.formatDuration
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -277,7 +277,7 @@ fun PlayerTrackHeader(
                 onLikeClick = { currentTrack?.let { PlayerState.toggleLike(it) } },
                 onShareClick = {
                     currentTrack?.let { track ->
-                        AppState.copyToClipboard(ShareUrls.song(track))
+                        UniversalShareLinks.shareSong(track) { text -> AppState.copyToClipboard(text) }
                     }
                 },
                 groupHeight = 40.dp,

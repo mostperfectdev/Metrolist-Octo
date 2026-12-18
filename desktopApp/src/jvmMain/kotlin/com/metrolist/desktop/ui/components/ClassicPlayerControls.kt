@@ -43,7 +43,7 @@ import com.metrolist.shared.ui.components.VintageClassicControlsText
 import com.metrolist.shared.ui.components.formatSleepTimerRemaining
 import com.metrolist.shared.ui.components.isLikedAsState
 import com.metrolist.shared.ui.menu.CursorContextMenuState
-import com.metrolist.shared.utils.ShareUrls
+import com.metrolist.shared.utils.UniversalShareLinks
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -126,7 +126,7 @@ internal fun ClassicPlayerHeaderActions(
 ) {
     PlayerMoreMenu(playerMenu, dialogs) {
         ClassicPlayerActionButtons(
-            onShareClick = { PlayerState.currentTrack?.let { AppState.copyToClipboard(ShareUrls.song(it)) } },
+            onShareClick = { PlayerState.currentTrack?.let { UniversalShareLinks.shareSong(it) { text -> AppState.copyToClipboard(text) } } },
             onShowPlayerMenu = { playerMenu.openAnchored() },
         )
     }
