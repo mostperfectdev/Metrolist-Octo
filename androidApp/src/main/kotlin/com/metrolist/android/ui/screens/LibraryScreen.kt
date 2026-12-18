@@ -171,6 +171,7 @@ import com.metrolist.shared.ui.screens.toLibraryFilter
 import com.metrolist.shared.ui.theme.gridCellShape
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.utils.ShareUrls
+import com.metrolist.shared.utils.UniversalShareLinks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.drop
@@ -691,7 +692,7 @@ fun LibraryScreen(
                     onPlayNext = { playerConnection?.addToQueue(item, playNext = true) },
                     onAddToQueue = { playerConnection?.addToQueue(item) },
                     onLike = { SongLikeState.toggleLike(item) },
-                    onShare = { share(ShareUrls.song(item), shareSongText) },
+                    onShare = { UniversalShareLinks.shareSong(item) { text -> share(text, shareSongText) } },
                     onGoToAlbum = item.album?.id?.let { albumId -> { onNavigateToAlbum(albumId) } },
                     onGoToArtist = onNavigateToArtist,
                     onHideFromLibrary = hideFromLibrary,
@@ -715,7 +716,7 @@ fun LibraryScreen(
                     onShuffle = {
                         playerConnection?.playAlbum(item.id, item.title, shuffle = true)
                     },
-                    onShare = { share(ShareUrls.album(item), shareAlbumText) },
+                    onShare = { UniversalShareLinks.shareAlbum(item) { text -> share(text, shareAlbumText) } },
                     onPlayNext = { queue(item, playNext = true) },
                     onAddToQueue = { queue(item, playNext = false) },
                     onGoToArtist = onNavigateToArtist,

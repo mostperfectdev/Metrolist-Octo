@@ -121,6 +121,7 @@ import com.metrolist.shared.ui.navigation.Screen
 import com.metrolist.shared.ui.screens.SearchScreen
 import com.metrolist.shared.ui.screens.searchScreenText
 import com.metrolist.shared.utils.ShareUrls
+import com.metrolist.shared.utils.UniversalShareLinks
 import com.metrolist.shared.utils.parseYouTubeStartPositionMs
 import com.metrolist.shared.utils.parseYouTubeUrl
 import kotlinx.coroutines.CancellationException
@@ -596,14 +597,16 @@ fun SearchScreen(
             onAddToQueue = { playerConnection?.addToQueue(song) },
             onLike = { SongLikeState.toggleLike(song) },
             onShare = {
-                val shareIntent =
-                    Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, ShareUrls.song(song))
-                    }
-                val chooser = Intent.createChooser(shareIntent, shareSongText)
-                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivitySafely(chooser)
+                UniversalShareLinks.shareSong(song) { text ->
+                    val shareIntent =
+                        Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        }
+                    val chooser = Intent.createChooser(shareIntent, shareSongText)
+                    chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivitySafely(chooser)
+                }
             },
             onGoToAlbum = song.album?.id?.let { albumId -> { navigator.navigate(Screen.Album(albumId)) } },
             onGoToArtist = { navigator.navigate(Screen.Artist(it)) },
@@ -631,7 +634,7 @@ fun SearchScreen(
             },
             onShare = {
                 showAlbumMenu = null
-                context.copyToClipboard(albumLinkText, ShareUrls.album(album))
+                UniversalShareLinks.shareAlbum(album) { text -> context.copyToClipboard(albumLinkText, text) }
             },
         )
     }

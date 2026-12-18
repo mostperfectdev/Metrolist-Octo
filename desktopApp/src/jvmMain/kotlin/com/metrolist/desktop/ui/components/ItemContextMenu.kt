@@ -195,6 +195,7 @@ import com.metrolist.shared.ui.screens.PendingCollectionPlayState
 import com.metrolist.shared.ui.theme.ComponentShapes
 import com.metrolist.shared.utils.CollectionExportFormat
 import com.metrolist.shared.utils.ShareUrls
+import com.metrolist.shared.utils.UniversalShareLinks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -419,7 +420,7 @@ fun AlbumContextMenu(
             isPinned = isPinned,
             onPlay = playbackActions::play,
             onShuffle = playbackActions::shuffle,
-            onShare = { AppState.copyToClipboard(ShareUrls.album(album)) },
+            onShare = { UniversalShareLinks.shareAlbum(album) { text -> AppState.copyToClipboard(text) } },
             onPlayNext = playbackActions::playNext,
             onAddToQueue = playbackActions::addToQueue,
             onAddToPlaylist = { withMediaSongs(album, songs) { PlayerState.showAddToPlaylistSongs = it } },
@@ -919,7 +920,7 @@ private fun showAddToPlaylist(song: SongItem) {
 }
 
 private fun shareSong(song: SongItem) {
-    AppState.copyToClipboard(ShareUrls.song(song))
+    UniversalShareLinks.shareSong(song) { text -> AppState.copyToClipboard(text) }
 }
 
 private fun suggestToHost(song: SongItem) {

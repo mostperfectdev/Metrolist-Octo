@@ -55,6 +55,7 @@ import com.metrolist.shared.ui.components.isLikedAsState
 import com.metrolist.shared.ui.menu.BuiltinPlaylistMenu
 import com.metrolist.shared.ui.menu.loadMediaItemSongs
 import com.metrolist.shared.utils.ShareUrls
+import com.metrolist.shared.utils.UniversalShareLinks
 import com.metrolist.shared.utils.evictArtworkCache
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.flow.first
@@ -161,10 +162,7 @@ internal fun HomeItemMenu(
                     onAddToQueue = { playerConnection?.addToQueue(song) },
                     onLike = { SongLikeState.toggleLike(song) },
                     onShare = {
-                        share(
-                            ShareUrls.song(song),
-                            shareSongText,
-                        )
+                        UniversalShareLinks.shareSong(song) { text -> share(text, shareSongText) }
                     },
                     onGoToAlbum =
                         if (item is EpisodeItem) {
@@ -226,10 +224,7 @@ internal fun HomeItemMenu(
                         playerConnection?.playAlbum(item.id, item.title, shuffle = true)
                     },
                     onShare = {
-                        share(
-                            ShareUrls.album(item),
-                            shareAlbumText,
-                        )
+                        UniversalShareLinks.shareAlbum(item) { text -> share(text, shareAlbumText) }
                     },
                     onPlayNext = { queueCollection(item, playNext = true) },
                     onAddToQueue = { queueCollection(item, playNext = false) },

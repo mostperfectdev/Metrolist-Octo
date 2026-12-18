@@ -139,7 +139,7 @@ import com.metrolist.shared.ui.menu.rememberCursorContextMenuState
 import com.metrolist.shared.ui.navigation.blockInput
 import com.metrolist.shared.ui.navigation.navigationPopupSource
 import com.metrolist.shared.ui.theme.uiEnhanced
-import com.metrolist.shared.utils.ShareUrls
+import com.metrolist.shared.utils.UniversalShareLinks
 import com.metrolist.shared.utils.formatDuration
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -723,12 +723,12 @@ fun StandardBottomPlayer(
                             onLikeClick = { PlayerState.currentTrack?.let { PlayerState.toggleLike(it) } },
                             onShareClick = {
                                 PlayerState.currentTrack?.let { track ->
-                                    AppState.copyToClipboard(ShareUrls.song(track))
+                                    UniversalShareLinks.shareSong(track) { text -> AppState.copyToClipboard(text) }
                                 }
                             },
                             onAltShareClick = { onCopied ->
                                 PlayerState.currentTrack?.let { track ->
-                                    AppState.copyToClipboard(ShareUrls.song(track), onCopied)
+                                    UniversalShareLinks.shareSong(track) { text -> AppState.copyToClipboard(text, onCopied) }
                                 }
                             },
                             groupHeight = 36.dp,
@@ -927,12 +927,12 @@ fun StandardBottomPlayer(
                                         onLikeClick = { PlayerState.currentTrack?.let { PlayerState.toggleLike(it) } },
                                         onShareClick = {
                                             PlayerState.currentTrack?.let { track ->
-                                                AppState.copyToClipboard(ShareUrls.song(track))
+                                                UniversalShareLinks.shareSong(track) { text -> AppState.copyToClipboard(text) }
                                             }
                                         },
                                         onAltShareClick = { onCopied ->
                                             PlayerState.currentTrack?.let { track ->
-                                                AppState.copyToClipboard(ShareUrls.song(track), onCopied)
+                                                UniversalShareLinks.shareSong(track) { text -> AppState.copyToClipboard(text, onCopied) }
                                             }
                                         },
                                         onMoreClick = { playerMenu.openAnchored() },

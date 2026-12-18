@@ -2,21 +2,16 @@ package com.metrolist.shared.utils
 
 import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.ArtistItem
-import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.SongItem
 
 object ShareUrls {
     private const val MUSIC_DOMAIN = "https://music.youtube.com"
 
-    // Octo songs, albums and playlists live on a private server with no public page, so sharing hands out
-    // the title and artists instead of a link, which anyone can look up in the music app they use.
-    fun song(song: SongItem): String = song(song.title, song.artists)
-
-    fun song(
-        title: String,
-        artists: List<ArtistTiny>,
-    ): String = describe(title, artists.map { it.name })
+    // Octo songs, albums and playlists live on a private server with no public page. Songs and albums are shared
+    // through UniversalShareLinks; this title and artists text is what it falls back to, and what playlists and
+    // artists always share, so anyone can look them up in the music app they use.
+    fun song(song: SongItem): String = describe(song.title, song.artists.map { it.name })
 
     fun album(album: AlbumItem): String = describe(album.title, album.artists.map { it.name })
 

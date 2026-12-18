@@ -127,6 +127,7 @@ import com.metrolist.shared.ui.navigation.widthBreakpoint
 import com.metrolist.shared.ui.theme.uiEnhanced
 import com.metrolist.shared.utils.OsUtil
 import com.metrolist.shared.utils.ShareUrls
+import com.metrolist.shared.utils.UniversalShareLinks
 import com.metrolist.shared.utils.formatDuration
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -797,7 +798,7 @@ private fun FullscreenVideoControls(
                                         ClassicPlayerActionButtons(
                                             onShareClick = {
                                                 onUserInteract()
-                                                AppState.copyToClipboard(ShareUrls.song(track))
+                                                UniversalShareLinks.shareSong(track) { text -> AppState.copyToClipboard(text) }
                                             },
                                             onShowPlayerMenu = {
                                                 onUserInteract()
@@ -813,11 +814,11 @@ private fun FullscreenVideoControls(
                                             },
                                             onShareClick = {
                                                 onUserInteract()
-                                                AppState.copyToClipboard(ShareUrls.song(track))
+                                                UniversalShareLinks.shareSong(track) { text -> AppState.copyToClipboard(text) }
                                             },
                                             onAltShareClick = { onCopied ->
                                                 onUserInteract()
-                                                AppState.copyToClipboard(ShareUrls.song(track), onCopied)
+                                                UniversalShareLinks.shareSong(track) { text -> AppState.copyToClipboard(text, onCopied) }
                                             },
                                             onMoreClick = {
                                                 onUserInteract()

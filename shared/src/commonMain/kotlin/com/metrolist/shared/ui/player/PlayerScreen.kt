@@ -967,7 +967,7 @@ fun PlayerScreen(
     val toggleDisplayedLike = { if (displaysPlayingSong) viewModel.toggleLike() }
     val shareDisplayedSong = { if (displaysPlayingSong) viewModel.shareSong() }
     val copyDisplayedSongLink: (() -> Unit) -> Unit = { onCopied ->
-        if (displaysPlayingSong && viewModel.copySongLink() != null) onCopied()
+        if (displaysPlayingSong) viewModel.copySongLink(onCopied)
     }
     SideEffect { onLyricsVisibleChange(uiState.isLyricsVisible) }
 

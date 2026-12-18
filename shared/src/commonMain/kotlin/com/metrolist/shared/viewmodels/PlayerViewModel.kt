@@ -73,7 +73,7 @@ import com.metrolist.shared.ui.components.clearLiquidBackgroundArtCache
 import com.metrolist.shared.ui.player.clearFullscreenArtworkBleedCache
 import com.metrolist.shared.ui.theme.DefaultThemeColor
 import com.metrolist.shared.utils.Logger
-import com.metrolist.shared.utils.ShareUrls
+import com.metrolist.shared.utils.UniversalShareLinks
 import com.metrolist.shared.utils.collectLatestWhileVisible
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
 import com.metrolist.shared.youtube.playback.PlaybackEventLog
@@ -1294,21 +1294,24 @@ class PlayerViewModel(
 
     fun shareSong() {
         val song = _uiState.value.currentSong ?: return
-        platform.shareText(ShareUrls.song(song.title, song.artists))
+        shareSong(song.toSongItem())
     }
 
     fun shareSong(song: SongItem) {
-        platform.shareText(ShareUrls.song(song))
+        UniversalShareLinks.shareSong(song, platform::shareText)
     }
 
-    fun copySongLink(): String? {
-        val song = _uiState.value.currentSong ?: return null
-        return copySongText(ShareUrls.song(song.title, song.artists))
+    fun copySongLink(onCopied: () -> Unit = {}) {
+        val song = _uiState.value.currentSong ?: return
+        copySongLink(song.toSongItem(), onCopied)
     }
 
-    fun copySongLink(song: SongItem): String? = copySongText(ShareUrls.song(song))
-
-    private fun copySongText(text: String): String? = text.takeIf { platform.copyText(it) }
+    fun copySongLink(
+        song: SongItem,
+        onCopied: () -> Unit = {},
+    ) {
+        UniversalShareLinks.shareSong(song) { text -> if (platform.copyText(text)) onCopied() }
+    }
 
     fun toggleShuffle() {
         playerConnection.toggleShuffle()
