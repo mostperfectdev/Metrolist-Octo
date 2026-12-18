@@ -62,6 +62,9 @@ class DeviceConnectRemote(
     @Volatile private var peers = emptySet<String>()
     private val clockPeers = mutableSetOf<String>()
     private val pitchPeers = mutableSetOf<String>()
+
+    // Targets inside this app, such as Music Assistant speakers, take messages without the network's size limit.
+    private val inProcessPeers = mutableSetOf<String>()
     private val wireQueueCache = DcWireQueueCache()
     private var lastClockBroadcastMs = 0L
     private val controllers = mutableSetOf<String>()
@@ -335,11 +338,13 @@ class DeviceConnectRemote(
         peerId: String,
         supportsPlaybackClock: Boolean = false,
         supportsPlaybackPitch: Boolean = false,
+        inProcess: Boolean = false,
     ) {
         enqueue {
             peers += peerId
             if (supportsPlaybackClock) clockPeers += peerId else clockPeers -= peerId
             if (supportsPlaybackPitch) pitchPeers += peerId else pitchPeers -= peerId
+            if (inProcess) inProcessPeers += peerId else inProcessPeers -= peerId
         }
     }
 
@@ -351,6 +356,7 @@ class DeviceConnectRemote(
             peers -= peerId
             clockPeers -= peerId
             pitchPeers -= peerId
+            inProcessPeers -= peerId
             if (isFollowing && peerId == state.value.targetId) {
                 endSession(pause = true, error = DcSyncError.UNAVAILABLE.takeUnless { intentional })
             } else if (controllers.remove(peerId)) {
@@ -448,7 +454,7 @@ class DeviceConnectRemote(
         val target = availableDefaultDevice()
         val snapshot = DcPlaybackSnapshot(newId(), 1L, 1L, 1L, next, monotonicClockMs(), newId())
         if (target != null && next.isShareableDeviceConnectState() &&
-            fitsTransport(DcSyncMessageType.TRANSFER, snapshot.copy(playback = next.forWire()))
+            (target in inProcessPeers || fitsTransport(DcSyncMessageType.TRANSFER, snapshot.copy(playback = next.forWire())))
         ) {
             startTransfer(target, next)
         } else {
@@ -491,7 +497,7 @@ class DeviceConnectRemote(
                 anchorTimeMs = monotonicClockMs(),
                 queueStateId = newId(),
             )
-        if (!fitsTransport(DcSyncMessageType.TRANSFER, snapshot)) return fail(DcSyncError.TOO_LARGE)
+        if (deviceId !in inProcessPeers && !fitsTransport(DcSyncMessageType.TRANSFER, snapshot)) return fail(DcSyncError.TOO_LARGE)
         previousTarget?.let { val _ = send(it, DcSyncMessage(DcSyncMessageType.RELEASE, sessionId = state.value.sessionId, pause = true)) }
         beginControlling(deviceId, session, snapshot)
         if (!send(deviceId, DcSyncMessage(DcSyncMessageType.TRANSFER, sessionId = session, snapshot = snapshot))) {

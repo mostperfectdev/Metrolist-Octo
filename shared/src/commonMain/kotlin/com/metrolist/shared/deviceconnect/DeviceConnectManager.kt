@@ -274,7 +274,7 @@ class DeviceConnectManager
                         val previous = musicAssistantPeerIds
                         musicAssistantPeerIds = ids
                         (previous - ids).forEach { remote.onPeerDisconnected(it, intentional = false) }
-                        (ids - previous).forEach { remote.onPeerConnected(it, supportsPlaybackClock = true) }
+                        (ids - previous).forEach { remote.onPeerConnected(it, supportsPlaybackClock = true, inProcess = true) }
                         stateMutex.withLock { _state.value = _state.value.copy(musicAssistantPlayers = players) }
                         // A speaker that already plays the Octo library is followed as soon as it appears.
                         if ((ids - previous).isNotEmpty()) remote.discoverPlayback()
@@ -285,7 +285,7 @@ class DeviceConnectManager
 
         /** Stopping playback sessions also forgets every peer, so the Music Assistant players are offered again. */
         private fun restoreMusicAssistantPeers() {
-            musicAssistantPeerIds.forEach { remote.onPeerConnected(it, supportsPlaybackClock = true) }
+            musicAssistantPeerIds.forEach { remote.onPeerConnected(it, supportsPlaybackClock = true, inProcess = true) }
         }
 
         suspend fun enable(context: Any?) {
