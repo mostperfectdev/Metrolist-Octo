@@ -63,6 +63,8 @@ import com.metrolist.android.App
 import com.metrolist.android.MainActivity
 import com.metrolist.android.R
 import com.metrolist.android.cast.AndroidMdnsCastDiscovery
+import com.metrolist.android.cast.SystemSpeakerRoutes
+import com.metrolist.android.cast.SystemSpeakerRouting
 import com.metrolist.android.constants.MediaSessionConstants
 import com.metrolist.android.data.PlayHistoryRepository
 import com.metrolist.android.deviceconnect.AndroidDeviceConnect
@@ -381,6 +383,11 @@ class MusicService :
     lateinit var player: AndroidPlaybackPlayer
         private set
     lateinit var castManager: JvmCastManager
+    private var systemSpeakerRouting: SystemSpeakerRouting? = null
+
+    // The in-app picker and Android's output switcher each need discovery while open.
+    private var appCastDiscovery = false
+    private var systemCastDiscovery = false
         private set
     private val castSelectionGeneration = AtomicLong(0L)
     private var castWakeLock: PowerManager.WakeLock? = null
@@ -838,6 +845,7 @@ class MusicService :
         setupMediaSession()
         observePlaybackEvents()
         observeCastState()
+        observeSystemSpeakerRoutes()
         observeOctoSongFixes()
         listeningHistory.start()
 
@@ -1165,9 +1173,29 @@ class MusicService :
         }
     }
 
-    fun startCastDiscovery() = castManager.startDiscovery()
+    fun startCastDiscovery() {
+        appCastDiscovery = true
+        updateCastDiscovery()
+    }
 
-    fun stopCastDiscovery() = castManager.stopDiscovery()
+    fun stopCastDiscovery() {
+        appCastDiscovery = false
+        updateCastDiscovery()
+    }
+
+    private fun updateCastDiscovery() {
+        if (appCastDiscovery || systemCastDiscovery) castManager.startDiscovery() else castManager.stopDiscovery()
+    }
+
+    private fun observeSystemSpeakerRoutes() {
+        systemSpeakerRouting = SystemSpeakerRouting(this, serviceScope, castManager, ::castTo, ::disconnectCast)
+        serviceScope.launch {
+            SystemSpeakerRoutes.scanning.collect { scanning ->
+                systemCastDiscovery = scanning
+                updateCastDiscovery()
+            }
+        }
+    }
 
     private fun canStartCast(): Boolean {
         val sync = AndroidDeviceConnect.manager.remote
@@ -3888,6 +3916,8 @@ class MusicService :
         }
         syncPlayback.release()
         AndroidDeviceConnect.manager.remote.detach(syncPlayback.port)
+        systemSpeakerRouting?.release()
+        systemSpeakerRouting = null
         castManager.closeImmediately()
         serviceScope.cancel()
         contentResolver.unregisterContentObserver(volumeMuteObserver)

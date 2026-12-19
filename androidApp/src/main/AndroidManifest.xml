@@ -672,6 +672,16 @@
             </intent-filter>
         </service>
 
+        <!-- Lists the app's speakers in Android's output switcher. Only the system binds the MediaRouter2 interface. -->
+        <service
+            android:name="com.metrolist.android.cast.SystemSpeakerRouteProviderService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="android.media.MediaRoute2ProviderService" />
+            </intent-filter>
+        </service>
+
         <service
             android:name="com.metrolist.android.car.MetrolistCarAppService"
             android:exported="true"

@@ -80,6 +80,7 @@ import com.metrolist.shared.generated.resources.sonos_group_speakers
 import com.metrolist.shared.generated.resources.sonos_speaker_volume
 import com.metrolist.shared.musicassistant.MusicAssistant
 import com.metrolist.shared.musicassistant.MusicAssistantPlayer
+import com.metrolist.shared.musicassistant.isMusicAssistantRoom
 import com.metrolist.shared.musicassistant.musicAssistantPeerId
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.DropdownMenu
@@ -125,12 +126,9 @@ fun ConnectedDevicesContent(
     val speakers = deviceState?.musicAssistantPlayers.orEmpty()
     val musicAssistant by MusicAssistant.state.collectAsState()
     val allSpeakers = musicAssistant.players.takeIf { speakers.isNotEmpty() }.orEmpty()
-    // A Sonos room that Music Assistant also offers is listed once, through Music Assistant.
-    val speakerRooms = allSpeakers.mapTo(mutableSetOf()) { it.name.lowercase() }
     val availableCast =
         devices.filter { device ->
-            Settings.shared.castEnabled && device.id != activeCast?.id &&
-                !(device.protocol == CastProtocol.SONOS && device.name.split(" + ").all { it.lowercase() in speakerRooms })
+            Settings.shared.castEnabled && device.id != activeCast?.id && !device.isMusicAssistantRoom(allSpeakers)
         }
     val activeSpeaker = speakers.firstOrNull { musicAssistantPeerId(it.id) == syncState.targetId }
     val availableSpeakers = speakers.filterNot { it.id == activeSpeaker?.id }

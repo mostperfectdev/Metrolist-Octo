@@ -96,6 +96,8 @@ DLNA and Sonos load media with full DIDL-Lite metadata, then minimal metadata, t
 
 Desktop cast discovery runs only while the device picker and its window are visible, including workspace and minimized state. Hiding or closing the picker stops discovery; showing it again starts a fresh pass. Explicit discovery calls remain available. Android's picker retains its lifecycle-based discovery control.
 
+On Android 11 and later, `SystemSpeakerRouting` also lists Music Assistant speakers and the cast receivers found on the current network in Android's output switcher, through a MediaRouter2 provider whose routes only this app can see. Picking one there hands playback off as the in-app picker does, and picking the phone or a Bluetooth device pulls it back. Switching between a Music Assistant speaker and a directly cast receiver ends the first handoff before starting the second. While the app plays on a speaker, that speaker shows as selected. Receivers are discovered while the output switcher scans or the in-app picker is open; Sonos rooms that Music Assistant offers are listed once, as in the app. Grouping and volume stay in the app.
+
 ## Receivers and radio
 
 FCast v3 subscribes to media-end events and matches their media URL to the loaded item before advancing the queue. Older receivers retain playback-update completion detection. Stop keeps late playback updates from reactivating the item; Play reloads stopped media at the latest requested seek position. Verify end-to-next, Stop then Play, and seeking before replay on a receiver.
