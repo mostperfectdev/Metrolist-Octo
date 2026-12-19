@@ -5,6 +5,8 @@
 
 package com.metrolist.shared.musicassistant
 
+import com.metrolist.shared.cast.CastDevice
+import com.metrolist.shared.cast.CastProtocol
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -16,6 +18,16 @@ import kotlinx.serialization.json.jsonPrimitive
 
 // Field names follow Music Assistant's API models. Older servers used display_name and state, which are read as
 // fallbacks so a server that is a release or two behind still lists its players.
+
+/**
+ * Whether every room of a discovered Sonos room or group is also a Music Assistant player in [players], so pickers list
+ * it once, through Music Assistant.
+ */
+fun CastDevice.isMusicAssistantRoom(players: List<MusicAssistantPlayer>): Boolean {
+    if (protocol != CastProtocol.SONOS) return false
+    val rooms = players.mapTo(mutableSetOf()) { it.name.lowercase() }
+    return name.split(" + ").all { it.lowercase() in rooms }
+}
 
 /** A Music Assistant player that can play a queue: a speaker, a speaker group or a synced group led by one speaker. */
 data class MusicAssistantPlayer(
