@@ -122,6 +122,10 @@ class OctoConnect(
             combine(OctoSession.clientFlow, snapshotFlow { Settings.shared.octoConnectEnabled }) { client, enabled ->
                 client.takeIf { enabled }
             }.distinctUntilChanged().collectLatest { client ->
+                // Turning Connect off or signing out takes this device off the other devices' lists at once.
+                this@OctoConnect.client?.takeIf { it !== client }?.let { previous ->
+                    scope.launch { runCatching { previous.connectCall("octoConnectLeave", deviceId) } }
+                }
                 this@OctoConnect.client = client
                 if (client == null) {
                     clear()
@@ -150,8 +154,13 @@ class OctoConnect(
     private val deviceId: String get() = localInfo().deviceId
 
     private suspend fun run(octo: OctoClient) {
-        // Servers before 2026.12.18 have no Connect; ask again now and then, as the server may be updated.
-        while (OCTO_CONNECT !in octo.extensions().map { it.name }) delay(EXTENSION_RECHECK)
+        // Servers before 2026.12.18 have no Connect; ask again now and then, as the server may be updated. An empty list
+        // means the server could not be asked.
+        while (true) {
+            val extensions = octo.extensions().map { it.name }
+            if (OCTO_CONNECT in extensions) break
+            delay(if (extensions.isEmpty()) RECONNECT_MAX else EXTENSION_RECHECK)
+        }
         var backoff = RECONNECT_MIN
         while (true) {
             try {
