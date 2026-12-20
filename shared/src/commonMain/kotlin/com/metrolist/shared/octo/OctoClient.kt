@@ -5,6 +5,7 @@
 
 package com.metrolist.shared.octo
 
+import androidx.compose.ui.text.intl.Locale
 import com.metrolist.shared.network.bodyAsTextLimited
 import com.metrolist.shared.utils.md5Hex
 import io.ktor.client.HttpClient
@@ -206,6 +207,7 @@ class OctoClient(
         val statement =
             if (form == null) {
                 http.prepareGet(url(endpoint, params, client = client)) {
+                    header(OCTO_LANGUAGE_HEADER, Locale.current.toLanguageTag())
                     timeoutMillis?.let {
                         timeout {
                             requestTimeoutMillis = it
@@ -215,6 +217,7 @@ class OctoClient(
                 }
             } else {
                 http.preparePost(url(endpoint, params, client = client)) {
+                    header(OCTO_LANGUAGE_HEADER, Locale.current.toLanguageTag())
                     setBody(FormDataContent(Parameters.build { form.forEach { (key, value) -> append(key, value) } }))
                 }
             }
@@ -666,6 +669,9 @@ data class OctoStreamProbe(
 )
 
 private const val OCTO_PURPOSE_HEADER = "X-Octo-Purpose"
+
+// The language Octo writes its messages in, such as import results; it reads this header alone, not Accept-Language.
+private const val OCTO_LANGUAGE_HEADER = "X-Octo-Language"
 
 /** Marks a stream read that saves the song for later, so Octo does not take it as the song playing. */
 val OCTO_OFFLINE_HEADERS = mapOf(OCTO_PURPOSE_HEADER to "offline")
