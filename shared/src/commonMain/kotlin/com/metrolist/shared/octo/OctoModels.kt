@@ -81,6 +81,8 @@ data class OctoAlbum(
     val explicitStatus: String? = null,
     val isExternal: Boolean = false,
     val song: List<OctoSong> = emptyList(),
+    // Set while Octo is still looking up the songs the library lacks; asking again soon lists them too.
+    val octoFillInPending: Boolean = false,
 )
 
 @Serializable
