@@ -436,7 +436,13 @@ class OctoSource(
                             .map(octo::toAlbumItem)
                     }
                 }.orEmpty()
-        return AlbumPage(album = item.copy(songCount = songs.size), songs = songs, artistAlbums = otherAlbums)
+        // Songs Octo is still finding are ones it found online, which Library songs only leaves out anyway.
+        return AlbumPage(
+            album = item.copy(songCount = songs.size),
+            songs = songs,
+            artistAlbums = otherAlbums,
+            songsPending = album.octoFillInPending && !libraryOnly,
+        )
     }
 
     suspend fun artist(artistId: String): ArtistPageResult =

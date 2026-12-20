@@ -355,6 +355,8 @@ class YouTubeRepository(
         private val UPLOAD_PROCESSING_POLL_INTERVAL = 10.seconds
         private const val ARTIST_ALBUM_REFRESHES = 8
         private val ARTIST_ALBUM_REFRESH_STEP = 1.5.seconds
+        private const val ALBUM_SONG_REFRESHES = 3
+        private val ALBUM_SONG_REFRESH_GAP = 1.5.seconds
         val SUPPORTED_UPLOAD_EXTENSIONS = setOf("mp3", "m4a", "wma", "flac", "ogg", "opus")
     }
 
@@ -1755,7 +1757,30 @@ class YouTubeRepository(
                     )
                 }
             currentPageSession(session)
-            emit(refreshed ?: throw IllegalStateException())
+            var page = refreshed ?: throw IllegalStateException()
+            emit(page)
+            // Octo answers with the library's songs alone while it still looks up the rest; ask again a moment later.
+            var refreshes = 0
+            while (page.songsPending && refreshes < ALBUM_SONG_REFRESHES) {
+                refreshes++
+                delay(ALBUM_SONG_REFRESH_GAP)
+                page =
+                    try {
+                        loadAlbum(
+                            albumId,
+                            loadAllPages = loadAllPages,
+                            applyContentFilters = applyContentFilters,
+                            allowOfflineFallback = false,
+                            requestSession = currentPageSession(session),
+                        ) ?: return@flow
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (error: Exception) {
+                        YtLogger.w(TAG, "album song refresh failed type=${error::class.simpleName ?: "unknown"}")
+                        return@flow
+                    }
+                emit(page)
+            }
         }
 
     suspend fun getAlbumYear(albumId: String): Int? =
