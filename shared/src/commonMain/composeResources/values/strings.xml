@@ -6044,6 +6044,8 @@
     <string name="octo_playback_signed_out">Your Octo server didn't accept your sign-in. Connect again in Settings, Content.</string>
     <!-- Translators: Why a song did not play: the Octo music server could not be reached over the network. -->
     <string name="octo_playback_unreachable">Couldn't reach your Octo server.</string>
+    <!-- Translators: Why a song did not play: YouTube is limiting how many songs the Octo server can play from the web, so playback stops instead of skipping through the queue. -->
+    <string name="octo_playback_rate_limited">Too many songs from the web right now. Try again in a few minutes.</string>
     <!-- Translators: Why a song did not play: the song's file is no longer in the Octo music server's library. -->
     <string name="octo_playback_missing">Your Octo server no longer has this song.</string>
     <!-- Translators: Why a song did not play: the song is not in the library, and the Octo music server could not get it online. -->
