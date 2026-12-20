@@ -174,6 +174,8 @@ import com.metrolist.shared.constants.MusicVideoCacheJsonKey
 import com.metrolist.shared.constants.MusicVideoPlaybackEnabledKey
 import com.metrolist.shared.constants.MusicVideoQualityKey
 import com.metrolist.shared.constants.OctoAdoptionsJsonKey
+import com.metrolist.shared.constants.OctoConnectEnabledKey
+import com.metrolist.shared.constants.OctoConnectPlaySeparatelyKey
 import com.metrolist.shared.constants.OctoImportFetchKey
 import com.metrolist.shared.constants.OctoImportHandoffKey
 import com.metrolist.shared.constants.OctoImportKeepPlaylistKey
@@ -401,6 +403,11 @@ class Settings(
     var musicAssistantServerUrl by preference(MusicAssistantServerUrlKey, "")
     var musicAssistantUsername by preference(MusicAssistantUsernameKey, "")
     var musicAssistantToken by preference(MusicAssistantTokenKey, "")
+
+    // Octo Connect lists this device among the person's Octo devices. Play separately keeps it playing when another of
+    // them starts, instead of pausing.
+    var octoConnectEnabled by preference(OctoConnectEnabledKey, true)
+    var octoConnectPlaySeparately by preference(OctoConnectPlaySeparatelyKey, false)
 
     // Whether the last new playlist went to the Octo server's own import, so the next import offers that again.
     var octoImportHandoff by preference(OctoImportHandoffKey, false)

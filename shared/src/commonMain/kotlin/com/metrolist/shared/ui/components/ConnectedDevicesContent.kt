@@ -75,6 +75,7 @@ import com.metrolist.shared.generated.resources.no_device_connected
 import com.metrolist.shared.generated.resources.no_device_found
 import com.metrolist.shared.generated.resources.no_other_devices_nearby
 import com.metrolist.shared.generated.resources.none
+import com.metrolist.shared.generated.resources.octo_connect_devices
 import com.metrolist.shared.generated.resources.scrobble_connecting
 import com.metrolist.shared.generated.resources.sonos_group_speakers
 import com.metrolist.shared.generated.resources.sonos_speaker_volume
@@ -82,6 +83,7 @@ import com.metrolist.shared.musicassistant.MusicAssistant
 import com.metrolist.shared.musicassistant.MusicAssistantPlayer
 import com.metrolist.shared.musicassistant.isMusicAssistantRoom
 import com.metrolist.shared.musicassistant.musicAssistantPeerId
+import com.metrolist.shared.octo.connect.octoConnectPeerId
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.DropdownMenu
 import com.metrolist.shared.ui.icons.MetrolistIcons
@@ -132,6 +134,10 @@ fun ConnectedDevicesContent(
         }
     val activeSpeaker = speakers.firstOrNull { musicAssistantPeerId(it.id) == syncState.targetId }
     val availableSpeakers = speakers.filterNot { it.id == activeSpeaker?.id }
+    val octoDevices = deviceState?.octoDevices.orEmpty()
+    val activeOctoDevice = octoDevices.firstOrNull { octoConnectPeerId(it.deviceId) == syncState.targetId }
+    val availableOctoDevices = octoDevices.filterNot { it.deviceId == activeOctoDevice?.deviceId }
+    val octoConnectLabel = stringResource(Res.string.octo_connect_devices)
     val speakerNames = allSpeakers.associate { it.id to it.name }
     // Rooms that can play along with the speaker playing now, as the Sonos group controls offer them when casting.
     val speakerGroup =
@@ -154,8 +160,8 @@ fun ConnectedDevicesContent(
             }.orEmpty()
     val musicAssistantLabel = stringResource(Res.string.music_assistant)
     val empty =
-        activeCast == null && activePeer == null && activeSpeaker == null && availableCast.isEmpty() && availablePeers.isEmpty() &&
-            availableSpeakers.isEmpty()
+        activeCast == null && activePeer == null && activeSpeaker == null && activeOctoDevice == null && availableCast.isEmpty() &&
+            availablePeers.isEmpty() && availableSpeakers.isEmpty() && availableOctoDevices.isEmpty()
     val connectingLabel = stringResource(Res.string.scrobble_connecting)
     Column(
         modifier.fillMaxWidth().verticalScrollWithDrag(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -185,10 +191,10 @@ fun ConnectedDevicesContent(
             }
         } else {
             DeviceSectionTitle(stringResource(Res.string.listen_together_connected))
-            if (activeCast == null && activePeer == null && activeSpeaker == null) {
+            if (activeCast == null && activePeer == null && activeSpeaker == null && activeOctoDevice == null) {
                 EmptyDeviceSection(stringResource(Res.string.no_device_connected))
             } else {
-                val count = listOfNotNull(activeCast, activePeer, activeSpeaker).size
+                val count = listOfNotNull(activeCast, activePeer, activeSpeaker, activeOctoDevice).size
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     activeCast?.let { device ->
                         ConnectedDeviceRow(
@@ -225,6 +231,17 @@ fun ConnectedDevicesContent(
                             name = speaker.displayName(speakerNames),
                             subtitle = musicAssistantLabel,
                             icon = MetrolistIcons.Outlined.Cast,
+                            index = count - 1,
+                            count = count,
+                            connected = true,
+                            onClick = { deviceState?.localDeviceId?.let(onTransferTo) },
+                        )
+                    }
+                    activeOctoDevice?.let { device ->
+                        ConnectedDeviceRow(
+                            name = device.name,
+                            subtitle = octoConnectLabel,
+                            icon = MetrolistIcons.Outlined.Devices,
                             index = count - 1,
                             count = count,
                             connected = true,
@@ -276,7 +293,7 @@ fun ConnectedDevicesContent(
                 }
             }
             DeviceSectionTitle(stringResource(Res.string.available_devices))
-            if (availableCast.isEmpty() && availablePeers.isEmpty() && availableSpeakers.isEmpty()) {
+            if (availableCast.isEmpty() && availablePeers.isEmpty() && availableSpeakers.isEmpty() && availableOctoDevices.isEmpty()) {
                 Text(
                     stringResource(Res.string.no_other_devices_nearby),
                     style = MaterialTheme.typography.bodyMedium,
@@ -285,7 +302,7 @@ fun ConnectedDevicesContent(
                 )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    val count = availableSpeakers.size + availableCast.size + availablePeers.size
+                    val count = availableSpeakers.size + availableCast.size + availablePeers.size + availableOctoDevices.size
                     // Music Assistant keeps playing after the app closes, so its speakers come before the app's own casting.
                     availableSpeakers.forEachIndexed { index, speaker ->
                         ConnectedDeviceRow(
@@ -318,6 +335,17 @@ fun ConnectedDevicesContent(
                             count,
                             enabled = !castState.isConnected && castState.status != CastConnectionStatus.CONNECTING,
                             onClick = { onTransferTo(peer.id) },
+                        )
+                    }
+                    availableOctoDevices.forEachIndexed { index, device ->
+                        ConnectedDeviceRow(
+                            device.name,
+                            octoConnectLabel,
+                            MetrolistIcons.Outlined.Devices,
+                            index + availableSpeakers.size + availableCast.size + availablePeers.size,
+                            count,
+                            enabled = !castState.isConnected && castState.status != CastConnectionStatus.CONNECTING,
+                            onClick = { onTransferTo(octoConnectPeerId(device.deviceId)) },
                         )
                     }
                 }

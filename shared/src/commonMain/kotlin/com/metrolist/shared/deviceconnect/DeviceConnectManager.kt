@@ -16,6 +16,11 @@ import com.metrolist.shared.musicassistant.MusicAssistantBridge
 import com.metrolist.shared.musicassistant.MusicAssistantPlayer
 import com.metrolist.shared.musicassistant.isMusicAssistantPeer
 import com.metrolist.shared.musicassistant.musicAssistantPeerId
+import com.metrolist.shared.octo.connect.OctoConnect
+import com.metrolist.shared.octo.connect.OctoConnectDevice
+import com.metrolist.shared.octo.connect.OctoConnectTargets
+import com.metrolist.shared.octo.connect.isOctoConnectPeer
+import com.metrolist.shared.octo.connect.octoConnectPeerId
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.utils.Logger
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
@@ -89,6 +94,7 @@ class DeviceConnectManager
         private val pairingTimeSource: TimeSource = TimeSource.Monotonic,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
         enableMusicAssistant: Boolean = false,
+        enableOctoConnect: Boolean = enableMusicAssistant,
     ) {
         constructor(
             serverPort: Int = 0,
@@ -158,6 +164,8 @@ class DeviceConnectManager
             val log: List<LogEntry> = emptyList(),
             /** Music Assistant players offered as playback targets; they need neither pairing nor Device Connect itself. */
             val musicAssistantPlayers: List<MusicAssistantPlayer> = emptyList(),
+            /** The person's other Octo Connect devices that can play, offered as playback targets like the speakers. */
+            val octoDevices: List<OctoConnectDevice> = emptyList(),
         )
 
         private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -223,7 +231,11 @@ class DeviceConnectManager
                 parentScope = scope,
                 localDeviceId = { localInfo?.deviceId ?: localInfoProvider().deviceId },
                 send = { peerId, message ->
-                    if (isMusicAssistantPeer(peerId)) musicAssistant?.onMessage(peerId, message) == true else sendPlayback(peerId, message)
+                    when {
+                        isMusicAssistantPeer(peerId) -> musicAssistant?.onMessage(peerId, message) == true
+                        isOctoConnectPeer(peerId) -> octoTargets?.onMessage(peerId, message) == true
+                        else -> sendPlayback(peerId, message)
+                    }
                 },
                 useLegacyShuffle = { settings.useLegacyShuffle },
                 defaultDeviceId = {
@@ -283,9 +295,36 @@ class DeviceConnectManager
             }
         }
 
-        /** Stopping playback sessions also forgets every peer, so the Music Assistant players are offered again. */
+        /** This install as one of the person's Octo Connect devices, reporting its playback and taking their commands. */
+        val octoConnect: OctoConnect? =
+            if (enableOctoConnect) OctoConnect(scope, remote) { localInfo ?: localInfoProvider() } else null
+
+        private val octoTargets: OctoConnectTargets? =
+            octoConnect?.let { connect -> OctoConnectTargets(scope, connect) { peerId, message -> remote.onMessage(peerId, message) } }
+
+        @Volatile private var octoPeerIds = emptySet<String>()
+
+        init {
+            octoConnect?.let { connect ->
+                _state.value = _state.value.copy(localDeviceId = _state.value.localDeviceId.ifBlank { localInfoProvider().deviceId })
+                connect.start()
+                scope.launch {
+                    connect.view.collect { view ->
+                        val devices = view.devices.filter { it.capabilities.canReceivePlayback }
+                        val ids = devices.mapTo(mutableSetOf()) { octoConnectPeerId(it.deviceId) }
+                        val previous = octoPeerIds
+                        octoPeerIds = ids
+                        (previous - ids).forEach { remote.onPeerDisconnected(it, intentional = false) }
+                        (ids - previous).forEach { remote.onPeerConnected(it, supportsPlaybackClock = true, inProcess = true) }
+                        stateMutex.withLock { _state.value = _state.value.copy(octoDevices = devices) }
+                    }
+                }
+            }
+        }
+
+        /** Stopping playback sessions also forgets every peer, so the Music Assistant players and Octo devices are offered again. */
         private fun restoreMusicAssistantPeers() {
-            musicAssistantPeerIds.forEach { remote.onPeerConnected(it, supportsPlaybackClock = true, inProcess = true) }
+            (musicAssistantPeerIds + octoPeerIds).forEach { remote.onPeerConnected(it, supportsPlaybackClock = true, inProcess = true) }
         }
 
         suspend fun enable(context: Any?) {
@@ -2839,6 +2878,7 @@ class DeviceConnectManager
                 logInfo("Device Connect release completed.")
                 remote.close()
                 musicAssistant?.close()
+                octoTargets?.close()
                 scope.cancel()
             }
         }
