@@ -9,6 +9,7 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.octo_not_configured
 import com.metrolist.shared.generated.resources.octo_playback_missing
 import com.metrolist.shared.generated.resources.octo_playback_not_fetched
+import com.metrolist.shared.generated.resources.octo_playback_rate_limited
 import com.metrolist.shared.generated.resources.octo_playback_refused
 import com.metrolist.shared.generated.resources.octo_playback_signed_out
 import com.metrolist.shared.generated.resources.octo_playback_skipped
@@ -34,6 +35,9 @@ enum class OctoPlaybackProblem(
     NO_SERVER(Res.string.octo_not_configured, skippable = false),
     SIGNED_OUT(Res.string.octo_playback_signed_out, skippable = false),
     UNREACHABLE(Res.string.octo_playback_unreachable, skippable = false),
+
+    /** YouTube is rate-limiting the server, so every song from the web would fail the same way until it lifts. */
+    RATE_LIMITED(Res.string.octo_playback_rate_limited, skippable = false),
     MISSING(Res.string.octo_playback_missing, skippable = true),
     NOT_FETCHED(Res.string.octo_playback_not_fetched, skippable = true),
     REFUSED(Res.string.octo_playback_refused, skippable = true),
@@ -66,6 +70,10 @@ enum class OctoPlaybackProblem(
                     UNREACHABLE
                 }
 
+                429 -> {
+                    RATE_LIMITED
+                }
+
                 404, 410 -> {
                     missing
                 }
@@ -73,6 +81,7 @@ enum class OctoPlaybackProblem(
                 null -> {
                     when (category) {
                         PlaybackFailureCategory.NETWORK, PlaybackFailureCategory.TIMEOUT -> UNREACHABLE
+                        PlaybackFailureCategory.RATE_LIMIT -> RATE_LIMITED
                         PlaybackFailureCategory.DECODER, PlaybackFailureCategory.RENDERER -> UNPLAYABLE
                         PlaybackFailureCategory.UNAVAILABLE -> missing
                         else -> UNKNOWN
