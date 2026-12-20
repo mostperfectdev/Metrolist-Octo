@@ -336,7 +336,7 @@ class DeviceConnectManager
             context: Any?,
             canUseLocalNetwork: Boolean = true,
         ) {
-            if (!settings.deviceConnectEnabled) return
+            if (!settings.deviceConnectEnabled || !DEVICE_PAIRING_OFFERED) return
             if (!canUseLocalNetwork) {
                 stateMutex.withLock {
                     _state.value = _state.value.copy(requiresPermission = true)
