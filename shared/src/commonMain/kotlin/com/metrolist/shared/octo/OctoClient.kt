@@ -9,21 +9,29 @@ import androidx.compose.ui.text.intl.Locale
 import com.metrolist.shared.network.bodyAsTextLimited
 import com.metrolist.shared.utils.md5Hex
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.forms.FormDataContent
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
 import io.ktor.http.URLBuilder
 import io.ktor.http.appendPathSegments
+import io.ktor.http.content.TextContent
+import io.ktor.http.contentType
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
+import io.ktor.utils.io.readUTF8Line
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -48,6 +56,7 @@ const val OCTO_STATIONS = "octoStations"
 const val OCTO_SONG_FIX = "octoSongFix"
 const val OCTO_RADIO_FOLLOW_UP = "octoRadioFollowUp"
 const val OCTO_TRANSCODE_OFFSET = "transcodeOffset"
+const val OCTO_CONNECT = "octoConnect"
 
 // The radio follow-up waits for Octo to finish the mix, so it may take far longer than an ordinary call.
 private const val RADIO_FOLLOW_UP_TIMEOUT_MS = 45_000L
@@ -261,6 +270,106 @@ class OctoClient(
 
     suspend fun ping() {
         call("ping")
+    }
+
+    /**
+     * One Octo Connect call: [body] as JSON, answered with the `octoConnect` object. Every call names this install with
+     * [deviceId], as Connect requires.
+     */
+    suspend fun connectCall(
+        endpoint: String,
+        deviceId: String,
+        body: JsonElement? = null,
+    ): JsonObject {
+        val statement =
+            http.preparePost(url(endpoint, client = OCTO_CLIENT_NAME)) {
+                header(OCTO_DEVICE_ID_HEADER, deviceId)
+                header(OCTO_LANGUAGE_HEADER, Locale.current.toLanguageTag())
+                setBody(TextContent(body?.toString() ?: "{}", ContentType.Application.Json))
+            }
+        val text =
+            statement.execute { response ->
+                if (!response.status.isSuccess()) {
+                    throw OctoException(0, "HTTP ${response.status.value}", httpStatus = response.status.value)
+                }
+                response.bodyAsTextLimited(OCTO_RESPONSE_LIMIT) ?: throw OctoException(0, "Response too large")
+            }
+        val answer =
+            runCatching { json.parseToJsonElement(text).jsonObject["subsonic-response"]?.jsonObject }.getOrNull()
+                ?: throw OctoException(0, "Not a Subsonic server", isNotMusicServer = true)
+        if (answer["status"]?.jsonPrimitive?.contentOrNull != "ok") {
+            val error = answer["error"]?.let { json.decodeFromJsonElement<OctoError>(it) } ?: OctoError()
+            throw OctoException(error.code, error.message)
+        }
+        return answer["octoConnect"]?.jsonObject ?: JsonObject(emptyMap())
+    }
+
+    /**
+     * Reads this install's Octo Connect event stream until it ends, handing each event's name and data to [onEvent].
+     * Returns when the server closes the stream; throws when it refuses or the connection drops.
+     */
+    suspend fun connectEvents(
+        deviceId: String,
+        deviceName: String,
+        onEvent: suspend (event: String, data: String) -> Unit,
+    ) {
+        http
+            .prepareGet(url("octoConnectEvents", client = OCTO_CLIENT_NAME)) {
+                header(OCTO_DEVICE_ID_HEADER, deviceId)
+                header(OCTO_DEVICE_NAME_HEADER, deviceName.encodeURLParameter())
+                header(OCTO_LANGUAGE_HEADER, Locale.current.toLanguageTag())
+                header(HttpHeaders.Accept, "text/event-stream")
+                timeout {
+                    requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                    // The server sends a keepalive at least every 20 s.
+                    socketTimeoutMillis = CONNECT_STREAM_SILENCE_MS
+                }
+            }.execute { response ->
+                val type = response.contentType()
+                if (!response.status.isSuccess() || type?.match(ContentType.Text.EventStream) != true) {
+                    val text = response.bodyAsTextLimited(OCTO_RESPONSE_LIMIT).orEmpty()
+                    val error =
+                        runCatching {
+                            json
+                                .parseToJsonElement(text)
+                                .jsonObject["subsonic-response"]
+                                ?.jsonObject
+                                ?.get("error")
+                                ?.let { json.decodeFromJsonElement<OctoError>(it) }
+                        }.getOrNull()
+                    throw OctoException(
+                        error?.code ?: 0,
+                        error?.message ?: "HTTP ${response.status.value}",
+                        httpStatus = response.status.value,
+                    )
+                }
+                val channel = response.bodyAsChannel()
+                var event = ""
+                val data = StringBuilder()
+                while (true) {
+                    val line = channel.readUTF8Line() ?: break
+                    when {
+                        line.isEmpty() -> {
+                            if (event.isNotEmpty() || data.isNotEmpty()) onEvent(event.ifEmpty { "message" }, data.toString())
+                            event = ""
+                            data.clear()
+                        }
+
+                        line.startsWith(":") -> {
+                            Unit
+                        }
+
+                        line.startsWith("event:") -> {
+                            event = line.removePrefix("event:").trim()
+                        }
+
+                        line.startsWith("data:") -> {
+                            if (data.isNotEmpty()) data.append('\n')
+                            data.append(line.removePrefix("data:").removePrefix(" "))
+                        }
+                    }
+                }
+            }
     }
 
     suspend fun extensions(): List<OctoExtension> =
@@ -669,6 +778,11 @@ data class OctoStreamProbe(
 )
 
 private const val OCTO_PURPOSE_HEADER = "X-Octo-Purpose"
+private const val OCTO_DEVICE_ID_HEADER = "X-Octo-Device-Id"
+private const val OCTO_DEVICE_NAME_HEADER = "X-Octo-Device-Name"
+
+// Twice the server's longest keepalive gap: silence past this means the stream is gone.
+private const val CONNECT_STREAM_SILENCE_MS = 45_000L
 
 // The language Octo writes its messages in, such as import results; it reads this header alone, not Accept-Language.
 private const val OCTO_LANGUAGE_HEADER = "X-Octo-Language"

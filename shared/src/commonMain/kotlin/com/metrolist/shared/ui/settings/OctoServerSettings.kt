@@ -137,6 +137,19 @@ internal fun SettingsPageRegistryBuilder.octoServerGroup() {
             description = stringResource(Res.string.octo_library_only_description),
             checked = settings.octoLibraryOnly,
         ) { settings.octoLibraryOnly = it }
+        switch(
+            id = "octoConnectEnabled",
+            title = stringResource(Res.string.octo_connect_devices),
+            description = stringResource(Res.string.octo_connect_devices_description),
+            checked = settings.octoConnectEnabled,
+        ) { settings.octoConnectEnabled = it }
+        switch(
+            id = "octoConnectPlaySeparately",
+            title = stringResource(Res.string.octo_connect_play_separately),
+            description = stringResource(Res.string.octo_connect_play_separately_description),
+            checked = settings.octoConnectPlaySeparately,
+            enabled = settings.octoConnectEnabled,
+        ) { settings.octoConnectPlaySeparately = it }
     }
 }
 

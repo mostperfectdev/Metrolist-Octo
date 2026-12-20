@@ -6019,6 +6019,11 @@
     <!-- Translators: A switch that hides songs the Octo server found online but that are not files in the library. -->
     <string name="octo_library_only">Library songs only</string>
     <string name="octo_library_only_description">Leave songs found online out of albums, artists, search and radio</string>
+    <string name="octo_connect_devices" translatable="false">Octo Connect</string>
+    <string name="octo_connect_devices_description">Show this device on your other Octo devices, so they can control it and move music to it</string>
+    <!-- Translators: A setting that lets this device and the person's other Octo devices play different music at the same time. -->
+    <string name="octo_connect_play_separately">Play separately</string>
+    <string name="octo_connect_play_separately_description">Keep playing here when another of your Octo devices starts, and leave it playing when this one starts</string>
     <string name="onboarding_octo_server_description">Connect the Octo server your music comes from. You can also do this later in Settings, Content.</string>
     <string name="octo_password_needed">Enter the password to connect.</string>
     <string name="octo_not_configured">Connect your Octo server in Settings, Content, to browse and play music.</string>

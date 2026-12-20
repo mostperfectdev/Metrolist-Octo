@@ -264,6 +264,51 @@ class DeviceConnectRemote(
         }
     }
 
+    /** What this device plays itself; null while it follows another device or has no player. */
+    suspend fun localPlayback(): DcLocalPlaybackState? = if (isFollowing) null else port?.snapshot()
+
+    /**
+     * Carries out [command] from outside Device Connect, such as another Octo Connect device, as if it were pressed
+     * here. [done] hears whether it was carried out: it is not while this device follows another one.
+     */
+    fun applyExternal(
+        command: DcPlaybackCommand,
+        done: (Boolean) -> Unit = {},
+    ) {
+        val accepted =
+            enqueue {
+                val playback = port
+                if (playback == null || isFollowing) return@enqueue done(false)
+                val current = canonical
+                if (isActive && current != null) {
+                    handleCommand(localDeviceId(), command, current.queueRevision)
+                    return@enqueue done(true)
+                }
+                when (command.action) {
+                    DcPlaybackAction.PLAY, DcPlaybackAction.PAUSE -> {
+                        playback.setPlaying(command.action == DcPlaybackAction.PLAY)
+                    }
+
+                    DcPlaybackAction.SEEK -> {
+                        playback.seekTo(command.positionMs)
+                    }
+
+                    DcPlaybackAction.VOLUME -> {
+                        playback.setVolume(command.volume ?: return@enqueue done(false))
+                    }
+
+                    else -> {
+                        val next = reduceDcPlayback(playback.snapshot(), command, useLegacyShuffle()) ?: return@enqueue done(false)
+                        if (!validDcPlayback(next.playback)) return@enqueue done(false)
+                        val snapshot = DcPlaybackSnapshot(newId(), 1L, 1L, 1L, next.playback, monotonicClockMs(), newId())
+                        playback.apply(snapshot, next.playback.positionMs) { port === playback && !isActive }
+                    }
+                }
+                done(true)
+            }
+        if (!accepted) done(false)
+    }
+
     fun localStateChanged(trackChanged: Boolean = false) {
         if (applying) return
         val generation = applyGeneration
