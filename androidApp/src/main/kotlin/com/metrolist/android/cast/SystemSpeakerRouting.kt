@@ -16,6 +16,8 @@ import com.metrolist.android.deviceconnect.AndroidDeviceConnect
 import com.metrolist.shared.cast.CastConnectionStatus
 import com.metrolist.shared.cast.CastDevice
 import com.metrolist.shared.cast.JvmCastManager
+import com.metrolist.shared.deviceconnect.DcPlaybackAction
+import com.metrolist.shared.deviceconnect.DcPlaybackCommand
 import com.metrolist.shared.musicassistant.MusicAssistant
 import com.metrolist.shared.musicassistant.isMusicAssistantPeer
 import com.metrolist.shared.musicassistant.isMusicAssistantRoom
@@ -23,6 +25,7 @@ import com.metrolist.shared.musicassistant.musicAssistantPeerId
 import com.metrolist.shared.settings.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -45,6 +48,9 @@ internal class SystemSpeakerRouting(
     private val castManager: JvmCastManager,
     private val castTo: (CastDevice) -> Unit,
     private val disconnectCast: () -> Unit,
+    private val setCastVolume: (Float) -> Unit,
+    // The player shows the followed speaker's volume while a Music Assistant speaker plays.
+    private val speakerVolume: StateFlow<Float>,
 ) : SystemSpeakerRoutes.Handler {
     private val deviceConnect = AndroidDeviceConnect.manager
     private val router = MediaRouter.getInstance(context)
@@ -83,12 +89,19 @@ internal class SystemSpeakerRouting(
                 val speakers = deviceState.musicAssistantPlayers
                 val allSpeakers = musicAssistant.players.takeIf { speakers.isNotEmpty() }.orEmpty()
                 val active = castState.device?.takeIf { castState.status != CastConnectionStatus.DISCONNECTED }
+                // The speaker being cast to stays listed even when it is also a Music Assistant room, so Android
+                // shows it as selected and sends it the volume keys.
                 val castDevices =
-                    (listOfNotNull(active) + devices)
+                    (listOfNotNull(active) + devices.filter { castEnabled && !it.isMusicAssistantRoom(allSpeakers) })
                         .distinctBy { it.id }
-                        .filter { castEnabled && !it.isMusicAssistantRoom(allSpeakers) }
                 speakers.map { SystemSpeaker(musicAssistantPeerId(it.id), it.name, it.isGroup) } +
                     castDevices.map { SystemSpeaker(castRouteId(it), it.name, isGroup = " + " in it.name) }
+            }.combine(
+                combine(castManager.state, deviceConnect.remote.state, speakerVolume, ::Triple),
+            ) { speakers, (castState, _, followedVolume) ->
+                val activeId = activeRouteId()
+                val volume = if (activeId != null && isMusicAssistantPeer(activeId)) followedVolume else castState.volume
+                speakers.map { if (it.routeId == activeId) it.copy(volume = volume) else it }
             }.distinctUntilChanged()
                 .collect(SystemSpeakerRoutes::publish)
         }
@@ -144,6 +157,18 @@ internal class SystemSpeakerRouting(
             deviceConnect.remote.transferTo(deviceConnect.state.value.localDeviceId)
         } else {
             disconnectCast()
+        }
+    }
+
+    override fun setVolume(
+        routeId: String,
+        volume: Float,
+    ) {
+        if (activeRouteId() != routeId) return
+        if (isMusicAssistantPeer(routeId)) {
+            AndroidDeviceConnect.intercept(DcPlaybackCommand(DcPlaybackAction.VOLUME, volume = volume))
+        } else {
+            setCastVolume(volume)
         }
     }
 

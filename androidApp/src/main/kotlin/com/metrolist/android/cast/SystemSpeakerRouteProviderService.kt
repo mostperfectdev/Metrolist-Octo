@@ -22,14 +22,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 internal const val SYSTEM_SPEAKER_CATEGORY = "com.metrolist.android.cast.CATEGORY_SPEAKER"
 internal const val SYSTEM_SPEAKER_ROUTE_ID = "com.metrolist.android.cast.ROUTE_ID"
+
+private const val ROUTE_VOLUME_MAX = 100
 
 internal data class SystemSpeaker(
     val routeId: String,
     val name: String,
     val isGroup: Boolean,
+    /** The speaker's volume from 0 to 1 while it plays, so Android's volume keys and slider reach it; null otherwise. */
+    val volume: Float? = null,
 )
 
 /**
@@ -42,6 +47,11 @@ internal object SystemSpeakerRoutes {
 
         /** Plays on this phone again if [routeId] is still the speaker playing. */
         fun release(routeId: String)
+
+        fun setVolume(
+            routeId: String,
+            volume: Float,
+        )
     }
 
     private val _speakers = MutableStateFlow<List<SystemSpeaker>>(emptyList())
@@ -80,6 +90,15 @@ internal object SystemSpeakerRoutes {
         selectedRouteId = null
         handler?.release(routeId)
     }
+
+    fun setVolume(
+        routeId: String,
+        volume: Float,
+    ) {
+        handler?.setVolume(routeId, volume.coerceIn(0f, 1f))
+    }
+
+    fun volumeOf(routeId: String): Float? = speakers.value.firstOrNull { it.routeId == routeId }?.volume
 }
 
 class SystemSpeakerRouteProviderService : MediaRouteProviderService() {
@@ -127,7 +146,14 @@ private class SystemSpeakerRouteProvider(
                                     MediaRouter.RouteInfo.DEVICE_TYPE_REMOTE_SPEAKER
                                 },
                             ).setPlaybackType(MediaRouter.RouteInfo.PLAYBACK_TYPE_REMOTE)
-                            .setVolumeHandling(MediaRouter.RouteInfo.PLAYBACK_VOLUME_FIXED)
+                            .setVolumeHandling(
+                                if (speaker.volume == null) {
+                                    MediaRouter.RouteInfo.PLAYBACK_VOLUME_FIXED
+                                } else {
+                                    MediaRouter.RouteInfo.PLAYBACK_VOLUME_VARIABLE
+                                },
+                            ).setVolumeMax(ROUTE_VOLUME_MAX)
+                            .setVolume(((speaker.volume ?: 0f) * ROUTE_VOLUME_MAX).roundToInt())
                             .setExtras(Bundle().apply { putString(SYSTEM_SPEAKER_ROUTE_ID, speaker.routeId) })
                             .setVisibilityRestricted(packages)
                             .build()
@@ -154,5 +180,13 @@ private class SystemSpeakerRouteProvider(
         override fun onSelect() = SystemSpeakerRoutes.select(routeId)
 
         override fun onUnselect(reason: Int) = SystemSpeakerRoutes.release(routeId)
+
+        // While a speaker plays, Android sends its volume keys and slider to the selected route, not the media session.
+        override fun onSetVolume(volume: Int) = SystemSpeakerRoutes.setVolume(routeId, volume.toFloat() / ROUTE_VOLUME_MAX)
+
+        override fun onUpdateVolume(delta: Int) {
+            val current = SystemSpeakerRoutes.volumeOf(routeId) ?: return
+            SystemSpeakerRoutes.setVolume(routeId, current + delta.toFloat() / ROUTE_VOLUME_MAX)
+        }
     }
 }
