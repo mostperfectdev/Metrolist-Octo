@@ -328,7 +328,6 @@ class DeviceConnectManager
         }
 
         suspend fun enable(context: Any?) {
-            if (!DEVICE_PAIRING_OFFERED) return
             settings.deviceConnectEnabled = true
             enableRuntime(context)
         }
