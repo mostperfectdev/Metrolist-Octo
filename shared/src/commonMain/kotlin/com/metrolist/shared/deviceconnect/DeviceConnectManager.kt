@@ -328,6 +328,7 @@ class DeviceConnectManager
         }
 
         suspend fun enable(context: Any?) {
+            if (!DEVICE_PAIRING_OFFERED) return
             settings.deviceConnectEnabled = true
             enableRuntime(context)
         }
@@ -336,7 +337,7 @@ class DeviceConnectManager
             context: Any?,
             canUseLocalNetwork: Boolean = true,
         ) {
-            if (!settings.deviceConnectEnabled) return
+            if (!settings.deviceConnectEnabled || !DEVICE_PAIRING_OFFERED) return
             if (!canUseLocalNetwork) {
                 stateMutex.withLock {
                     _state.value = _state.value.copy(requiresPermission = true)

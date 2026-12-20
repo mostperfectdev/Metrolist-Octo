@@ -52,6 +52,7 @@ import com.metrolist.shared.cast.CastDevice
 import com.metrolist.shared.cast.CastProtocol
 import com.metrolist.shared.cast.CastState
 import com.metrolist.shared.cast.SonosSpeaker
+import com.metrolist.shared.deviceconnect.DEVICE_PAIRING_OFFERED
 import com.metrolist.shared.deviceconnect.DcSyncState
 import com.metrolist.shared.deviceconnect.DeviceConnectManager
 import com.metrolist.shared.deviceconnect.DeviceConnectPlaybackStatus
@@ -122,7 +123,11 @@ fun ConnectedDevicesContent(
             .takeIf { it.isNotEmpty() }
             ?.joinToString(" + ") { it.name }
             ?: activeCast?.name
-    val peers = deviceState?.peers.orEmpty().filter { it.state == DeviceConnectManager.PeerState.CONNECTED }
+    val peers =
+        deviceState
+            ?.peers
+            .orEmpty()
+            .filter { it.state == DeviceConnectManager.PeerState.CONNECTED && DEVICE_PAIRING_OFFERED }
     val activePeer = peers.firstOrNull { it.id == syncState.targetId && it.id != deviceState?.localDeviceId }
     val availablePeers = peers.filterNot { it.id == activePeer?.id }
     val speakers = deviceState?.musicAssistantPlayers.orEmpty()
@@ -366,7 +371,7 @@ fun ConnectedDevicesContent(
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        if (deviceState != null) {
+        if (deviceState != null && DEVICE_PAIRING_OFFERED) {
             val pairedDevices = deviceState.pairedDevices
             if (pairedDevices.isNotEmpty()) {
                 var defaultDeviceId by Settings.shared::deviceConnectDefaultDeviceId

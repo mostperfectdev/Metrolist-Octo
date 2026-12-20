@@ -59,6 +59,7 @@ import com.metrolist.shared.api.lastfm.LastFmLoginFailure
 import com.metrolist.shared.api.lastfm.lastFmLoginFailure
 import com.metrolist.shared.api.listenbrainz.ListenBrainz
 import com.metrolist.shared.api.teal.TealFm
+import com.metrolist.shared.deviceconnect.DEVICE_PAIRING_OFFERED
 import com.metrolist.shared.discord.DiscordActivity
 import com.metrolist.shared.discord.DiscordActivityBuilder
 import com.metrolist.shared.discord.DiscordAuthSession
@@ -783,7 +784,7 @@ private fun buildIntegrationsRegistry(
     }
 
     host.deviceConnect?.let {
-        builder.deviceConnectPage(it)
+        if (DEVICE_PAIRING_OFFERED) builder.deviceConnectPage(it)
         builder.musicAssistantPage(it)
     }
     if (remoteApiSupported) {
@@ -838,7 +839,7 @@ private fun buildIntegrationsRegistry(
         *listOfNotNull(
             SettingsPageId.DISCORD,
             SettingsPageId.SCROBBLING,
-            SettingsPageId.DEVICE_CONNECT.takeIf { host.deviceConnect != null },
+            SettingsPageId.DEVICE_CONNECT.takeIf { host.deviceConnect != null && DEVICE_PAIRING_OFFERED },
             SettingsPageId.MUSIC_ASSISTANT.takeIf { host.deviceConnect != null },
             SettingsPageId.REMOTE_API.takeIf { remoteApiSupported },
             SettingsPageId.LISTEN_TOGETHER.takeIf { host.listenTogetherManager != null || host.onOpenListenTogether != null },
