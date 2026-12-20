@@ -1188,7 +1188,8 @@ class MusicService :
     }
 
     private fun observeSystemSpeakerRoutes() {
-        systemSpeakerRouting = SystemSpeakerRouting(this, serviceScope, castManager, ::castTo, ::disconnectCast)
+        systemSpeakerRouting =
+            SystemSpeakerRouting(this, serviceScope, castManager, ::castTo, ::disconnectCast, ::setCastVolume, player.volume)
         serviceScope.launch {
             SystemSpeakerRoutes.scanning.collect { scanning ->
                 systemCastDiscovery = scanning
