@@ -140,14 +140,15 @@ internal fun playlistEntryTokens(
 internal fun playlistEntryPlaces(
     songIds: List<String>,
     entries: List<Pair<String, String>>,
+    currentId: (String) -> String = ::currentSongId,
 ): List<Int> {
-    val copies = songIds.indices.groupBy { currentSongId(songIds[it]) }
+    val copies = songIds.indices.groupBy { currentId(songIds[it]) }
     val found = mutableSetOf<Int>()
     return entries.mapNotNull { (token, songId) ->
         val entry = token.removePrefix(PLAYLIST_ENTRY_PREFIX)
         val copy = entry.substringAfterLast(PLAYLIST_ENTRY_COPY, "").toIntOrNull()
         val id = if (copy != null) entry.substringBeforeLast(PLAYLIST_ENTRY_COPY) else songId
-        val places = copies[currentSongId(id)].orEmpty()
+        val places = copies[currentId(id)].orEmpty()
         val wanted = if (copy != null) places.getOrNull(copy - 1) ?: places.lastOrNull() else entry.toIntOrNull()
         places.filterNot { it in found }.minByOrNull { abs(it - (wanted ?: 0)) }?.also(found::add)
     }

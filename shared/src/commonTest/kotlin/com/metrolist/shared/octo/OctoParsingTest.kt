@@ -76,10 +76,12 @@ class OctoParsingTest {
         val tokens = playlistEntryTokens(before)
         val now = listOf("new", "a", "b", "a")
 
-        assertEquals(listOf(3), playlistEntryPlaces(now, listOf(tokens[2] to "a")))
-        assertEquals(listOf(1, 3), playlistEntryPlaces(now, listOf(tokens[0] to "a", tokens[2] to "a")))
-        assertEquals(emptyList(), playlistEntryPlaces(now, listOf(tokens[3] to "c")))
+        fun places(vararg entries: Pair<String, String>) = playlistEntryPlaces(now, entries.toList(), currentId = { it })
+
+        assertEquals(listOf(3), places(tokens[2] to "a"))
+        assertEquals(listOf(1, 3), places(tokens[0] to "a", tokens[2] to "a"))
+        assertEquals(emptyList(), places(tokens[3] to "c"))
         // A token stored by an earlier version holds only the position the song had.
-        assertEquals(listOf(2), playlistEntryPlaces(now, listOf("octo-entry:1" to "b")))
+        assertEquals(listOf(2), places("octo-entry:1" to "b"))
     }
 }
