@@ -45,7 +45,6 @@ import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.canEdit
 import com.metrolist.shared.playlist.PlaylistPartiallyUpdatedException
 import com.metrolist.shared.ui.components.AlertDialog
-import com.metrolist.shared.ui.components.PlaylistCoverMethodDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -58,7 +57,7 @@ internal class MobilePlaylistEditor(
     private val delete: suspend (String) -> Result<Unit>,
     private val canEditRemote: () -> Boolean = { false },
     private val pickCover: (suspend () -> ByteArray?)? = null,
-    private val saveCover: (suspend (PlaylistItem, ByteArray?, Boolean) -> Result<Unit>)? = null,
+    private val saveCover: (suspend (PlaylistItem, ByteArray?) -> Result<Unit>)? = null,
 ) {
     var playlist by mutableStateOf<PlaylistItem?>(null)
         private set
@@ -77,14 +76,10 @@ internal class MobilePlaylistEditor(
         private set
     var coverFailed by mutableStateOf(false)
         private set
-    var choosingCoverMethod by mutableStateOf(false)
-        private set
     val canEditMetadata: Boolean
         get() = playlist?.let { it.canEdit && (it.isLocal || canEditRemote()) } == true
     val canEditCover: Boolean
         get() = playlist != null && pickCover != null && saveCover != null
-    private val canUploadCover: Boolean
-        get() = playlist?.isLocal == false && canEditMetadata
 
     fun chooseCover() {
         if (busy || deleting || !canEditCover) return
@@ -127,7 +122,6 @@ internal class MobilePlaylistEditor(
         coverFailed = false
         coverBytes = null
         removeCover = false
-        choosingCoverMethod = false
     }
 
     fun dismiss() {
@@ -135,15 +129,10 @@ internal class MobilePlaylistEditor(
             playlist = null
             coverBytes = null
             removeCover = false
-            choosingCoverMethod = false
         }
     }
 
-    fun dismissCoverMethod() {
-        choosingCoverMethod = false
-    }
-
-    fun confirm(uploadToYouTube: Boolean? = null) {
+    fun confirm() {
         val selected = playlist ?: return
         if (busy) return
         if (deleting && !canEditMetadata) {
@@ -155,15 +144,6 @@ internal class MobilePlaylistEditor(
         if (!deleting && canEditMetadata && requestedName.isEmpty()) return
         val deleteRequested = deleting
         val coverChanged = !deleteRequested && canEditCover && (coverBytes != null || removeCover)
-        if (coverChanged && canUploadCover && uploadToYouTube == null) {
-            choosingCoverMethod = true
-            return
-        }
-        choosingCoverMethod = false
-        if (coverChanged && uploadToYouTube == true && !canUploadCover) {
-            coverFailed = true
-            return
-        }
         val metadataChanged =
             canEditMetadata &&
                 (
@@ -197,7 +177,7 @@ internal class MobilePlaylistEditor(
                             selected
                         }
                     playlist = updated
-                    val coverResult = checkNotNull(saveCover).invoke(updated, coverBytes, uploadToYouTube == true)
+                    val coverResult = checkNotNull(saveCover).invoke(updated, coverBytes)
                     if (coverResult.isSuccess) {
                         playlist = null
                         coverBytes = null
@@ -303,10 +283,4 @@ internal fun MobilePlaylistEditDialog(editor: MobilePlaylistEditor) {
             ) { Text(stringResource(Res.string.cancel)) }
         },
     )
-    if (editor.choosingCoverMethod) {
-        PlaylistCoverMethodDialog(
-            onDismiss = editor::dismissCoverMethod,
-            onSelect = { editor.confirm(it) },
-        )
-    }
 }

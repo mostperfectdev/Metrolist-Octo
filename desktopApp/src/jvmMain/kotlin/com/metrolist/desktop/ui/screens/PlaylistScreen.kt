@@ -116,7 +116,6 @@ import com.metrolist.shared.ui.components.AlertDialog
 import com.metrolist.shared.ui.components.CollectionHeaderNavigation
 import com.metrolist.shared.ui.components.LoadingScreen
 import com.metrolist.shared.ui.components.PlayerMenuAction
-import com.metrolist.shared.ui.components.PlaylistCoverMethodDialog
 import com.metrolist.shared.ui.components.PlaylistOrderControls
 import com.metrolist.shared.ui.components.PopupContent
 import com.metrolist.shared.ui.components.PopupVisibility
@@ -257,7 +256,6 @@ fun PlaylistScreen(
     val canRemoveFromLibrary = !isLocal && (PlaylistAlbumState.isPlaylistBookmarked || isEditable)
     val canEditSingle = playlistInfo?.canEdit == true
     val canEditMetadata = isEditable && (isLocal || GlobalYouTubeRepository.instance.canManagePlaylists())
-    var showCoverMethodDialog by remember(playlistInfo?.id) { mutableStateOf(false) }
     var editError by remember { mutableStateOf<Throwable?>(null) }
     var coverError by remember { mutableStateOf(false) }
     val editCoverLabel = stringResource(Res.string.edit_playlist_cover)
@@ -363,15 +361,9 @@ fun PlaylistScreen(
         showRenameDialog = true
     }
 
-    fun saveDesktopEdit(uploadToYouTube: Boolean? = null) {
+    fun saveDesktopEdit() {
         if (editSaving) return
         val info = playlistInfo ?: return
-        if (uploadToYouTube == null && (stagedDesktopCoverBytes != null || stagedDesktopCoverRemove) &&
-            !info.isLocal && canEditSingle && GlobalYouTubeRepository.instance.canManagePlaylists()
-        ) {
-            showCoverMethodDialog = true
-            return
-        }
         if (canEditMetadata && (editName != info.title || editDescription != info.description.orEmpty())) {
             if (editName.isBlank()) return
             editSaving = true
@@ -380,7 +372,7 @@ fun PlaylistScreen(
                 editSaving = false
                 val error = result.exceptionOrNull()
                 if (error == null || error is PlaylistPartiallyUpdatedException) {
-                    applyStagedDesktopCover(uploadToYouTube == true)
+                    applyStagedDesktopCover(uploadToYouTube = false)
                     clearStagedDesktopCover()
                     showRenameDialog = false
                     editError = error
@@ -389,7 +381,7 @@ fun PlaylistScreen(
                 }
             }
         } else {
-            applyStagedDesktopCover(uploadToYouTube == true)
+            applyStagedDesktopCover(uploadToYouTube = false)
             clearStagedDesktopCover()
             showRenameDialog = false
         }
@@ -397,7 +389,6 @@ fun PlaylistScreen(
 
     fun cancelDesktopEdit() {
         if (editSaving) return
-        showCoverMethodDialog = false
         clearStagedDesktopCover()
         showRenameDialog = false
     }
@@ -908,16 +899,6 @@ fun PlaylistScreen(
                         }
                     }
                 }
-            },
-        )
-    }
-
-    PopupVisibility(visible = showCoverMethodDialog) {
-        PlaylistCoverMethodDialog(
-            onDismiss = { showCoverMethodDialog = false },
-            onSelect = { uploadToYouTube ->
-                showCoverMethodDialog = false
-                saveDesktopEdit(uploadToYouTube)
             },
         )
     }

@@ -147,7 +147,6 @@ import com.metrolist.shared.ui.components.CollectionSongsLoadingPlaceholder
 import com.metrolist.shared.ui.components.ContainedLoadingIndicator
 import com.metrolist.shared.ui.components.PlayerMenuAction
 import com.metrolist.shared.ui.components.PlaylistCoverImage
-import com.metrolist.shared.ui.components.PlaylistCoverMethodDialog
 import com.metrolist.shared.ui.components.PlaylistOrderControls
 import com.metrolist.shared.ui.components.PopupContent
 import com.metrolist.shared.ui.components.PopupVisibility
@@ -315,7 +314,6 @@ fun PlaylistScreen(
     val isLocalPlaylist = playlistInfo?.isLocal == true || playlistId.startsWith("LP")
     val canRemoveFromLibrary = !isLocalPlaylist && (isFavorite || isEditablePlaylist)
     val canEditSingle = playlistInfo?.canEdit == true && (isLocalPlaylist || GlobalYouTubeRepository.instance.canManagePlaylists())
-    var showCoverMethodDialog by remember { mutableStateOf(false) }
     var isCoverUploading by remember { mutableStateOf(false) }
 
     fun coverFiles(id: String): List<File> {
@@ -467,16 +465,11 @@ fun PlaylistScreen(
         showRenameDialog = true
     }
 
-    fun saveFullEdit(uploadToYouTube: Boolean? = null) {
+    fun saveFullEdit() {
         if (coverReadJob != null) return
         val info = playlistInfo ?: return
-        if (uploadToYouTube == null && (stagedCoverBytes != null || stagedCoverRemove) &&
-            !info.isLocal && info.canEdit && GlobalYouTubeRepository.instance.canManagePlaylists()
-        ) {
-            showCoverMethodDialog = true
-            return
-        }
-        applyStagedCover(uploadToYouTube == true)
+        // Subsonic has no playlist cover upload, so a chosen cover stays on this device.
+        applyStagedCover(uploadToYouTube = false)
         val nameText = draftName.text.toString()
         val descriptionText = draftDescription.text.toString()
         nameEdited = nameEdited || nameText != defaultName
@@ -504,7 +497,6 @@ fun PlaylistScreen(
     }
 
     fun cancelFullEdit() {
-        showCoverMethodDialog = false
         clearStagedCover()
         showRenameDialog = false
     }
@@ -1288,16 +1280,6 @@ fun PlaylistScreen(
                         onClick = { showDeleteDialog = false },
                         shapes = ButtonDefaults.shapes(),
                     ) { Text(stringResource(Res.string.cancel)) }
-                },
-            )
-        }
-
-        PopupVisibility(visible = showCoverMethodDialog) {
-            PlaylistCoverMethodDialog(
-                onDismiss = { showCoverMethodDialog = false },
-                onSelect = { uploadToYouTube ->
-                    showCoverMethodDialog = false
-                    saveFullEdit(uploadToYouTube)
                 },
             )
         }

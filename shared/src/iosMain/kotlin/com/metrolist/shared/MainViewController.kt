@@ -80,7 +80,6 @@ import com.metrolist.shared.playlist.migrateIosPlaylistCovers
 import com.metrolist.shared.playlist.removeStoredPlaylistCover
 import com.metrolist.shared.playlist.setStoredPlaylistCover
 import com.metrolist.shared.playlist.storeIosPlaylistCover
-import com.metrolist.shared.playlist.uploadStoredPlaylistCover
 import com.metrolist.shared.settings.LibraryFilterType
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.defaultOpenTabRoot
@@ -573,42 +572,23 @@ private fun MetrolistIOSContent() {
                 MobileApp(
                     onExportStatistics = { IosNativeFiles.shareImage(presenter, it) },
                     onPickPlaylistCover = { pickIosPlaylistCover(presenter) },
-                    onSavePlaylistCover = { playlist, bytes, uploadToYouTube ->
+                    onSavePlaylistCover = { playlist, bytes ->
                         try {
                             val repository = GlobalYouTubeRepository.instance
                             val previousCover =
                                 database.dao().findPlaylistEntity(playlist.id)?.customThumbnailUrl ?: playlist.customThumbnail
-                            if (uploadToYouTube) {
-                                check(!playlist.isLocal && playlist.canEdit && repository.canManagePlaylists())
-                                if (bytes == null) {
+                            storeIosPlaylistCover(bytes, previousCover) { path ->
+                                if (path == null) {
                                     val _ =
                                         removeStoredPlaylistCover(
                                             database,
                                             repository,
                                             playlist.id,
                                             playlist,
-                                            removeFromYouTube = true,
+                                            removeFromYouTube = false,
                                         ).getOrThrow()
                                 } else {
-                                    val _ = uploadStoredPlaylistCover(database, repository, playlist.id, bytes, playlist).getOrThrow()
-                                }
-                                if (database.dao().findPlaylistEntity(playlist.id)?.customThumbnailUrl != previousCover) {
-                                    storeIosPlaylistCover(null, previousCover) { }
-                                }
-                            } else {
-                                storeIosPlaylistCover(bytes, previousCover) { path ->
-                                    if (path == null) {
-                                        val _ =
-                                            removeStoredPlaylistCover(
-                                                database,
-                                                repository,
-                                                playlist.id,
-                                                playlist,
-                                                removeFromYouTube = false,
-                                            ).getOrThrow()
-                                    } else {
-                                        setStoredPlaylistCover(database, repository, playlist.id, path, playlist).getOrThrow()
-                                    }
+                                    setStoredPlaylistCover(database, repository, playlist.id, path, playlist).getOrThrow()
                                 }
                             }
                             Result.success(Unit)

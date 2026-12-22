@@ -349,7 +349,7 @@ fun MobileApp(
     lyricsShareAction: @Composable (PlayerViewModel) -> ((String) -> Unit)?,
     onExportStatistics: suspend (ImageBitmap) -> Boolean,
     onPickPlaylistCover: suspend () -> ByteArray?,
-    onSavePlaylistCover: suspend (PlaylistItem, ByteArray?, Boolean) -> Result<Unit>,
+    onSavePlaylistCover: suspend (PlaylistItem, ByteArray?) -> Result<Unit>,
     touchExplorationEnabled: Boolean,
     resolveAndPlayVideo: suspend (String) -> Boolean,
     systemCountry: String,
@@ -565,8 +565,8 @@ fun MobileApp(
                 scope = scope,
                 canEditRemote = { GlobalYouTubeRepository.instance.canManagePlaylists() },
                 pickCover = { pickPlaylistCover.value() },
-                saveCover = { playlist, bytes, uploadToYouTube ->
-                    savePlaylistCover.value(playlist, bytes, uploadToYouTube).onSuccess {
+                saveCover = { playlist, bytes ->
+                    savePlaylistCover.value(playlist, bytes).onSuccess {
                         libraryViewModel.refresh(force = true)
                         onSwipeFeedback(coverUpdatedMessage.value)
                     }
