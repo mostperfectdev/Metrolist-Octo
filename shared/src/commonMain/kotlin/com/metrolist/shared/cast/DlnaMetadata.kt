@@ -72,6 +72,53 @@ internal fun dlnaTrackDurationMs(
     return trackDuration?.let(::parseDlnaTime)?.takeIf { it > 0L } ?: currentMs
 }
 
+/** Notices when another app, such as Spotify Connect, replaces this app's stream on a DLNA or Sonos receiver. */
+internal class DlnaTakeoverDetector {
+    private var streamAuthority = ""
+    private var ownStreamSeen = false
+    private var foreignPolls = 0
+
+    fun onLoad(mediaUrl: String) {
+        streamAuthority = mediaUrl.substringAfter("://").substringBefore('/')
+        foreignPolls = 0
+    }
+
+    /** Whether the receiver reports media that is not this app's; its position and end say nothing about the queue. */
+    fun isForeign(
+        trackUri: String?,
+        transportState: String?,
+        isSonos: Boolean,
+    ): Boolean {
+        val foreign =
+            when {
+                trackUri.isNullOrBlank() -> {
+                    isSonos && transportState == "PLAYING"
+                }
+
+                streamAuthority in trackUri -> {
+                    ownStreamSeen = true
+                    false
+                }
+
+                // A room that joined a Sonos group reports the group's coordinator, also while a group is handed off.
+                else -> {
+                    !trackUri.startsWith("x-rincon:")
+                }
+            }
+        // Some renderers never report the URL they were given, so only a change away from it counts.
+        if (!foreign || !ownStreamSeen) {
+            foreignPolls = 0
+            return false
+        }
+        foreignPolls++
+        return true
+    }
+
+    /** One odd report can be a transition; a second one means the receiver belongs to another app. */
+    val isTakenOver: Boolean
+        get() = foreignPolls >= 2
+}
+
 internal fun StringBuilder.appendDlnaHeaders(
     durationMs: Long,
     mediaInfoRequested: Boolean,

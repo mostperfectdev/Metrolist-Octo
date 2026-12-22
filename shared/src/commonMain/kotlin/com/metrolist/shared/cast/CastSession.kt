@@ -44,6 +44,8 @@ internal data class CastSessionState(
     val volume: Float = 1f,
     val hasEnded: Boolean = false,
     val mediaGeneration: Long = 0L,
+    // Another app started its own playback on the receiver, which closed this session.
+    val takenOver: Boolean = false,
 )
 
 internal interface CastSession {

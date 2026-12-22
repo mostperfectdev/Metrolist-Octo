@@ -49,9 +49,11 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
 import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.concurrent.thread
 import kotlin.test.Test
@@ -912,6 +914,76 @@ class CastProtocolTest {
                 session.play()
                 assertTrue(playing)
                 assertEquals("00:00:30", acceptedSeekTarget)
+            } finally {
+                session.close()
+                server.stop(0)
+            }
+        }
+
+    @Test
+    fun sonosSessionEndsWithoutCommandsWhenSpotifyTakesTheSpeaker() =
+        runBlocking {
+            val streamUrl = "http://127.0.0.1:1/media/token.m4a"
+            val trackUri = AtomicReference(streamUrl)
+            val relTime = AtomicReference("0:00:58")
+            val actions = CopyOnWriteArrayList<String>()
+            val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+            server.createContext("/") { exchange ->
+                val action =
+                    exchange.requestHeaders
+                        .getFirst("SOAPAction")
+                        .orEmpty()
+                        .substringAfter('#')
+                        .removeSuffix("\"")
+                exchange.requestBody.use { it.readBytes() }
+                actions += action
+                val body =
+                    when {
+                        exchange.requestMethod == "GET" -> {
+                            """<root><device><friendlyName>Receiver</friendlyName><manufacturer>Sonos, Inc.</manufacturer><UDN>receiver</UDN><serviceList><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>/control</controlURL></service></serviceList></device></root>"""
+                        }
+
+                        action == "GetTransportInfo" -> {
+                            "<r><CurrentTransportState>PLAYING</CurrentTransportState></r>"
+                        }
+
+                        action == "GetTransportSettings" -> {
+                            "<r><PlayMode>${if (trackUri.get() == streamUrl) "NORMAL" else "SHUFFLE"}</PlayMode></r>"
+                        }
+
+                        action == "GetPositionInfo" -> {
+                            val response =
+                                "<r><TrackURI>${trackUri.get()}</TrackURI><TrackDuration>0:01:00</TrackDuration><RelTime>${relTime.get()}</RelTime></r>"
+                            // Spotify Connect keeps one URI for every track, so its next song looks like a restart.
+                            if (trackUri.get() != streamUrl) relTime.set("0:00:00")
+                            response
+                        }
+
+                        else -> {
+                            "<response/>"
+                        }
+                    }
+                exchange.sendResponseHeaders(200, body.toByteArray().size.toLong())
+                exchange.responseBody.use { it.write(body.toByteArray()) }
+            }
+            server.start()
+            val session = DlnaSession(this, "http://127.0.0.1:${server.address.port}/device.xml")
+            try {
+                val media =
+                    CastMedia(
+                        SongItem("id", "Title", null, emptyList(), null),
+                        null,
+                        PlaybackResource("id", "https://media.example.test/audio", emptyMap(), null, null, mimeType = "audio/mp4"),
+                        60_000,
+                    )
+                session.load(streamUrl, media, 0, true, 0.5f, 1)
+                withTimeout(10_000) { session.state.first { it.positionMs == 58_000L } }
+                actions.clear()
+                trackUri.set("x-sonos-vli:RINCON_1:2,spotify:session")
+                val ended = withTimeout(10_000) { session.state.first { it.hasEnded || !it.connected } }
+                assertFalse(ended.hasEnded)
+                assertTrue(ended.takenOver)
+                assertTrue(actions.none { it in setOf("Stop", "SetPlayMode", "SetAVTransportURI") }, actions.toString())
             } finally {
                 session.close()
                 server.stop(0)

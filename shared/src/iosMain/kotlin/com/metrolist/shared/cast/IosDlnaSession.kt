@@ -53,6 +53,9 @@ internal class IosDlnaSession(
     private var explicitSeekGeneration: Long? = null
 
     private var restartPending = false
+    private val takeover = DlnaTakeoverDetector()
+
+    @Volatile private var takenOver = false
 
     @Volatile private var pendingStartSeekMs: Long? = null
 
@@ -90,6 +93,7 @@ internal class IosDlnaSession(
             } else {
                 descriptor = fetchDlnaDescriptor(descriptorLocation)
             }
+            synchronized(seekLock) { takeover.onLoad(mediaUrl) }
             lastPoll = null
             lastVolumePoll = null
             lastPlayingPositionMs = null
@@ -427,6 +431,17 @@ internal class IosDlnaSession(
                 "GetTransportInfo",
                 "<InstanceID>0</InstanceID>",
             )
+        val transportState = transport.text("CurrentTransportState")
+        val trackUri = position.text("TrackURI")
+        val foreign =
+            synchronized(seekLock) {
+                if (closed || pollGeneration != mediaGeneration || pollSeekGeneration != seekGeneration.value) return
+                takeover.isForeign(trackUri, transportState, descriptor.isSonos).also { takenOver = takeover.isTakenOver }
+            }
+        if (foreign) {
+            if (takenOver) close()
+            return
+        }
         val pollVolume = lastVolumePoll?.elapsedNow()?.inWholeMilliseconds?.let { it >= VOLUME_POLL_INTERVAL_MS } != false
         val volume =
             if (pollVolume) {
@@ -440,7 +455,6 @@ internal class IosDlnaSession(
             synchronized(seekLock) {
                 if (closed || pollGeneration != mediaGeneration || pollSeekGeneration != seekGeneration.value) return
                 val current = _state.value
-                val transportState = transport.text("CurrentTransportState")
                 val transportStatus = transport.text("CurrentTransportStatus")
                 val reportedPositionMs = position.text("RelTime")?.let(::parseDlnaTime)
                 val externalStartSeekMs =
@@ -471,7 +485,6 @@ internal class IosDlnaSession(
                     }
                 val durationMs =
                     dlnaTrackDurationMs(mediaDurationMs, current.durationMs, position.text("TrackDuration"), descriptor.isSamsung)
-                val trackUri = position.text("TrackURI")
                 val transportOk = transportStatus.equals("OK", ignoreCase = true)
                 val isPlaying = transportState == "PLAYING" || transportState == "TRANSITIONING"
                 val isBuffering = transportState == "TRANSITIONING"
@@ -656,7 +669,7 @@ internal class IosDlnaSession(
                 if (closed) return
                 closed = true
                 seekGeneration.incrementAndGet()
-                _state.value = CastSessionState(mediaGeneration = mediaGeneration)
+                _state.value = CastSessionState(mediaGeneration = mediaGeneration, takenOver = takenOver)
                 listOf(loadJob, handoffSeekJob).also {
                     loadJob = null
                     handoffSeekJob = null
