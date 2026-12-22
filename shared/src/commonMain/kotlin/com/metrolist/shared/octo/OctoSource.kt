@@ -61,6 +61,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val SEARCH_PAGE_SIZE = 40
@@ -106,15 +107,50 @@ private const val LIBRARY_MAX_ITEMS = 200_000
 internal const val OCTO_PLAYLIST_HEADER = "header"
 internal const val OCTO_PLAYLIST_TRACKS = "Tracks"
 
-// Removing a song from a Subsonic playlist goes by its position, which stands in for YouTube's set-video id.
+// Stands in for YouTube's set-video id: the song and which of its copies in the playlist this is, counted from 1.
+// Subsonic edits a playlist by position, but positions shift with every edit, so they are looked up at that moment.
 private const val PLAYLIST_ENTRY_PREFIX = "octo-entry:"
+private const val PLAYLIST_ENTRY_COPY = '@'
 
 // A station playlist's continuation: getStationSongs keeps it going for as long as the app asks.
 private const val STATION_CONTINUATION_PREFIX = "octo-station:"
 private const val STATION_PAGE_SIZE = 50
 private const val STATION_GROUP = "station"
 
-internal fun octoPlaylistEntryIndex(setVideoId: String): Int? = setVideoId.removePrefix(PLAYLIST_ENTRY_PREFIX).toIntOrNull()
+private fun currentSongId(songId: String): String = OctoAdoptions.libraryId(songId) ?: songId
+
+/** The entry tokens of [songIds], which follow the [before] ones in the same playlist. */
+private fun playlistEntryTokens(
+    songIds: List<String>,
+    before: List<String> = emptyList(),
+): List<String> {
+    val copies = before.groupingBy { it }.eachCount().toMutableMap()
+    return songIds.map { id ->
+        val copy = (copies[id] ?: 0) + 1
+        copies[id] = copy
+        "$PLAYLIST_ENTRY_PREFIX$id$PLAYLIST_ENTRY_COPY$copy"
+    }
+}
+
+/**
+ * Where the [entries], as entry tokens and song ids, are in a playlist that now holds [songIds]. A song that is no
+ * longer in it is left out. Libraries stored by earlier versions hold tokens that carry only the old position.
+ */
+private fun playlistEntryPlaces(
+    songIds: List<String>,
+    entries: List<Pair<String, String>>,
+): List<Int> {
+    val copies = songIds.indices.groupBy { currentSongId(songIds[it]) }
+    val found = mutableSetOf<Int>()
+    return entries.mapNotNull { (token, songId) ->
+        val entry = token.removePrefix(PLAYLIST_ENTRY_PREFIX)
+        val copy = entry.substringAfterLast(PLAYLIST_ENTRY_COPY, "").toIntOrNull()
+        val id = if (copy != null) entry.substringBeforeLast(PLAYLIST_ENTRY_COPY) else songId
+        val places = copies[currentSongId(id)].orEmpty()
+        val wanted = if (copy != null) places.getOrNull(copy - 1) ?: places.lastOrNull() else entry.toIntOrNull()
+        places.filterNot { it in found }.minByOrNull { abs(it - (wanted ?: 0)) }?.also(found::add)
+    }
+}
 
 /** A playlist's sections, and the token that keeps it going when it is a station. */
 class OctoPlaylistContent(
@@ -537,8 +573,9 @@ class OctoSource(
         val octo = client()
         val playlist = octo.playlist(OctoIds.playlistId(playlistId))
         val tracks =
-            playlist.entry.mapIndexed { index, song ->
-                octo.toSongItem(song).copy(playlistSetVideoId = "$PLAYLIST_ENTRY_PREFIX$index", playlistAddedOrder = index)
+            playlist.entry.map(octo::toSongItem).let { songs ->
+                val tokens = playlistEntryTokens(songs.map { it.id })
+                songs.mapIndexed { index, song -> song.copy(playlistSetVideoId = tokens[index], playlistAddedOrder = index) }
             }
         val endless = playlist.octoGroup == STATION_GROUP && optional { OCTO_STATIONS in extensions(octo) } == true
         return OctoPlaylistContent(
@@ -560,9 +597,10 @@ class OctoSource(
     ): List<SongItem> {
         val stationId = continuation.removePrefix(STATION_CONTINUATION_PREFIX)
         val octo = client()
-        return octo.stationSongs(stationId, STATION_PAGE_SIZE, loadedIds).listedSongs().mapIndexed { index, song ->
-            val position = loadedIds.size + index
-            octo.toSongItem(song).copy(playlistSetVideoId = "$PLAYLIST_ENTRY_PREFIX$position", playlistAddedOrder = position)
+        val songs = octo.stationSongs(stationId, STATION_PAGE_SIZE, loadedIds).listedSongs().map(octo::toSongItem)
+        val tokens = playlistEntryTokens(songs.map { it.id }, before = loadedIds)
+        return songs.mapIndexed { index, song ->
+            song.copy(playlistSetVideoId = tokens[index], playlistAddedOrder = loadedIds.size + index)
         }
     }
 
@@ -895,13 +933,16 @@ class OctoSource(
         songIds: List<String>,
     ) = client().updatePlaylist(OctoIds.playlistId(playlistId), songIdsToAdd = songIds)
 
+    /** Takes out [entries], given as entry tokens and song ids, wherever they are in the playlist now. */
     suspend fun removeFromPlaylist(
         playlistId: String,
-        setVideoIds: List<String>,
+        entries: List<Pair<String, String>>,
     ) {
-        val indexes = setVideoIds.mapNotNull(::octoPlaylistEntryIndex)
-        require(indexes.size == setVideoIds.size) { "Unknown playlist entry" }
-        client().updatePlaylist(OctoIds.playlistId(playlistId), songIndexesToRemove = indexes.sortedDescending())
+        val octo = client()
+        val id = OctoIds.playlistId(playlistId)
+        val places = playlistEntryPlaces(octo.playlist(id).entry.map { it.id }, entries)
+        if (places.isEmpty()) return
+        octo.updatePlaylist(id, songIndexesToRemove = places.sortedDescending())
     }
 
     suspend fun lyrics(songId: String): List<OctoStructuredLyrics> = client().lyricsBySongId(songId)

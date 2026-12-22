@@ -2981,12 +2981,12 @@ class YouTubeRepository(
         playlistId: String,
         setVideoId: String,
         videoId: String,
-    ): Result<Unit> = editPlaylistMembership(playlistId) { octoResult { octo.removeFromPlaylist(playlistId, listOf(setVideoId)) } }
+    ): Result<Unit> = editPlaylistMembership(playlistId) { octoResult { octo.removeFromPlaylist(playlistId, listOf(setVideoId to videoId)) } }
 
     suspend fun removePlaylistSongs(
         playlistId: String,
         songs: List<Pair<String, String>>,
-    ): Result<Unit> = editPlaylistMembership(playlistId) { octoResult { octo.removeFromPlaylist(playlistId, songs.map { it.first }) } }
+    ): Result<Unit> = editPlaylistMembership(playlistId) { octoResult { octo.removeFromPlaylist(playlistId, songs) } }
 
     private suspend fun editPlaylistMembership(
         playlistId: String,
