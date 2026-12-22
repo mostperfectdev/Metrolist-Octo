@@ -6,10 +6,11 @@
 package com.metrolist.android.playback
 
 import com.metrolist.shared.cast.CastState
+import kotlinx.coroutines.flow.StateFlow
 
 /** The speaker being cast to, for code that must control it in place of this phone's player. */
-internal interface CastControls {
-    val state: CastState
+interface CastControls {
+    val state: StateFlow<CastState>
 
     fun setPlaying(playing: Boolean)
 
