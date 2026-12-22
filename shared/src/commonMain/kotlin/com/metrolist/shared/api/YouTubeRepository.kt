@@ -2981,7 +2981,7 @@ class YouTubeRepository(
         playlistId: String,
         setVideoId: String,
         videoId: String,
-    ): Result<Unit> = editPlaylistMembership(playlistId) { octoResult { octo.removeFromPlaylist(playlistId, listOf(setVideoId to videoId)) } }
+    ): Result<Unit> = removePlaylistSongs(playlistId, listOf(setVideoId to videoId))
 
     suspend fun removePlaylistSongs(
         playlistId: String,
