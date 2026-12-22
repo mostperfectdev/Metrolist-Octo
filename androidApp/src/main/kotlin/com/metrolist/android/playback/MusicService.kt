@@ -787,10 +787,7 @@ class MusicService :
                 musicPlayer = player,
                 repeatMode = _repeatMode,
                 shuffleModeEnabled = _shuffleModeEnabled,
-                remotePlaybackState = castManager.state,
-                onRemotePlaybackChange = ::setCastPlayback,
-                onRemoteStop = ::stopCastPlayback,
-                onRemoteSeek = ::seekCastTo,
+                cast = castControls,
                 onLocalSeek = ::updatePendingRestorePosition,
                 remoteOutput = remoteOutputs.state,
                 onRemoteVolumeChange = remoteOutputs::setVolume,
@@ -856,7 +853,7 @@ class MusicService :
                                 queue.copy(hasQueueContinuation = page?.hasMore == true)
                             },
                         pausePlayback = { media3Player?.pause() },
-                        hasRemotePlaybackRoute = { castManager.state.value.isConnected || AndroidDeviceConnect.manager.remote.isFollowing },
+                        hasRemotePlaybackRoute = { playsElsewhere },
                         isFadeOutEnabled = { sleepTimerController.state.value.fadeOut },
                     ) {
                         transitions.cancelAndroidCrossfade()
@@ -1039,7 +1036,7 @@ class MusicService :
                 carConnected.value = type == CAR_CONNECTION_NATIVE || type == CAR_CONNECTION_PROJECTION
                 if (disconnectState.onConnectionTypeChanged(
                         type,
-                        isRemotePlayback = castManager.state.value.isConnected || AndroidDeviceConnect.manager.remote.isFollowing,
+                        isRemotePlayback = playsElsewhere,
                     )
                 ) {
                     automotivePlaybackRequestGate.cancelPendingRequests()
@@ -1109,11 +1106,12 @@ class MusicService :
             }
         }
 
+    /** Whether a speaker this phone casts to, or a device or speaker it follows through Connect, plays the music. */
+    private val playsElsewhere: Boolean
+        get() = castManager.state.value.isConnected || AndroidDeviceConnect.manager.remote.isFollowing
+
     private fun handleDeviceVolumeChanged(muted: Boolean) {
-        fun ownsLocalPlayback() =
-            !castManager.state.value.isConnected &&
-                !AndroidDeviceConnect.manager.remote.isFollowing &&
-                !AndroidListenTogetherManager.isGuestPlaybackLocked
+        fun ownsLocalPlayback() = !playsElsewhere && !AndroidListenTogetherManager.isGuestPlaybackLocked
 
         pauseOnMute.onVolumeChanged(
             muted = muted,
@@ -1552,7 +1550,7 @@ class MusicService :
 
     private val castControls =
         object : CastControls {
-            override val state: CastState get() = castManager.state.value
+            override val state: StateFlow<CastState> get() = castManager.state
 
             override fun setPlaying(playing: Boolean) = setCastPlayback(playing)
 
@@ -1858,7 +1856,7 @@ class MusicService :
                 player.currentPosition,
                 isActive = {
                     player.wantsPlayback && !player.playbackTransitionPending.value && !transitions.isCrossfading &&
-                        !castManager.state.value.isConnected && !AndroidDeviceConnect.manager.remote.isFollowing
+                        !playsElsewhere
                 },
             ) { resource ->
                 val song = player.currentSong.value ?: return@observe false
@@ -1867,8 +1865,7 @@ class MusicService :
                 val isCurrent = {
                     player.currentPlaybackInstanceId == instance && player.latestQueuePlaybackRequestId == request &&
                         player.currentPlaybackResource.value === resource && !player.playbackTransitionPending.value &&
-                        !transitions.isCrossfading && !castManager.state.value.isConnected &&
-                        !AndroidDeviceConnect.manager.remote.isFollowing
+                        !transitions.isCrossfading && !playsElsewhere
                 }
                 TokenlessStreamRenewal.renew(
                     resource,

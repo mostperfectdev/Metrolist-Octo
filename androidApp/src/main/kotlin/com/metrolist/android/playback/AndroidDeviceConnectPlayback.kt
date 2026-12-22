@@ -91,7 +91,7 @@ internal class AndroidDeviceConnectPlayback(
                 pendingExplicitRadioRequest = true
             }
 
-            override val canStartDefaultPlayback: Boolean get() = cast.state.status == CastConnectionStatus.DISCONNECTED
+            override val canStartDefaultPlayback: Boolean get() = cast.state.value.status == CastConnectionStatus.DISCONNECTED
 
             override suspend fun snapshot(): DcLocalPlaybackState =
                 withContext(Dispatchers.Main.immediate) {
@@ -128,7 +128,11 @@ internal class AndroidDeviceConnectPlayback(
                                 repeatMode.value == Player.REPEAT_MODE_OFF && PlaybackNetworkStateStore.current.connected &&
                                 player.currentSong.value != null,
                         scrobbleSession = scrobbleManager.session(),
-                    ).let { local -> cast.state.takeIf { it.isConnected }?.let { local.playedBy(it) } ?: local }
+                    ).let { local ->
+                        cast.state.value
+                            .takeIf { it.isConnected }
+                            ?.let { local.playedBy(it) } ?: local
+                    }
                 }
 
             override suspend fun apply(
@@ -151,7 +155,7 @@ internal class AndroidDeviceConnectPlayback(
                         appliedTrackRevision = appliedSyncTrackRevision,
                         targetLoaded = syncTargetLoaded,
                     )
-                val casting = cast.state.isConnected
+                val casting = cast.state.value.isConnected
                 if (trackChanged && !casting) syncTargetLoaded = false
                 val startedAt = SystemClock.elapsedRealtime()
 
@@ -348,7 +352,7 @@ internal class AndroidDeviceConnectPlayback(
             override suspend fun setPlaying(playing: Boolean) =
                 withContext(Dispatchers.Main.immediate) {
                     if (playbackReleased) return@withContext
-                    if (cast.state.isConnected) {
+                    if (cast.state.value.isConnected) {
                         cast.setPlaying(playing)
                     } else {
                         if (playing && syncTargetLoaded) player.resume() else player.pause()
@@ -363,7 +367,7 @@ internal class AndroidDeviceConnectPlayback(
             override suspend fun seekTo(positionMs: Long) =
                 withContext(Dispatchers.Main.immediate) {
                     if (playbackReleased) return@withContext
-                    if (cast.state.isConnected) {
+                    if (cast.state.value.isConnected) {
                         cast.seekTo(positionMs)
                     } else {
                         player.seekTo(positionMs, PlaybackSeekSource("device_connect"))
@@ -373,7 +377,7 @@ internal class AndroidDeviceConnectPlayback(
             override suspend fun setVolume(volume: Float) =
                 withContext(Dispatchers.Main.immediate) {
                     if (playbackReleased) return@withContext
-                    if (cast.state.isConnected) cast.setVolume(volume) else player.setVolume(volume)
+                    if (cast.state.value.isConnected) cast.setVolume(volume) else player.setVolume(volume)
                 }
 
             override suspend fun setSpeed(speed: Float) =
@@ -432,8 +436,8 @@ internal class AndroidDeviceConnectPlayback(
                 castAutoplay = desired.playing,
             )
         } else {
-            if (abs(cast.state.positionMs - positionMs) > CAST_POSITION_TOLERANCE_MS) cast.seekTo(positionMs)
-            if (desired.playing != cast.state.isPlaying) cast.setPlaying(desired.playing)
+            if (abs(cast.state.value.positionMs - positionMs) > CAST_POSITION_TOLERANCE_MS) cast.seekTo(positionMs)
+            if (desired.playing != cast.state.value.isPlaying) cast.setPlaying(desired.playing)
         }
     }
 
