@@ -64,6 +64,7 @@ import com.metrolist.android.App
 import com.metrolist.android.MainActivity
 import com.metrolist.android.R
 import com.metrolist.android.cast.AndroidMdnsCastDiscovery
+import com.metrolist.android.cast.RemoteOutputs
 import com.metrolist.android.cast.SystemSpeakerRoutes
 import com.metrolist.android.cast.SystemSpeakerRouting
 import com.metrolist.android.constants.MediaSessionConstants
@@ -410,6 +411,7 @@ class MusicService :
     lateinit var player: AndroidPlaybackPlayer
         private set
     lateinit var castManager: JvmCastManager
+    private lateinit var remoteOutputs: RemoteOutputs
     private var systemSpeakerRouting: SystemSpeakerRouting? = null
 
     // The in-app picker and Android's output switcher each need discovery while open.
@@ -708,6 +710,7 @@ class MusicService :
                 localAddresses = ::castNetworkAddresses,
                 appVersion = BuildConfig.APP_VERSION,
             )
+        remoteOutputs = RemoteOutputs(serviceScope, castManager.state, ::setCastVolume)
         player =
             ExoPlaybackPlayer(
                 this,
@@ -785,7 +788,8 @@ class MusicService :
                 onRemoteStop = ::stopCastPlayback,
                 onRemoteSeek = ::seekCastTo,
                 onLocalSeek = ::updatePendingRestorePosition,
-                onRemoteVolumeChange = ::setCastVolume,
+                remoteOutput = remoteOutputs.state,
+                onRemoteVolumeChange = remoteOutputs::setVolume,
                 onQueueChanged = ::synchronizeMediaSessionQueue,
                 onLocalQueueEdit = { previousEntries, positionMs ->
                     AndroidDeviceConnect.manager.remote.localQueueEdited(previousEntries, player.queueSnapshot(), positionMs)
@@ -835,6 +839,7 @@ class MusicService :
                 onSave = ::savePlaybackState,
                 onQueueCleared = ::clearPersistedPlaybackState,
                 onDiscordUpdate = ::syncDiscordState,
+                onFollowedVolume = remoteOutputs::onFollowedVolume,
             )
         sleepTimerController =
             SleepTimerController(
@@ -1235,7 +1240,7 @@ class MusicService :
 
     private fun observeSystemSpeakerRoutes() {
         systemSpeakerRouting =
-            SystemSpeakerRouting(this, serviceScope, castManager, ::castTo, ::disconnectCast, ::setCastVolume, player.volume)
+            SystemSpeakerRouting(this, serviceScope, castManager, ::castTo, ::disconnectCast, remoteOutputs)
         serviceScope.launch {
             SystemSpeakerRoutes.scanning.collect { scanning ->
                 systemCastDiscovery = scanning

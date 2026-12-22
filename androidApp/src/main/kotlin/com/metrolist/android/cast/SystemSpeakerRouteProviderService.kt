@@ -32,7 +32,8 @@ private const val ROUTE_VOLUME_MAX = 100
 internal data class SystemSpeaker(
     val routeId: String,
     val name: String,
-    val isGroup: Boolean,
+    /** One of [MediaRouter.RouteInfo]'s device types, which decides the icon Android shows. */
+    val deviceType: Int,
     /** The speaker's volume from 0 to 1 while it plays, so Android's volume keys and slider reach it; null otherwise. */
     val volume: Float? = null,
 )
@@ -139,13 +140,8 @@ private class SystemSpeakerRouteProvider(
                         MediaRouteDescriptor
                             .Builder(speaker.routeId, speaker.name)
                             .addControlFilter(filter)
-                            .setDeviceType(
-                                if (speaker.isGroup) {
-                                    MediaRouter.RouteInfo.DEVICE_TYPE_GROUP
-                                } else {
-                                    MediaRouter.RouteInfo.DEVICE_TYPE_REMOTE_SPEAKER
-                                },
-                            ).setPlaybackType(MediaRouter.RouteInfo.PLAYBACK_TYPE_REMOTE)
+                            .setDeviceType(speaker.deviceType)
+                            .setPlaybackType(MediaRouter.RouteInfo.PLAYBACK_TYPE_REMOTE)
                             .setVolumeHandling(
                                 if (speaker.volume == null) {
                                     MediaRouter.RouteInfo.PLAYBACK_VOLUME_FIXED
@@ -181,7 +177,7 @@ private class SystemSpeakerRouteProvider(
 
         override fun onUnselect(reason: Int) = SystemSpeakerRoutes.release(routeId)
 
-        // While a speaker plays, Android sends its volume keys and slider to the selected route, not the media session.
+        // The output switcher's slider arrives here; the volume keys go to the media session.
         override fun onSetVolume(volume: Int) = SystemSpeakerRoutes.setVolume(routeId, volume.toFloat() / ROUTE_VOLUME_MAX)
 
         override fun onUpdateVolume(delta: Int) {

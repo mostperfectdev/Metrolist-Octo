@@ -58,6 +58,7 @@ internal class AndroidDeviceConnectPlayback(
     private val onSave: () -> Unit,
     private val onQueueCleared: () -> Unit,
     private val onDiscordUpdate: () -> Unit,
+    private val onFollowedVolume: (Float?) -> Unit,
 ) {
     var playbackReleased = false
         private set
@@ -320,6 +321,8 @@ internal class AndroidDeviceConnectPlayback(
                 }
                 controllerPlayback = playback
                 player.setControllerPlayback(playback)
+                // Until the target answers, this is still the volume of whatever played before.
+                onFollowedVolume(playback?.volume?.takeUnless { provisional })
                 if (clearsQueue) onQueueCleared()
                 if (playback == null && wasController) queue.rearmAutoLoadMore()
                 if (playback !=

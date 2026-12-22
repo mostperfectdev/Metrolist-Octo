@@ -16,16 +16,14 @@ import com.metrolist.android.deviceconnect.AndroidDeviceConnect
 import com.metrolist.shared.cast.CastConnectionStatus
 import com.metrolist.shared.cast.CastDevice
 import com.metrolist.shared.cast.JvmCastManager
-import com.metrolist.shared.deviceconnect.DcPlaybackAction
-import com.metrolist.shared.deviceconnect.DcPlaybackCommand
 import com.metrolist.shared.musicassistant.MusicAssistant
-import com.metrolist.shared.musicassistant.isMusicAssistantPeer
 import com.metrolist.shared.musicassistant.isMusicAssistantRoom
 import com.metrolist.shared.musicassistant.musicAssistantPeerId
+import com.metrolist.shared.octo.connect.OctoConnectDevice
+import com.metrolist.shared.octo.connect.octoConnectPeerId
 import com.metrolist.shared.settings.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -33,14 +31,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 
-private const val CAST_ROUTE_PREFIX = "cast:"
-
 // How long a switch between a Music Assistant speaker and a directly cast speaker waits for the first one to let go.
 private val HANDOFF_RELEASE_TIMEOUT = 15.seconds
 
 /**
- * Lists Music Assistant speakers and the speakers found on this network in Android's output switcher, hands playback
- * to the one picked there as the in-app picker does, and marks the speaker playing as selected.
+ * Lists Music Assistant speakers, the person's other Octo devices and the speakers found on this network in Android's
+ * output switcher, hands playback to the one picked there as the in-app picker does, and marks the one playing as
+ * selected.
  */
 internal class SystemSpeakerRouting(
     context: Context,
@@ -48,9 +45,7 @@ internal class SystemSpeakerRouting(
     private val castManager: JvmCastManager,
     private val castTo: (CastDevice) -> Unit,
     private val disconnectCast: () -> Unit,
-    private val setCastVolume: (Float) -> Unit,
-    // The player shows the followed speaker's volume while a Music Assistant speaker plays.
-    private val speakerVolume: StateFlow<Float>,
+    private val outputs: RemoteOutputs,
 ) : SystemSpeakerRoutes.Handler {
     private val deviceConnect = AndroidDeviceConnect.manager
     private val router = MediaRouter.getInstance(context)
@@ -94,21 +89,18 @@ internal class SystemSpeakerRouting(
                 val castDevices =
                     (listOfNotNull(active) + devices.filter { castEnabled && !it.isMusicAssistantRoom(allSpeakers) })
                         .distinctBy { it.id }
-                speakers.map { SystemSpeaker(musicAssistantPeerId(it.id), it.name, it.isGroup) } +
-                    castDevices.map { SystemSpeaker(castRouteId(it), it.name, isGroup = " + " in it.name) }
-            }.combine(
-                combine(castManager.state, deviceConnect.remote.state, speakerVolume, ::Triple),
-            ) { speakers, (castState, _, followedVolume) ->
-                val activeId = activeRouteId()
-                val volume = if (activeId != null && isMusicAssistantPeer(activeId)) followedVolume else castState.volume
-                speakers.map { if (it.routeId == activeId) it.copy(volume = volume) else it }
+                speakers.map { SystemSpeaker(musicAssistantPeerId(it.id), it.name, speakerType(it.isGroup)) } +
+                    deviceState.octoDevices.map { SystemSpeaker(octoConnectPeerId(it.deviceId), it.name, it.routeDeviceType) } +
+                    castDevices.map { SystemSpeaker(castRouteId(it), it.name, speakerType(isGroup = " + " in it.name)) }
+            }.combine(outputs.state) { speakers, output ->
+                speakers.map { if (it.routeId == output?.routeId) it.copy(volume = output.volume) else it }
             }.distinctUntilChanged()
                 .collect(SystemSpeakerRoutes::publish)
         }
         scope.launch {
             // An error ends a handoff the output switcher started, so the phone shows as selected again.
             combine(castManager.state, deviceConnect.remote.state) { castState, syncState ->
-                Triple(activeRouteId(), castState.error, syncState.error)
+                Triple(outputs.current?.routeId, castState.error, syncState.error)
             }.distinctUntilChanged()
                 .collect { (routeId, _, _) ->
                     SystemSpeakerRoutes.follow(routeId)
@@ -125,11 +117,11 @@ internal class SystemSpeakerRouting(
     }
 
     override fun select(routeId: String) {
-        if (activeRouteId() == routeId) return
+        if (outputs.current?.routeId == routeId) return
         handoffJob?.cancel()
         handoffJob =
             scope.launch {
-                if (isMusicAssistantPeer(routeId)) {
+                if (!isCastRoute(routeId)) {
                     if (castManager.state.value.status != CastConnectionStatus.DISCONNECTED) {
                         disconnectCast()
                         withTimeoutOrNull(HANDOFF_RELEASE_TIMEOUT) {
@@ -151,12 +143,12 @@ internal class SystemSpeakerRouting(
     }
 
     override fun release(routeId: String) {
-        if (activeRouteId() != routeId) return
+        if (outputs.current?.routeId != routeId) return
         handoffJob?.cancel()
-        if (isMusicAssistantPeer(routeId)) {
-            deviceConnect.remote.transferTo(deviceConnect.state.value.localDeviceId)
-        } else {
+        if (isCastRoute(routeId)) {
             disconnectCast()
+        } else {
+            deviceConnect.remote.transferTo(deviceConnect.state.value.localDeviceId)
         }
     }
 
@@ -164,12 +156,7 @@ internal class SystemSpeakerRouting(
         routeId: String,
         volume: Float,
     ) {
-        if (activeRouteId() != routeId) return
-        if (isMusicAssistantPeer(routeId)) {
-            AndroidDeviceConnect.intercept(DcPlaybackCommand(DcPlaybackAction.VOLUME, volume = volume))
-        } else {
-            setCastVolume(volume)
-        }
+        if (outputs.current?.routeId == routeId) outputs.setVolume(volume)
     }
 
     private fun castDevice(routeId: String): CastDevice? {
@@ -177,25 +164,27 @@ internal class SystemSpeakerRouting(
         return (listOfNotNull(state.device) + castManager.devices.value).firstOrNull { castRouteId(it) == routeId }
     }
 
-    private fun activeRouteId(): String? {
-        val castState = castManager.state.value
-        castState.device?.takeIf { castState.status != CastConnectionStatus.DISCONNECTED }?.let { return castRouteId(it) }
-        val syncState = deviceConnect.remote.state.value
-        return syncState.targetId?.takeIf { syncState.sessionId != null && isMusicAssistantPeer(it) }
-    }
-
     private fun syncSelection() {
-        val routeId = activeRouteId()
-        val selected = router.selectedRoute
-        if (selected.speakerRouteId() == routeId) return
-        if (routeId == null) {
+        val routeId = outputs.current?.routeId
+        val selected = router.selectedRoute.speakerRouteId()
+        if (selected == routeId) return
+        val route = routeId?.let { id -> router.routes.firstOrNull { it.speakerRouteId() == id } }
+        if (route != null) {
+            router.selectRoute(route)
+        } else if (selected != null) {
             router.unselect(MediaRouter.UNSELECT_REASON_STOPPED)
-        } else {
-            router.routes.firstOrNull { it.speakerRouteId() == routeId }?.let(router::selectRoute)
         }
     }
 
     private fun MediaRouter.RouteInfo.speakerRouteId(): String? = extras?.getString(SYSTEM_SPEAKER_ROUTE_ID)
-
-    private fun castRouteId(device: CastDevice): String = CAST_ROUTE_PREFIX + device.id
 }
+
+private fun speakerType(isGroup: Boolean): Int =
+    if (isGroup) MediaRouter.RouteInfo.DEVICE_TYPE_GROUP else MediaRouter.RouteInfo.DEVICE_TYPE_REMOTE_SPEAKER
+
+private val OctoConnectDevice.routeDeviceType: Int
+    get() =
+        when (platform) {
+            "android", "ios" -> MediaRouter.RouteInfo.DEVICE_TYPE_SMARTPHONE
+            else -> MediaRouter.RouteInfo.DEVICE_TYPE_COMPUTER
+        }
