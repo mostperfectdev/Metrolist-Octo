@@ -767,7 +767,13 @@ class JvmCastManager(
                                 }
                                 disconnectLocked(
                                     stopRemote = false,
-                                    finalState = lastState.afterDisconnect(CastError.PLAYBACK_FAILED),
+                                    finalState =
+                                        if (playback.takenOver) {
+                                            // The listener moved on to another app, so the music must not resume here.
+                                            lastState.copy(isPlaying = false).afterDisconnect(CastError.TAKEN_OVER)
+                                        } else {
+                                            lastState.afterDisconnect(CastError.PLAYBACK_FAILED)
+                                        },
                                 )
                             }
                         }

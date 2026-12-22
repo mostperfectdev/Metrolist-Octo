@@ -114,6 +114,9 @@ internal class DlnaSession(
     private val seekGeneration = AtomicLong(0L)
 
     private var restartPending = false
+    private val takeover = DlnaTakeoverDetector()
+
+    @Volatile private var takenOver = false
 
     @Volatile private var pendingStartSeekMs: Long? = null
 
@@ -163,6 +166,7 @@ internal class DlnaSession(
             } else {
                 descriptor = fetchDlnaDescriptor(descriptorLocation)
             }
+            takeover.onLoad(mediaUrl)
             lastPoll = null
             lastVolumePoll = null
             lastPlayingPositionMs = null
@@ -475,6 +479,14 @@ internal class DlnaSession(
             if (pollGeneration != mediaGeneration || pollSeekGeneration != seekGeneration.get()) return@synchronized
             val current = _state.value
             val transportState = transport.text("CurrentTransportState")
+            val trackUri = position.text("TrackURI")
+            if (takeover.isForeign(trackUri, transportState, descriptor.isSonos)) {
+                if (takeover.isTakenOver) {
+                    takenOver = true
+                    close()
+                }
+                return@synchronized
+            }
             val transportStatus = transport.text("CurrentTransportStatus")
             val reportedPositionMs = position.text("RelTime")?.let(::parseDlnaTime)
             val externalStartSeekMs =
@@ -495,7 +507,6 @@ internal class DlnaSession(
                     else -> reportedPositionMs ?: current.positionMs
                 }
             val durationMs = dlnaTrackDurationMs(mediaDurationMs, current.durationMs, position.text("TrackDuration"), descriptor.isSamsung)
-            val trackUri = position.text("TrackURI")
             val transportOk = transportStatus.equals("OK", ignoreCase = true)
             val volume =
                 if (lastVolumePoll?.elapsedNow()?.inWholeMilliseconds?.let { it >= VOLUME_POLL_INTERVAL_MS } != false) {
@@ -631,7 +642,7 @@ internal class DlnaSession(
             }
         handoffSeekJob?.cancel()
         jobToCancel?.cancel()
-        _state.value = CastSessionState(mediaGeneration = mediaGeneration)
+        _state.value = CastSessionState(mediaGeneration = mediaGeneration, takenOver = takenOver)
     }
 }
 

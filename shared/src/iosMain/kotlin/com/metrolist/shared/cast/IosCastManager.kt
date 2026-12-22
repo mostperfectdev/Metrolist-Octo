@@ -423,7 +423,7 @@ internal class IosCastManager(
                         return@collect
                     }
                     if (!receiver.connected) {
-                        fail(CastError.PLAYBACK_FAILED, expectedReservation)
+                        fail(if (receiver.takenOver) CastError.TAKEN_OVER else CastError.PLAYBACK_FAILED, expectedReservation)
                     } else {
                         mutableState.value =
                             state.value.copy(
