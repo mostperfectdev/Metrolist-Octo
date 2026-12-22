@@ -217,6 +217,7 @@ interface AndroidPlaybackPlayer {
         positionMs: Long = 0L,
         resumePlayback: Boolean = true,
         backward: Boolean = false,
+        castAutoplay: Boolean? = null,
     )
 
     fun toggleShuffle(preserveHistory: Boolean = true): Boolean

@@ -1707,11 +1707,12 @@ class ExoPlaybackPlayer(
         positionMs: Long,
         resumePlayback: Boolean,
         backward: Boolean,
+        castAutoplay: Boolean?,
     ) {
-        if (resumePlayback && wantsPlayback && positionMs == 0L && index == queue.currentIndex.value + 1) {
+        if (castAutoplay == null && resumePlayback && wantsPlayback && positionMs == 0L && index == queue.currentIndex.value + 1) {
             skipToNext(resumePlayback = resumePlayback, backward = backward)
         } else {
-            request(queue.skipTo(index), positionMs, resumePlayback, backward)
+            request(queue.skipTo(index), positionMs, resumePlayback, backward, castAutoplay)
         }
     }
 
