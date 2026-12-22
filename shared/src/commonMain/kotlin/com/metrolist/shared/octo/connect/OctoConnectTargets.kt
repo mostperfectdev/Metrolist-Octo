@@ -284,12 +284,18 @@ class OctoConnectTargets(
         ) {
             val current = canonical ?: return error(DcSyncError.UNAVAILABLE)
             val reported = device ?: return error(DcSyncError.UNAVAILABLE)
-            if (queueRevision != current.queueRevision && command.action in INDEXED_ACTIONS) {
+            // Until the device reports the queue handed to it, its last report is of another queue: the device would take
+            // an edit made against that one for a stale one.
+            val unreported = handingOver != null
+            if ((command.action in INDEXED_ACTIONS && queueRevision != current.queueRevision) ||
+                (command.action in QUEUE_EDITS && unreported)
+            ) {
                 error(DcSyncError.STALE_QUEUE)
                 return sendState()
             }
-            val offset = reported.queueWindowOffset
             val items = current.playback.queue.displayedItems
+            val deviceIndices = if (unreported) items.indices.toList() else reported.shownQueueIndices()
+            if (command.action in INDEXED_ACTIONS && deviceIndices.size != items.size) return error(DcSyncError.STALE_QUEUE)
             val actions: List<JsonObject> =
                 when (command.action) {
                     DcPlaybackAction.PLAY -> {
@@ -337,7 +343,7 @@ class OctoConnectTargets(
                         buildList {
                             add(
                                 action("jumpTo") {
-                                    put("index", offset + command.index)
+                                    put("index", deviceIndices[command.index])
                                     put("trackId", song.id)
                                 },
                             )
@@ -362,7 +368,7 @@ class OctoConnectTargets(
                         // Removing from the end first keeps the other indices pointing at the same songs.
                         indices.sortedDescending().map { index ->
                             action("removeQueueItem") {
-                                put("index", offset + index)
+                                put("index", deviceIndices[index])
                                 put("trackId", items[index].id)
                                 put("expectedQueueRevision", reported.queueRevision)
                             }
@@ -373,8 +379,8 @@ class OctoConnectTargets(
                         if (command.index !in items.indices || command.toIndex !in items.indices) return error(DcSyncError.INVALID_MESSAGE)
                         listOf(
                             action("moveQueueItem") {
-                                put("fromIndex", offset + command.index)
-                                put("toIndex", offset + command.toIndex)
+                                put("fromIndex", deviceIndices[command.index])
+                                put("toIndex", deviceIndices[command.toIndex])
                                 put("expectedQueueRevision", reported.queueRevision)
                             },
                         )
@@ -576,8 +582,20 @@ class OctoConnectTargets(
 
         // How long a hand-over waits for the device to report the song it was asked to play.
         const val HAND_OVER_WAIT_MS = 15_000L
-        val INDEXED_ACTIONS = setOf(DcPlaybackAction.SELECT, DcPlaybackAction.REMOVE, DcPlaybackAction.MOVE)
+        val QUEUE_EDITS = setOf(DcPlaybackAction.REMOVE, DcPlaybackAction.MOVE)
+        val INDEXED_ACTIONS = QUEUE_EDITS + DcPlaybackAction.SELECT
     }
+}
+
+/** Where each song [OctoConnectTargets] shows of the device's queue is in that whole queue. */
+private fun OctoConnectDevice.shownQueueIndices(): List<Int> {
+    // Songs only that device holds are left out of the queue shown here.
+    val local = localTrackOffsets.orEmpty().toSet()
+    return queueTrackIds
+        .orEmpty()
+        .indices
+        .filterNot { it in local }
+        .map { queueWindowOffset + it }
 }
 
 private fun action(
