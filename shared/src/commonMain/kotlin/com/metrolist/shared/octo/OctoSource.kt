@@ -936,6 +936,29 @@ class OctoSource(
         octo.updatePlaylist(id, songIndexesToRemove = places.sortedDescending())
     }
 
+    /** Moves the song of an entry token to before the one of [successor], or to the end. */
+    suspend fun moveInPlaylist(
+        playlistId: String,
+        entry: String,
+        successor: String?,
+    ) {
+        val octo = client()
+        val id = OctoIds.playlistId(playlistId)
+        val playlist = octo.playlist(id)
+        val songIds = playlist.entry.map { it.id }
+
+        fun placeOf(token: String): Int =
+            playlistEntryPlaces(songIds, listOf(token to "")).singleOrNull()
+                ?: throw OctoException(70, "The song is no longer in the playlist")
+
+        val from = placeOf(entry)
+        val to = successor?.let(::placeOf) ?: songIds.size
+        val moved = songIds.toMutableList()
+        moved.add(if (to > from) to - 1 else to, moved.removeAt(from))
+        if (moved == songIds) return
+        octo.replacePlaylistSongs(id, moved, ifChangedAt = playlist.changed.takeIf { octo.supports(OCTO_PLAYLIST_SONGS) })
+    }
+
     suspend fun lyrics(songId: String): List<OctoStructuredLyrics> = client().lyricsBySongId(songId)
 
     /** Whether the server takes imports of its own (octoImports). */

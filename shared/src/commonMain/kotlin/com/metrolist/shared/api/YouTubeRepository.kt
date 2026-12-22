@@ -2975,7 +2975,7 @@ class YouTubeRepository(
         playlistId: String,
         setVideoId: String,
         successorSetVideoId: String?,
-    ): Result<Unit> = Result.failure(UnsupportedOperationException("Subsonic playlists cannot move a single song"))
+    ): Result<Unit> = editPlaylistMembership(playlistId) { octoResult { octo.moveInPlaylist(playlistId, setVideoId, successorSetVideoId) } }
 
     suspend fun removePlaylistSong(
         playlistId: String,

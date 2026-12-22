@@ -59,6 +59,7 @@ const val OCTO_SONG_FIX = "octoSongFix"
 const val OCTO_RADIO_FOLLOW_UP = "octoRadioFollowUp"
 const val OCTO_TRANSCODE_OFFSET = "transcodeOffset"
 const val OCTO_CONNECT = "octoConnect"
+const val OCTO_PLAYLIST_SONGS = "octoPlaylistSongs"
 
 // The radio follow-up waits for Octo to finish the mix, so it may take far longer than an ordinary call.
 private const val RADIO_FOLLOW_UP_TIMEOUT_MS = 45_000L
@@ -737,6 +738,31 @@ class OctoClient(
     ): OctoPlaylist? =
         call("createPlaylist", listOf("name" to name) + songIds.map { "songId" to it })["playlist"]
             ?.let { json.decodeFromJsonElement(OctoPlaylist.serializer(), it) }
+
+    /**
+     * Makes a playlist's songs exactly [songIds], in this order. With [ifChangedAt], the time the server gave for the
+     * list they were read from, a server listing octoPlaylistSongs refuses when the playlist has changed since.
+     */
+    suspend fun replacePlaylistSongs(
+        id: String,
+        songIds: List<String>,
+        ifChangedAt: String?,
+    ) {
+        // The playlist's id goes in the form with its songs, so a server that reads no form cannot take this for an
+        // order to empty it.
+        call(
+            "createPlaylist",
+            form =
+                buildList {
+                    add("playlistId" to id)
+                    ifChangedAt?.let {
+                        add("octoIfStamp" to it)
+                        add("octoOwnIds" to "1")
+                    }
+                    songIds.forEach { add("songId" to it) }
+                },
+        )
+    }
 
     suspend fun updatePlaylist(
         id: String,
