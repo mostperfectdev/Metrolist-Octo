@@ -151,17 +151,13 @@ object OctoSongFix {
     private val mutableFixed = MutableSharedFlow<OctoSongFixed>(extraBufferCapacity = 8)
     private val followers = MutableStateFlow<Map<String, Job>>(emptyMap())
     private var loader: Job? = null
-    private var supported: Pair<OctoClient, Boolean>? = null
 
     val sheet: StateFlow<OctoSongFixSheet?> = mutableSheet.asStateFlow()
     val notices: SharedFlow<OctoSongFixNotice> = mutableNotices.asSharedFlow()
     val fixed: SharedFlow<OctoSongFixed> = mutableFixed.asSharedFlow()
 
-    /** Whether the server offers Fix this song, read once for each server. */
-    suspend fun isSupported(octo: OctoClient): Boolean {
-        supported?.let { (client, value) -> if (client === octo) return value }
-        return (OCTO_SONG_FIX in octo.extensions().map { it.name }).also { supported = octo to it }
-    }
+    /** Whether the server offers Fix this song. */
+    suspend fun isSupported(octo: OctoClient): Boolean = octo.supports(OCTO_SONG_FIX)
 
     /** Only library songs: one Octo found online has no file of its own to replace. */
     fun offers(song: SongItem): Boolean = !song.isOnline && !song.isLocal && song.podcastId == null
