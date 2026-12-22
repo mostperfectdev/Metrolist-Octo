@@ -23,16 +23,9 @@ import com.metrolist.shared.octo.connect.OctoConnectDevice
 import com.metrolist.shared.octo.connect.octoConnectPeerId
 import com.metrolist.shared.settings.Settings
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.time.Duration.Companion.seconds
-
-// How long a switch between a Music Assistant speaker and a directly cast speaker waits for the first one to let go.
-private val HANDOFF_RELEASE_TIMEOUT = 15.seconds
 
 /**
  * Lists Music Assistant speakers, the person's other Octo devices and the speakers found on this network in Android's
@@ -43,9 +36,8 @@ internal class SystemSpeakerRouting(
     context: Context,
     private val scope: CoroutineScope,
     private val castManager: JvmCastManager,
-    private val castTo: (CastDevice) -> Unit,
-    private val disconnectCast: () -> Unit,
     private val outputs: RemoteOutputs,
+    private val switcher: OutputSwitcher,
 ) : SystemSpeakerRoutes.Handler {
     private val deviceConnect = AndroidDeviceConnect.manager
     private val router = MediaRouter.getInstance(context)
@@ -56,7 +48,6 @@ internal class SystemSpeakerRouting(
                 route: MediaRouter.RouteInfo,
             ) = syncSelection()
         }
-    private var handoffJob: Job? = null
 
     init {
         router.routerParams =
@@ -98,19 +89,17 @@ internal class SystemSpeakerRouting(
                 .collect(SystemSpeakerRoutes::publish)
         }
         scope.launch {
-            // An error ends a handoff the output switcher started, so the phone shows as selected again.
-            combine(castManager.state, deviceConnect.remote.state) { castState, syncState ->
-                Triple(outputs.current?.routeId, castState.error, syncState.error)
-            }.distinctUntilChanged()
-                .collect { (routeId, _, _) ->
-                    SystemSpeakerRoutes.follow(routeId)
+            // Once a switch has ended, whether or not it worked, the output that really plays shows as selected.
+            combine(outputs.state, switcher.switching) { _, switching -> switching }
+                .collect { switching ->
+                    if (switching) return@collect
+                    SystemSpeakerRoutes.follow(outputs.current?.routeId)
                     syncSelection()
                 }
         }
     }
 
     fun release() {
-        handoffJob?.cancel()
         if (SystemSpeakerRoutes.handler === this) SystemSpeakerRoutes.handler = null
         SystemSpeakerRoutes.publish(emptyList())
         router.removeCallback(callback)
@@ -118,38 +107,11 @@ internal class SystemSpeakerRouting(
 
     override fun select(routeId: String) {
         if (outputs.current?.routeId == routeId) return
-        handoffJob?.cancel()
-        handoffJob =
-            scope.launch {
-                if (!isCastRoute(routeId)) {
-                    if (castManager.state.value.status != CastConnectionStatus.DISCONNECTED) {
-                        disconnectCast()
-                        withTimeoutOrNull(HANDOFF_RELEASE_TIMEOUT) {
-                            castManager.state.first { it.status == CastConnectionStatus.DISCONNECTED }
-                        } ?: return@launch
-                    }
-                    deviceConnect.remote.transferTo(routeId)
-                } else {
-                    val device = castDevice(routeId) ?: return@launch
-                    if (deviceConnect.remote.isActive) {
-                        deviceConnect.remote.transferTo(deviceConnect.state.value.localDeviceId)
-                        withTimeoutOrNull(HANDOFF_RELEASE_TIMEOUT) {
-                            deviceConnect.remote.state.first { it.sessionId == null }
-                        } ?: return@launch
-                    }
-                    castTo(device)
-                }
-            }
+        if (isCastRoute(routeId)) castDevice(routeId)?.let(switcher::switchTo) else switcher.switchTo(routeId)
     }
 
     override fun release(routeId: String) {
-        if (outputs.current?.routeId != routeId) return
-        handoffJob?.cancel()
-        if (isCastRoute(routeId)) {
-            disconnectCast()
-        } else {
-            deviceConnect.remote.transferTo(deviceConnect.state.value.localDeviceId)
-        }
+        if (outputs.current?.routeId == routeId) switcher.switchToPhone() else switcher.cancel()
     }
 
     override fun setVolume(

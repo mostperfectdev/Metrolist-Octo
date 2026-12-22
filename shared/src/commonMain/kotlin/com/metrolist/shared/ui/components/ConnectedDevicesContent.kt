@@ -104,6 +104,7 @@ fun ConnectedDevicesContent(
     syncState: DcSyncState = DcSyncState(),
     onEnableDeviceConnect: (() -> Unit)? = null,
     onTransferTo: (String) -> Unit = {},
+    canTransferWhileCasting: Boolean = false,
     permissionRequired: Boolean = false,
     onOpenIntegrations: (() -> Unit)? = null,
     closeButtonModifier: Modifier = Modifier,
@@ -168,6 +169,7 @@ fun ConnectedDevicesContent(
         activeCast == null && activePeer == null && activeSpeaker == null && activeOctoDevice == null && availableCast.isEmpty() &&
             availablePeers.isEmpty() && availableSpeakers.isEmpty() && availableOctoDevices.isEmpty()
     val connectingLabel = stringResource(Res.string.scrobble_connecting)
+    val canTransfer = castState.status != CastConnectionStatus.CONNECTING && (canTransferWhileCasting || !castState.isConnected)
     Column(
         modifier.fillMaxWidth().verticalScrollWithDrag(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -316,7 +318,7 @@ fun ConnectedDevicesContent(
                             MetrolistIcons.Outlined.Cast,
                             index,
                             count,
-                            enabled = !castState.isConnected && castState.status != CastConnectionStatus.CONNECTING,
+                            enabled = canTransfer,
                             onClick = { onTransferTo(musicAssistantPeerId(speaker.id)) },
                         )
                     }
@@ -338,7 +340,7 @@ fun ConnectedDevicesContent(
                             MetrolistIcons.Outlined.Devices,
                             index + availableSpeakers.size + availableCast.size,
                             count,
-                            enabled = !castState.isConnected && castState.status != CastConnectionStatus.CONNECTING,
+                            enabled = canTransfer,
                             onClick = { onTransferTo(peer.id) },
                         )
                     }
@@ -349,7 +351,7 @@ fun ConnectedDevicesContent(
                             MetrolistIcons.Outlined.Devices,
                             index + availableSpeakers.size + availableCast.size + availablePeers.size,
                             count,
-                            enabled = !castState.isConnected && castState.status != CastConnectionStatus.CONNECTING,
+                            enabled = canTransfer,
                             onClick = { onTransferTo(octoConnectPeerId(device.deviceId)) },
                         )
                     }

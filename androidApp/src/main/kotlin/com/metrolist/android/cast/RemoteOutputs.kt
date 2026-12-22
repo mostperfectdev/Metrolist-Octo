@@ -72,6 +72,8 @@ internal class RemoteOutputs(
             return RemoteOutput(routeId, volume?.let { requestedVolume.value?.takeIf { it.routeId == routeId }?.volume ?: it })
         }
 
+    val castStatus: CastConnectionStatus get() = castState.value.status
+
     val state: StateFlow<RemoteOutput?> =
         combine(castState, deviceConnect.state, deviceConnect.remote.state, followedVolume, requestedVolume) { _, _, _, _, _ -> current }
             .stateIn(scope, SharingStarted.Eagerly, current)

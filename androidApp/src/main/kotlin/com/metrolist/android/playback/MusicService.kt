@@ -64,6 +64,7 @@ import com.metrolist.android.App
 import com.metrolist.android.MainActivity
 import com.metrolist.android.R
 import com.metrolist.android.cast.AndroidMdnsCastDiscovery
+import com.metrolist.android.cast.OutputSwitcher
 import com.metrolist.android.cast.RemoteOutputs
 import com.metrolist.android.cast.SystemSpeakerRoutes
 import com.metrolist.android.cast.SystemSpeakerRouting
@@ -412,6 +413,8 @@ class MusicService :
         private set
     lateinit var castManager: JvmCastManager
     private lateinit var remoteOutputs: RemoteOutputs
+    internal lateinit var outputSwitcher: OutputSwitcher
+        private set
     private var systemSpeakerRouting: SystemSpeakerRouting? = null
 
     // The in-app picker and Android's output switcher each need discovery while open.
@@ -711,6 +714,7 @@ class MusicService :
                 appVersion = BuildConfig.APP_VERSION,
             )
         remoteOutputs = RemoteOutputs(serviceScope, castManager.state, ::setCastVolume)
+        outputSwitcher = OutputSwitcher(serviceScope, remoteOutputs, ::castTo, ::disconnectCast)
         player =
             ExoPlaybackPlayer(
                 this,
@@ -1240,7 +1244,7 @@ class MusicService :
 
     private fun observeSystemSpeakerRoutes() {
         systemSpeakerRouting =
-            SystemSpeakerRouting(this, serviceScope, castManager, ::castTo, ::disconnectCast, remoteOutputs)
+            SystemSpeakerRouting(this, serviceScope, castManager, remoteOutputs, outputSwitcher)
         serviceScope.launch {
             SystemSpeakerRoutes.scanning.collect { scanning ->
                 systemCastDiscovery = scanning
@@ -1257,13 +1261,14 @@ class MusicService :
         return false
     }
 
-    fun castTo(device: CastDevice) {
-        if (!Settings.shared.castEnabled) return
-        if (!canStartCast()) return
+    /** Casts what this phone plays; use [outputSwitcher] to also take the music back from a Connect target first. */
+    private fun castTo(device: CastDevice): Job? {
+        if (!Settings.shared.castEnabled) return null
+        if (!canStartCast()) return null
         val song = player.currentSong.value
         if (song == null) {
             castManager.showError(CastError.NO_MEDIA)
-            return
+            return null
         }
         val sessionId = queueCoordinator.queueSessionId
         val requestId = player.latestQueuePlaybackRequestId
@@ -1280,7 +1285,7 @@ class MusicService :
                     song.id,
                     player.currentSong.value?.id,
                 ) && player.currentPlaybackInstanceId == playbackInstanceId
-        serviceScope.launch {
+        return serviceScope.launch {
             val resource = castStream(song, device.protocol)
             var handedOff = false
             try {
@@ -1300,7 +1305,9 @@ class MusicService :
                             (it.forQueueEntry(queue) != null || it.queueEntry?.song === entry.song)
                     }
                 val position = currentCast?.positionMs ?: player.getRealtimePositionMs()
-                val playing = previousCastState?.isPlaying ?: player.isPlaying.value
+                // Music just taken back from a Connect target may still be loading.
+                val loading = player.wantsPlayback && player.playbackState == Player.STATE_BUFFERING
+                val playing = previousCastState?.isPlaying ?: (player.isPlaying.value || loading)
                 val volume = previousCastState?.volume ?: player.volume.value
                 if (previousCastState == null && playing) player.pause()
                 previousCastState?.let { castDisconnectSuppression.beginReplacement() }
@@ -1512,9 +1519,9 @@ class MusicService :
         }
     }
 
-    fun disconnectCast() {
+    private fun disconnectCast(): Job {
         castSelectionGeneration.incrementAndGet()
-        serviceScope.launch {
+        return serviceScope.launch {
             val remoteState = castManager.state.value
             castDisconnectSuppression.beginExplicitDisconnect()
             try {
