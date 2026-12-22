@@ -165,8 +165,11 @@ class OctoConnect(
         while (true) {
             try {
                 forceFullReport = true
-                octo.connectEvents(deviceId, localInfo().deviceName) { event, data -> onEvent(octo, event, data) }
-                backoff = RECONNECT_MIN
+                octo.connectEvents(deviceId, localInfo().deviceName) { event, data ->
+                    // A stream almost always ends with an error, so an event is what shows that it connected.
+                    backoff = RECONNECT_MIN
+                    onEvent(octo, event, data)
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (revoked: ConnectRevoked) {

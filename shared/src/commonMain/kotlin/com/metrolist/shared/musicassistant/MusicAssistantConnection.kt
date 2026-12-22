@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -93,7 +93,7 @@ internal class MusicAssistantConnection private constructor(
             }
     }
 
-    suspend fun awaitServerInfo(): JsonObject = withTimeout(CONNECT_TIMEOUT_MS.milliseconds) { serverInfo.await() }
+    suspend fun awaitServerInfo(): JsonObject = within(CONNECT_TIMEOUT_MS) { serverInfo.await() }
 
     suspend fun command(
         command: String,
@@ -113,7 +113,7 @@ internal class MusicAssistantConnection private constructor(
             }
         try {
             sendLock.withLock { session.send(Frame.Text(message.toString())) }
-            return withTimeout(timeoutMs.milliseconds) { result.await() }
+            return within(timeoutMs) { result.await() }
         } finally {
             pendingLock.withLock { pending.remove(id) }
         }
@@ -162,13 +162,22 @@ internal class MusicAssistantConnection private constructor(
         const val CONNECT_TIMEOUT_MS = 10_000L
         const val COMMAND_TIMEOUT_MS = 30_000L
         private const val UNKNOWN_ERROR = 999
+        private const val TIMED_OUT = -2
+
+        // A coroutine timeout counts as a cancellation, which would end the reconnect loop and hide a command's failure.
+        private suspend fun <T : Any> within(
+            timeoutMs: Long,
+            block: suspend () -> T,
+        ): T =
+            withTimeoutOrNull(timeoutMs.milliseconds) { block() }
+                ?: throw MusicAssistantException(TIMED_OUT, "Music Assistant did not answer in time")
 
         suspend fun open(
             client: HttpClient,
             webSocketUrl: String,
             scope: CoroutineScope,
         ): MusicAssistantConnection {
-            val session = withTimeout(CONNECT_TIMEOUT_MS.milliseconds) { client.webSocketSession { url(webSocketUrl) } }
+            val session = within(CONNECT_TIMEOUT_MS) { client.webSocketSession { url(webSocketUrl) } }
             return MusicAssistantConnection(session, scope).also { connection ->
                 try {
                     connection.awaitServerInfo()

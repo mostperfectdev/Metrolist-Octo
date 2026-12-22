@@ -242,7 +242,7 @@ object MusicAssistant {
             _state.update { it.copy(status = MusicAssistantStatus.CONNECTING) }
             val outcome =
                 try {
-                    session(url, token)
+                    session(url, token) { backoffMs = INITIAL_BACKOFF_MS }
                     null
                 } catch (error: CancellationException) {
                     throw error
@@ -269,6 +269,7 @@ object MusicAssistant {
     private suspend fun session(
         url: String,
         token: String,
+        onConnected: () -> Unit,
     ) {
         val active = MusicAssistantConnection.open(http, webSocketUrl(url), scope)
         try {
@@ -298,6 +299,7 @@ object MusicAssistant {
                         players = players,
                         hasSubsonicProvider = hasSubsonicProvider,
                     )
+                onConnected()
                 // Music Assistant only writes while something plays, so an idle connection is kept alive with a cheap
                 // command; a dropped one ends the session and the loop reconnects.
                 while (true) {
