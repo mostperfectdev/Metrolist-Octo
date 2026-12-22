@@ -28,6 +28,7 @@ import io.ktor.http.contentType
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.readUTF8Line
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -37,6 +38,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.concurrent.Volatile
 import kotlin.random.Random
 
 const val OCTO_API_VERSION = "1.16.1"
@@ -107,6 +109,8 @@ class OctoClient(
             coerceInputValues = true
             explicitNulls = false
         }
+
+    @Volatile private var knownExtensions: Set<String>? = null
 
     fun url(
         endpoint: String,
@@ -372,10 +376,40 @@ class OctoClient(
             }
     }
 
-    suspend fun extensions(): List<OctoExtension> =
-        runCatching {
-            get("getOpenSubsonicExtensions", emptyList(), "openSubsonicExtensions", ListSerializer(OctoExtension.serializer()), emptyList())
-        }.getOrDefault(emptyList())
+    /** The extensions the server lists now; none when it could not be asked. */
+    suspend fun extensions(): List<OctoExtension> {
+        val listed =
+            orWhenFailed(emptyList()) {
+                get(
+                    "getOpenSubsonicExtensions",
+                    emptyList(),
+                    "openSubsonicExtensions",
+                    ListSerializer(OctoExtension.serializer()),
+                    emptyList(),
+                )
+            }
+        if (listed.isNotEmpty()) knownExtensions = listed.mapTo(mutableSetOf()) { it.name }
+        OctoOutsideMusicState.update(this, listed)
+        return listed
+    }
+
+    /** Whether the server lists the extension [name]. Its list is read once, and again until a read succeeds. */
+    suspend fun supports(name: String): Boolean {
+        if (knownExtensions == null) extensions()
+        return name in knownExtensions.orEmpty()
+    }
+
+    private suspend fun <T> orWhenFailed(
+        default: T,
+        block: suspend () -> T,
+    ): T =
+        try {
+            block()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            default
+        }
 
     suspend fun search(
         query: String,
@@ -454,9 +488,9 @@ class OctoClient(
         id: String,
         similar: Int = 12,
     ): OctoArtistInfo =
-        runCatching {
+        orWhenFailed(OctoArtistInfo()) {
             get("getArtistInfo2", listOf("id" to id, "count" to "$similar"), "artistInfo2", OctoArtistInfo.serializer(), OctoArtistInfo())
-        }.getOrDefault(OctoArtistInfo())
+        }
 
     suspend fun topSongs(
         artistName: String,

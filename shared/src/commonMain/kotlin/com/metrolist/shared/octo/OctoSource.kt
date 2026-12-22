@@ -162,19 +162,10 @@ class OctoPlaylistContent(
 class OctoSource(
     private val client: () -> OctoClient = OctoSession::requireClient,
 ) {
-    private var cachedExtensions: Pair<OctoClient, Set<String>>? = null
-
     // The rests of two-part radios being fetched, by follow-up token, so the queue gets them as soon as it asks.
     private val radioRestScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val radioRestLock = Mutex()
     private val radioRests = LinkedHashMap<String, Deferred<List<OctoSong>>>()
-
-    private suspend fun extensions(octo: OctoClient): Set<String> {
-        cachedExtensions?.takeIf { it.first === octo }?.let { return it.second }
-        val listed = octo.extensions()
-        OctoOutsideMusicState.update(octo, listed)
-        return listed.mapTo(mutableSetOf()) { it.name }.also { cachedExtensions = octo to it }
-    }
 
     private suspend fun <T> optional(block: suspend () -> T): T? =
         try {
@@ -203,7 +194,7 @@ class OctoSource(
             val charts =
                 async {
                     optional {
-                        if (OCTO_TOP_SONGS !in extensions(octo)) return@optional null
+                        if (!octo.supports(OCTO_TOP_SONGS)) return@optional null
                         val chart = octo.topChart(30)
                         HomeSection(
                             title = chart.name?.takeIf(String::isNotBlank) ?: getString(Res.string.charts),
@@ -490,7 +481,7 @@ class OctoSource(
             val topSongs =
                 async {
                     optional {
-                        if (OCTO_TOP_SONGS in extensions(octo)) {
+                        if (octo.supports(OCTO_TOP_SONGS)) {
                             octo.artistTopSongs(artist.name, id)
                         } else {
                             octo.topSongs(artist.name, id)
@@ -577,7 +568,7 @@ class OctoSource(
                 val tokens = playlistEntryTokens(songs.map { it.id })
                 songs.mapIndexed { index, song -> song.copy(playlistSetVideoId = tokens[index], playlistAddedOrder = index) }
             }
-        val endless = playlist.octoGroup == STATION_GROUP && optional { OCTO_STATIONS in extensions(octo) } == true
+        val endless = playlist.octoGroup == STATION_GROUP && optional { octo.supports(OCTO_STATIONS) } == true
         return OctoPlaylistContent(
             sections =
                 linkedMapOf(
@@ -703,7 +694,7 @@ class OctoSource(
             val octo = client()
             val level = discovery.coerceIn(0, 100)
             val seed = async { optional { octo.song(songId) } }
-            val supported = OCTO_RADIO_FOLLOW_UP in extensions(octo)
+            val supported = octo.supports(OCTO_RADIO_FOLLOW_UP)
             val start =
                 if (supported) {
                     octo.radioStart(songId, RADIO_PAGE_SIZE, level)
@@ -830,7 +821,7 @@ class OctoSource(
         val artist = octo.artist(id)
         val top =
             optional {
-                if (OCTO_TOP_SONGS in extensions(octo)) octo.artistTopSongs(artist.name, id) else octo.topSongs(artist.name, id)
+                if (octo.supports(OCTO_TOP_SONGS)) octo.artistTopSongs(artist.name, id) else octo.topSongs(artist.name, id)
             }.orEmpty()
         val seed = top.listedSongs().firstOrNull() ?: return emptyList()
         return (listOf(seed) + octo.similarSongs(seed.id, 50, Settings.shared.octoRadioDiscovery))
@@ -948,7 +939,7 @@ class OctoSource(
     suspend fun lyrics(songId: String): List<OctoStructuredLyrics> = client().lyricsBySongId(songId)
 
     /** Whether the server takes imports of its own (octoImports). */
-    suspend fun importsAvailable(): Boolean = OCTO_IMPORTS in extensions(client())
+    suspend fun importsAvailable(): Boolean = client().supports(OCTO_IMPORTS)
 
     suspend fun imports(): OctoImportOverview = client().imports()
 
@@ -972,7 +963,7 @@ class OctoSource(
     suspend fun removeImport(listId: String): OctoImportResult = client().importAction("remove", listId)
 
     /** Whether the server shows its downloads and runs Find songs (octoAcquisitions). */
-    suspend fun downloadsAvailable(): Boolean = OCTO_ACQUISITIONS in extensions(client())
+    suspend fun downloadsAvailable(): Boolean = client().supports(OCTO_ACQUISITIONS)
 
     /** What the server does with songs it found online; only Stream and save downloads them into the library. */
     suspend fun outsideMusic(): OctoOutsideMusic = OctoOutsideMusicState.refresh(client())

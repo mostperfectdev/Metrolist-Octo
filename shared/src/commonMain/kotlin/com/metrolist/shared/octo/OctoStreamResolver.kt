@@ -37,8 +37,6 @@ class OctoStreamResolver(
     private val localAudioSource: LocalAudioSource? = null,
     private val client: () -> OctoClient? = { OctoSession.client },
 ) : StreamResolver {
-    private var cachedExtensions: Pair<OctoClient, Set<String>>? = null
-
     override suspend fun resolve(
         videoId: String,
         hints: ContentHints,
@@ -74,7 +72,7 @@ class OctoStreamResolver(
         // A converted stream cannot seek by bytes until the conversion is done; restarting it at the seek point needs
         // the song's length, since the stream does not say it.
         val seeksByTimeOffset =
-            ranged == null && maxBitRate > 0 && durationSeconds != null && OCTO_TRANSCODE_OFFSET in extensions(octo)
+            ranged == null && maxBitRate > 0 && durationSeconds != null && octo.supports(OCTO_TRANSCODE_OFFSET)
         // A server that streams songs found online without saving them does not want them kept on the device either.
         val cacheable = sourceSong?.isOnline != true || OctoOutsideMusicState.refresh(octo).savesOutside
         return PlaybackResource(
@@ -93,12 +91,6 @@ class OctoStreamResolver(
             offlineHeaders = OCTO_OFFLINE_HEADERS,
             cacheable = cacheable,
         )
-    }
-
-    private suspend fun extensions(octo: OctoClient): Set<String> {
-        cachedExtensions?.takeIf { it.first === octo }?.let { return it.second }
-        // An empty answer is how a failed call comes back, so it is asked again next time.
-        return octo.extensions().mapTo(mutableSetOf()) { it.name }.also { if (it.isNotEmpty()) cachedExtensions = octo to it }
     }
 
     /**

@@ -76,7 +76,7 @@ object OctoOutsideMusicState {
 
     /** Reads the mode from [octo] unless it was read from the same server within the last minute. */
     suspend fun refresh(octo: OctoClient): OctoOutsideMusic {
-        if (readFrom !== octo || now() - readAt >= OUTSIDE_MUSIC_READ_GAP_MS) update(octo, octo.extensions())
+        if (readFrom !== octo || now() - readAt >= OUTSIDE_MUSIC_READ_GAP_MS) octo.extensions()
         return mutableMode.value
     }
 
