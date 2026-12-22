@@ -130,6 +130,7 @@ data class OctoPlaylist(
     @Serializable(with = LooseNullableString::class) val coverArt: String? = null,
     val readonly: Boolean = false,
     val created: String? = null,
+    val changed: String? = null,
     // The kind of "Made for you" list, when Octo generated this playlist for the listener.
     val octoList: String? = null,
     // Which kind of list Octo made this as ("station", "genre", "decade", "chart", "liked", ...), on newer servers.
