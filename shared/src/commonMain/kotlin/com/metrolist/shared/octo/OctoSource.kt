@@ -121,7 +121,7 @@ private const val STATION_GROUP = "station"
 private fun currentSongId(songId: String): String = OctoAdoptions.libraryId(songId) ?: songId
 
 /** The entry tokens of [songIds], which follow the [before] ones in the same playlist. */
-private fun playlistEntryTokens(
+internal fun playlistEntryTokens(
     songIds: List<String>,
     before: List<String> = emptyList(),
 ): List<String> {
@@ -137,7 +137,7 @@ private fun playlistEntryTokens(
  * Where the [entries], as entry tokens and song ids, are in a playlist that now holds [songIds]. A song that is no
  * longer in it is left out. Libraries stored by earlier versions hold tokens that carry only the old position.
  */
-private fun playlistEntryPlaces(
+internal fun playlistEntryPlaces(
     songIds: List<String>,
     entries: List<Pair<String, String>>,
 ): List<Int> {

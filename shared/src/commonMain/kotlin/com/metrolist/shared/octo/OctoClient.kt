@@ -99,18 +99,20 @@ fun normalizeOctoServerUrl(input: String): String? {
     return runCatching { URLBuilder(withoutRest).buildString() }.getOrNull()?.trimEnd('/')
 }
 
+internal val octoJson =
+    Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        coerceInputValues = true
+        explicitNulls = false
+    }
+
 class OctoClient(
     private val http: HttpClient,
     val baseUrl: String,
     val credentials: OctoCredentials,
 ) {
-    private val json =
-        Json {
-            ignoreUnknownKeys = true
-            isLenient = true
-            coerceInputValues = true
-            explicitNulls = false
-        }
+    private val json = octoJson
 
     @Volatile private var knownExtensions: Set<String>? = null
 
