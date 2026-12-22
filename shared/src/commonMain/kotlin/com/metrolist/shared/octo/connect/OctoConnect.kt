@@ -714,11 +714,6 @@ class OctoConnect(
         }
     }
 
-    /** Sends this device's playback at once, so a move from here starts from the latest queue and place. */
-    fun reportNow() {
-        forceFullReport = true
-    }
-
     /** Where [device] is in its song now, from its last report. */
     fun positionOf(device: OctoConnectDevice): Long {
         if (!device.playing || device.buffering) return device.positionMs
@@ -751,12 +746,6 @@ class OctoConnect(
                 }.awaitAll()
                 .filterNotNull()
         }
-    }
-
-    /** A song shown from the row a device sent, before or instead of looking it up. */
-    suspend fun songFromRow(row: OctoQueueRow): SongItem? {
-        val id = row.trackId ?: return null
-        return songCacheLock.withLock { songCache[id] } ?: client?.songOf(row)
     }
 
     private class ConnectRevoked : Exception()

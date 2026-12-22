@@ -204,11 +204,6 @@ data class OctoTopSongs(
 )
 
 @Serializable
-data class OctoStationSongs(
-    val entry: List<OctoSong> = emptyList(),
-)
-
-@Serializable
 data class OctoLyricsLine(
     val start: Long? = null,
     val value: String = "",

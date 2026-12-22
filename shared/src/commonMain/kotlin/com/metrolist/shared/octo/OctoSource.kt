@@ -872,9 +872,6 @@ class OctoSource(
         if (starred) octo.star(artistIds = listOf(id)) else octo.unstar(artistIds = listOf(id))
     }
 
-    /** The listener's star rating of a song, 0 when unrated. */
-    suspend fun songRating(songId: String): Int = client().song(songId).userRating ?: 0
-
     /** The server's record of a song's file, or of the copy it found online, for its details. */
     suspend fun songFile(songId: String): OctoSong = client().song(songId)
 
