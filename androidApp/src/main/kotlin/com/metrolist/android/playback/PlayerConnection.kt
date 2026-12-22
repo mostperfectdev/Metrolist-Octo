@@ -681,7 +681,13 @@ class PlayerConnection(
         }
         scope.launch {
             service.castManager.state.collect { state ->
+                val disconnected = _castState.value.isConnected && !state.isConnected
                 _castState.value = state
+                if (disconnected) {
+                    // The local collectors skip values while casting and only report changes, so the speaker's would stay.
+                    _isPlaying.value = player.isPlaying.value
+                    _volume.value = player.volume.value
+                }
                 if (state.isConnected) {
                     _isPlaying.value = state.isPlaying
                     _volume.value = state.volume
