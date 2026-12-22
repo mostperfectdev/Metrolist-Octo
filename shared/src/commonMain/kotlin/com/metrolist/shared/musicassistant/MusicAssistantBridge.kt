@@ -517,7 +517,7 @@ class MusicAssistantBridge(
                         pendingStart = null
                         operate {
                             playIndex(index, command.positionMs)
-                            if (command.startPlaying == false) MusicAssistant.command("player_queues/pause", queueArgs)
+                            if (!change.playback.playing) MusicAssistant.command("player_queues/pause", queueArgs)
                         }
                     } else {
                         sync(change.playback, change.trackChanged)

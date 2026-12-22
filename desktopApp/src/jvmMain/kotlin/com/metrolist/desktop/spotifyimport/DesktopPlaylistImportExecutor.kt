@@ -60,16 +60,6 @@ internal class DesktopPlaylistImportExecutor(
                         )
 
                     try {
-                        val tracks =
-                            playlist.tracks.map {
-                                PlaylistImportManager.CsvTrack(
-                                    it.title,
-                                    it.artist,
-                                    null,
-                                    album = it.album,
-                                    durationSeconds = it.durationSeconds,
-                                )
-                            }
                         // Without a music server there is no account to create playlists in. With one, a batch goes where
                         // the last new playlist went.
                         val batchDestination =
@@ -78,62 +68,13 @@ internal class DesktopPlaylistImportExecutor(
                             } else {
                                 Destination.NewLocal
                             }
-                        if (batchDestination == Destination.OctoImport) {
-                            val completed = OctoImportHandoff.send(playlist.name, tracks)
-                            importedPlaylists++
-                            importedSongs += completed.importedTracks
-                            PlaylistImportStatusManager.complete(statusId, completed)
-                            return@forEachIndexed
-                        }
-                        val matches =
-                            playlistManager.resolveImportTracks(
-                                tracks,
-                                batchDestination,
-                                provider,
-                            ) { resolved, total, _ ->
-                                PlaylistImportStatusManager.updateProgress(
-                                    statusId,
-                                    ImportProgressState.ResolvingTracks(
-                                        resolved = resolved,
-                                        total = total,
-                                        currentTrackTitle = tracks.getOrNull(resolved)?.title.orEmpty(),
-                                        currentTrackArtist = tracks.getOrNull(resolved)?.artist.orEmpty(),
-                                    ),
-                                )
+                        importedSongs +=
+                            if (batchDestination == Destination.OctoImport) {
+                                sendToOctoImport(statusId, playlist, playlist.name).importedTracks
+                            } else {
+                                importPlaylist(statusId, playlist, batchDestination, playlist.name, playlist.image)
                             }
-                        check(matches.isNotEmpty()) { noMatchedSongs }
-
-                        PlaylistImportStatusManager.updateProgress(
-                            statusId,
-                            ImportProgressState.SavingToLibrary(0, matches.size),
-                        )
-                        val result =
-                            playlistManager
-                                .importResolvedTracks(
-                                    playlist.name,
-                                    matches,
-                                    batchDestination,
-                                    provider,
-                                    coverUrl = playlist.image,
-                                ) { imported, total, _ ->
-                                    PlaylistImportStatusManager.updateProgress(
-                                        statusId,
-                                        ImportProgressState.SavingToLibrary(imported, total),
-                                    )
-                                }.getOrThrow()
                         importedPlaylists++
-                        importedSongs += result.importedSongCount
-                        PlaylistImportStatusManager.complete(
-                            statusId,
-                            ImportProgressState.Completed(
-                                playlistTitle = playlist.name,
-                                totalSourceTracks = playlist.tracks.size,
-                                resolvedTracks = matches.size,
-                                importedTracks = result.importedSongCount,
-                                destinationName = playlist.name,
-                                unresolvedTracks = UnifiedPlaylistImporter.unresolvedTracks(tracks, matches),
-                            ),
-                        )
                     } catch (error: CancellationException) {
                         PlaylistImportStatusManager.finishCancellation(statusId, error)
                         throw error
@@ -194,10 +135,6 @@ internal class DesktopPlaylistImportExecutor(
                     job = currentCoroutineContext()[Job],
                 )
             try {
-                val tracks =
-                    source.tracks.map {
-                        PlaylistImportManager.CsvTrack(it.title, it.artist, null, album = it.album, durationSeconds = it.durationSeconds)
-                    }
                 val destinationName =
                     when (destination) {
                         Destination.Favorites -> getString(Res.string.favorites)
@@ -206,64 +143,18 @@ internal class DesktopPlaylistImportExecutor(
                     }
                 OctoImportHandoff.rememberChoice(destination)
                 if (destination == Destination.OctoImport) {
-                    val completed = OctoImportHandoff.send(destinationName, tracks)
+                    val sent = sendToOctoImport(statusId, source, destinationName)
                     LibraryContentState.fetchLibraryData(force = true)
-                    PlaylistImportStatusManager.complete(statusId, completed)
-                    onStatus(
-                        getPluralString(
-                            Res.plurals.octo_import_handoff_sent,
-                            completed.totalSourceTracks,
-                            completed.totalSourceTracks,
-                        ),
-                    )
+                    onStatus(getPluralString(Res.plurals.octo_import_handoff_sent, sent.totalSourceTracks, sent.totalSourceTracks))
                     return@launch
                 }
-                val matches =
-                    playlistManager.resolveImportTracks(tracks, destination, provider) { resolved, total, _ ->
-                        PlaylistImportStatusManager.updateProgress(
-                            statusId,
-                            ImportProgressState.ResolvingTracks(
-                                resolved = resolved,
-                                total = total,
-                                currentTrackTitle = tracks.getOrNull(resolved)?.title.orEmpty(),
-                                currentTrackArtist = tracks.getOrNull(resolved)?.artist.orEmpty(),
-                            ),
-                        )
-                    }
-                check(matches.isNotEmpty()) { noMatchedSongs }
-                PlaylistImportStatusManager.updateProgress(
-                    statusId,
-                    ImportProgressState.SavingToLibrary(0, matches.size),
-                )
-                val result =
-                    playlistManager
-                        .importResolvedTracks(destinationName, matches, destination, provider) { imported, total, _ ->
-                            PlaylistImportStatusManager.updateProgress(
-                                statusId,
-                                ImportProgressState.SavingToLibrary(imported, total),
-                            )
-                        }.getOrThrow()
+                val importedSongs = importPlaylist(statusId, source, destination, destinationName)
                 LibraryContentState.fetchLibraryData(force = true)
-                PlaylistImportStatusManager.complete(
-                    statusId,
-                    ImportProgressState.Completed(
-                        playlistTitle = source.name,
-                        totalSourceTracks = source.tracks.size,
-                        resolvedTracks = matches.size,
-                        importedTracks = result.importedSongCount,
-                        destinationName = destinationName,
-                        unresolvedTracks = UnifiedPlaylistImporter.unresolvedTracks(tracks, matches),
-                    ),
-                )
                 onStatus(
-                    if (result.importedSongCount == 0) {
+                    if (importedSongs == 0) {
                         allAlreadyInDestination
                     } else {
-                        getPluralString(
-                            Res.plurals.playlist_import_success,
-                            result.importedSongCount,
-                            result.importedSongCount,
-                        )
+                        getPluralString(Res.plurals.playlist_import_success, importedSongs, importedSongs)
                     },
                 )
             } catch (error: CancellationException) {
@@ -283,6 +174,68 @@ internal class DesktopPlaylistImportExecutor(
             }
         }
     }
+
+    /** Matches and saves [source], reporting to [statusId], and returns the number of songs added. */
+    private suspend fun importPlaylist(
+        statusId: String,
+        source: SpotifyImportManager.LoadedPlaylist,
+        destination: Destination,
+        destinationName: String,
+        coverUrl: String? = null,
+    ): Int {
+        val tracks = source.csvTracks()
+        val matches =
+            playlistManager.resolveImportTracks(tracks, destination, provider) { resolved, total, _ ->
+                PlaylistImportStatusManager.updateProgress(
+                    statusId,
+                    ImportProgressState.ResolvingTracks(
+                        resolved = resolved,
+                        total = total,
+                        currentTrackTitle = tracks.getOrNull(resolved)?.title.orEmpty(),
+                        currentTrackArtist = tracks.getOrNull(resolved)?.artist.orEmpty(),
+                    ),
+                )
+            }
+        check(matches.isNotEmpty()) { noMatchedSongs }
+
+        PlaylistImportStatusManager.updateProgress(
+            statusId,
+            ImportProgressState.SavingToLibrary(0, matches.size),
+        )
+        val result =
+            playlistManager
+                .importResolvedTracks(destinationName, matches, destination, provider, coverUrl = coverUrl) { imported, total, _ ->
+                    PlaylistImportStatusManager.updateProgress(
+                        statusId,
+                        ImportProgressState.SavingToLibrary(imported, total),
+                    )
+                }.getOrThrow()
+        PlaylistImportStatusManager.complete(
+            statusId,
+            ImportProgressState.Completed(
+                playlistTitle = source.name,
+                totalSourceTracks = source.tracks.size,
+                resolvedTracks = matches.size,
+                importedTracks = result.importedSongCount,
+                destinationName = destinationName,
+                unresolvedTracks = UnifiedPlaylistImporter.unresolvedTracks(tracks, matches),
+            ),
+        )
+        return result.importedSongCount
+    }
+
+    /** Hands [source] to the Octo server's own import and reports what it took to [statusId]. */
+    private suspend fun sendToOctoImport(
+        statusId: String,
+        source: SpotifyImportManager.LoadedPlaylist,
+        destinationName: String,
+    ): ImportProgressState.Completed =
+        OctoImportHandoff.send(destinationName, source.csvTracks()).also { PlaylistImportStatusManager.complete(statusId, it) }
+
+    private fun SpotifyImportManager.LoadedPlaylist.csvTracks() =
+        tracks.map {
+            PlaylistImportManager.CsvTrack(it.title, it.artist, null, album = it.album, durationSeconds = it.durationSeconds)
+        }
 
     private suspend fun importFailureMessage(error: Exception): String =
         if (error is ImportException && error.errorKey == ImportErrorKey.ResolutionFailed) {

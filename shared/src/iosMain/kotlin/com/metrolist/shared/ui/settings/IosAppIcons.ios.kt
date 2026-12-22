@@ -7,16 +7,31 @@ import androidx.compose.runtime.rememberUpdatedState
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.app_icon_aurum_dark
 import com.metrolist.shared.generated.resources.app_icon_aurum_light
+import com.metrolist.shared.generated.resources.app_icon_deep_teal
+import com.metrolist.shared.generated.resources.app_icon_electric_lime
+import com.metrolist.shared.generated.resources.app_icon_ember
 import com.metrolist.shared.generated.resources.app_icon_gradient_dark
 import com.metrolist.shared.generated.resources.app_icon_gradient_light
+import com.metrolist.shared.generated.resources.app_icon_grape
 import com.metrolist.shared.generated.resources.app_icon_haze_dark
 import com.metrolist.shared.generated.resources.app_icon_haze_light
+import com.metrolist.shared.generated.resources.app_icon_lavender
 import com.metrolist.shared.generated.resources.app_icon_leap_dark
 import com.metrolist.shared.generated.resources.app_icon_leap_light
 import com.metrolist.shared.generated.resources.app_icon_metromallow
+import com.metrolist.shared.generated.resources.app_icon_midnight_blue
 import com.metrolist.shared.generated.resources.app_icon_neural_aero
 import com.metrolist.shared.generated.resources.app_icon_neural_synth
 import com.metrolist.shared.generated.resources.app_icon_original
+import com.metrolist.shared.generated.resources.app_icon_palestine
+import com.metrolist.shared.generated.resources.app_icon_palestine_flag
+import com.metrolist.shared.generated.resources.app_icon_palestine_keffiyeh_classic
+import com.metrolist.shared.generated.resources.app_icon_palestine_keffiyeh_gray
+import com.metrolist.shared.generated.resources.app_icon_palestine_keffiyeh_soft
+import com.metrolist.shared.generated.resources.app_icon_palestine_plain
+import com.metrolist.shared.generated.resources.app_icon_palestine_white
+import com.metrolist.shared.generated.resources.app_icon_pink_sass
+import com.metrolist.shared.generated.resources.app_icon_plus
 import com.metrolist.shared.generated.resources.app_icon_rainbow_aurora
 import com.metrolist.shared.generated.resources.app_icon_rainbow_spectrum
 import com.metrolist.shared.generated.resources.app_icon_static
@@ -41,6 +56,23 @@ private enum class IosAppIcon(
     val label: StringResource,
 ) {
     ORIGINAL(Res.string.app_icon_original),
+    PALESTINE(Res.string.app_icon_palestine),
+    PALESTINE_KEFFIYEH_SOFT(Res.string.app_icon_palestine_keffiyeh_soft),
+    PALESTINE_KEFFIYEH_GRAY(Res.string.app_icon_palestine_keffiyeh_gray),
+    PALESTINE_KEFFIYEH_CLASSIC(Res.string.app_icon_palestine_keffiyeh_classic),
+    PALESTINE_PLAIN(Res.string.app_icon_palestine_plain),
+    PALESTINE_WHITE(Res.string.app_icon_palestine_white),
+    PALESTINE_FLAG(Res.string.app_icon_palestine_flag),
+    PLUS(Res.string.app_icon_plus),
+    ZENITH_WHITE(Res.string.app_icon_zenith_dark),
+    ZENITH_BLACK(Res.string.app_icon_zenith_light),
+    PINK_SASS(Res.string.app_icon_pink_sass),
+    MIDNIGHT_BLUE(Res.string.app_icon_midnight_blue),
+    ELECTRIC_LIME(Res.string.app_icon_electric_lime),
+    EMBER(Res.string.app_icon_ember),
+    DEEP_TEAL(Res.string.app_icon_deep_teal),
+    LAVENDER(Res.string.app_icon_lavender),
+    GRAPE(Res.string.app_icon_grape),
     AURUM_DARK(Res.string.app_icon_aurum_dark),
     AURUM_LIGHT(Res.string.app_icon_aurum_light),
     HAZE_DARK(Res.string.app_icon_haze_dark),
@@ -53,8 +85,6 @@ private enum class IosAppIcon(
     PRIDE_SPECIAL(Res.string.app_icon_rainbow_aurora),
     PRIDE_SPECTRUM(Res.string.app_icon_rainbow_spectrum),
     STATIC(Res.string.app_icon_static),
-    ZENITH_WHITE(Res.string.app_icon_zenith_dark),
-    ZENITH_BLACK(Res.string.app_icon_zenith_light),
     GRADIENT(Res.string.app_icon_gradient_dark),
     GRADIENT_LIGHT(Res.string.app_icon_gradient_light),
     TRAIN_BLACK(Res.string.app_icon_train_black),

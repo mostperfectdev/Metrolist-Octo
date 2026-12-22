@@ -30,21 +30,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -53,6 +51,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.selectAll
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.material3.ButtonDefaults
@@ -109,6 +108,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -117,6 +117,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -154,7 +155,6 @@ import com.metrolist.shared.generated.resources.download_error_generic
 import com.metrolist.shared.generated.resources.downloading
 import com.metrolist.shared.generated.resources.downloading_count
 import com.metrolist.shared.generated.resources.downloads
-import com.metrolist.shared.generated.resources.edit_sidebar
 import com.metrolist.shared.generated.resources.errors
 import com.metrolist.shared.generated.resources.exit_fullscreen
 import com.metrolist.shared.generated.resources.expand
@@ -174,7 +174,6 @@ import com.metrolist.shared.generated.resources.play
 import com.metrolist.shared.generated.resources.previous
 import com.metrolist.shared.generated.resources.queue
 import com.metrolist.shared.generated.resources.queued
-import com.metrolist.shared.generated.resources.refresh
 import com.metrolist.shared.generated.resources.remove_from_search_history
 import com.metrolist.shared.generated.resources.repeat
 import com.metrolist.shared.generated.resources.retry
@@ -194,7 +193,6 @@ import com.metrolist.shared.ui.components.playbackMarquee
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.AdaptiveWidthBreakpoint
 import com.metrolist.shared.ui.navigation.navigationPopupSource
-import com.metrolist.shared.ui.theme.uiEnhanced
 import com.metrolist.shared.ui.utils.DragScrollableColumn
 import com.metrolist.shared.ui.utils.verticalScrollWithDrag
 import com.metrolist.shared.utils.OsUtil
@@ -214,14 +212,12 @@ fun DesktopWindowScope.CustomTitleBar(
     requestBackgroundFocus: () -> Unit,
     selectedNavIndex: Int = 0,
     hideSearch: Boolean = false,
-    onRefresh: (() -> Unit)? = null,
+    showAccountButton: Boolean,
     canGoBack: Boolean,
     canGoForward: Boolean,
     onBack: () -> Unit,
     onForward: () -> Unit,
 ) {
-    var showAccountPanel by remember { mutableStateOf(false) }
-
     val adaptiveInfo = currentWindowAdaptiveInfoV2()
     val isWindowTight = AdaptiveWidthBreakpoint.of(adaptiveInfo.windowSizeClass.minWidthDp.dp) < AdaptiveWidthBreakpoint.LARGE
     val searchWidth =
@@ -232,25 +228,10 @@ fun DesktopWindowScope.CustomTitleBar(
 
     val isMacOS = OsUtil.isMac
 
-    val navItems: @Composable () -> Unit = {
-        TopBarRefreshButton(onRefresh)
-    }
     val titlebarContent: @Composable () -> Unit = {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(DesktopTitleBarHeight)
-                    .background(colorScheme.surfaceContainer)
-                    .windowInsetsPadding(LocalCaptionBarInsets.current.only(WindowInsetsSides.Right))
-                    .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Start,
-            ) {
+        TitleBarLayout(
+            background = colorScheme.surfaceContainer,
+            start = {
                 if (isMacOS) {
                     Spacer(Modifier.width(12.dp))
                 }
@@ -260,14 +241,9 @@ fun DesktopWindowScope.CustomTitleBar(
                     onBack = onBack,
                     onForward = onForward,
                 )
-                navItems()
                 DevtoolsButton(colorScheme)
-            }
-
-            Box(
-                modifier = Modifier.weight(2f).fillMaxHeight(),
-                contentAlignment = Alignment.Center,
-            ) {
+            },
+            center = {
                 if (hideSearch) {
                     IconButton(onClick = { UiState.showFloatingSearch = true }, shapes = IconButtonDefaults.shapes()) {
                         Icon(
@@ -286,38 +262,19 @@ fun DesktopWindowScope.CustomTitleBar(
                         searchWidth = searchWidth,
                     )
                 }
-            }
-
-            Row(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End,
-            ) {
+            },
+            end = {
                 if (!UiState.showSettings) {
                     PlaylistImportProgressIndicator()
                 }
                 ExpressiveDownloadIndicatorPill(colorScheme)
-                AccountMenuButton(
-                    showAccountMenu = showAccountPanel,
-                    onToggleAccountMenu = { showAccountPanel = !showAccountPanel },
-                    onDismissAccountMenu = { showAccountPanel = false },
-                    colorScheme = colorScheme,
-                )
-            }
-        }
+                if (showAccountButton) AccountMenuButton()
+            },
+        )
     }
 
     if (isMacOS && !Settings.shared.enableSystemWindowFrame) {
-        val trafficLightOffset = if (UiState.isNativeFullscreen) 0.dp else 78.dp
-        Row(
-            modifier = Modifier.fillMaxWidth().height(DesktopTitleBarHeight).background(colorScheme.surfaceContainer),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (trafficLightOffset > 0.dp) Spacer(Modifier.width(trafficLightOffset))
-            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                titlebarContent()
-            }
-        }
+        titlebarContent()
     } else if (OsUtil.isLinux && !Settings.shared.enableSystemWindowFrame) {
         WindowDragHandle(
             isMaximized = UiState.isMaximized,
@@ -339,7 +296,7 @@ fun DesktopWindowScope.TopBarWithPlayer(
     onMaximized: () -> Unit,
     toggleWindowFullscreen: () -> Unit,
     showSearchInTopBar: Boolean = true,
-    onRefresh: (() -> Unit)? = null,
+    showAccountButton: Boolean,
     canGoBack: Boolean,
     canGoForward: Boolean,
     onBack: () -> Unit,
@@ -352,10 +309,6 @@ fun DesktopWindowScope.TopBarWithPlayer(
     val swapControls = PlayerState.swapPlayerControls
     val isListenTogetherGuest = ListenTogetherState.isListenTogetherGuest()
     val isMacOS = OsUtil.isMac
-    var showAccountPanel by remember { mutableStateOf(false) }
-    val navItems: @Composable () -> Unit = {
-        TopBarRefreshButton(onRefresh)
-    }
     val backInteractionSource = remember { MutableInteractionSource() }
     val nextInteractionSource = remember { MutableInteractionSource() }
     val playPauseInteractionSource = remember { MutableInteractionSource() }
@@ -375,29 +328,16 @@ fun DesktopWindowScope.TopBarWithPlayer(
             },
         )
     val titlebarContent2: @Composable () -> Unit = {
-        val bgColor = colorScheme.surfaceContainer
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(DesktopTitleBarHeight)
-                    .background(bgColor)
-                    .windowInsetsPadding(LocalCaptionBarInsets.current.only(WindowInsetsSides.Right))
-                    .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        TitleBarLayout(
+            background = colorScheme.surfaceContainer,
+            startSpacing = 4.dp,
+            start = {
                 TopBarNavigationButtons(
                     canGoBack = canGoBack,
                     canGoForward = canGoForward,
                     onBack = onBack,
                     onForward = onForward,
                 )
-                navItems()
                 DevtoolsButton(colorScheme)
                 if (showSearchInTopBar) {
                     IconButton(
@@ -411,11 +351,11 @@ fun DesktopWindowScope.TopBarWithPlayer(
                         )
                     }
                 }
-            }
-
-            if (currentTrack != null) {
+            },
+            center = {
+                if (currentTrack == null) return@TitleBarLayout
                 Row(
-                    modifier = Modifier.weight(2f).fillMaxHeight(),
+                    modifier = Modifier.fillMaxSize(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -594,7 +534,7 @@ fun DesktopWindowScope.TopBarWithPlayer(
                                                         .songThumbSize(
                                                             currentTrack,
                                                             32.dp,
-                                                        ).clip(RoundedCornerShape(uiEnhanced(4.dp, 8.dp)))
+                                                        ).clip(RoundedCornerShape(8.dp))
                                                         .clickable(role = Role.Button, onClick = PlayerState::enterExpanded)
                                                         .semantics { contentDescription = expandLabel },
                                             ) {
@@ -744,40 +684,19 @@ fun DesktopWindowScope.TopBarWithPlayer(
                         }
                     }
                 }
-            } else {
-                Spacer(Modifier.weight(2f))
-            }
-
-            Row(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            },
+            end = {
                 if (!UiState.showSettings) {
                     PlaylistImportProgressIndicator()
                 }
                 ExpressiveDownloadIndicatorPill(colorScheme)
-                AccountMenuButton(
-                    showAccountMenu = showAccountPanel,
-                    onToggleAccountMenu = { showAccountPanel = !showAccountPanel },
-                    onDismissAccountMenu = { showAccountPanel = false },
-                    colorScheme = colorScheme,
-                )
-            }
-        }
+                if (showAccountButton) AccountMenuButton()
+            },
+        )
     }
 
     if (isMacOS && !Settings.shared.enableSystemWindowFrame) {
-        val trafficLightOffset = if (UiState.isNativeFullscreen) 0.dp else 78.dp
-        Row(
-            modifier = Modifier.fillMaxWidth().height(DesktopTitleBarHeight).background(colorScheme.surfaceContainer),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (trafficLightOffset > 0.dp) Spacer(Modifier.width(trafficLightOffset))
-            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                titlebarContent2()
-            }
-        }
+        titlebarContent2()
     } else if (OsUtil.isLinux) {
         WindowDragHandle(
             isMaximized = UiState.isMaximized,
@@ -791,16 +710,78 @@ fun DesktopWindowScope.TopBarWithPlayer(
     }
 }
 
+/**
+ * Lays out the title bar so [center] sits in the middle of the whole window, not of the space left
+ * beside the window buttons. The center moves aside only when [start] or [end] would overlap it.
+ */
 @Composable
-fun TopBarRefreshButton(onRefresh: (() -> Unit)?) {
-    if (onRefresh == null) return
-    IconButton(onClick = onRefresh, modifier = Modifier.size(40.dp), shapes = IconButtonDefaults.shapes()) {
-        Icon(
-            MetrolistIcons.Outlined.Refresh,
-            contentDescription = stringResource(Res.string.refresh),
-            modifier = Modifier.size(20.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+private fun TitleBarLayout(
+    background: Color,
+    start: @Composable RowScope.() -> Unit,
+    center: @Composable () -> Unit,
+    end: @Composable RowScope.() -> Unit,
+    startSpacing: Dp = 0.dp,
+) {
+    val captionInsets = LocalCaptionBarInsets.current
+    val trafficLightInset =
+        if (OsUtil.isMac && !Settings.shared.enableSystemWindowFrame && !UiState.isNativeFullscreen) 78.dp else 0.dp
+    Layout(
+        contents =
+            listOf(
+                {
+                    Row(
+                        modifier = Modifier.fillMaxHeight(),
+                        horizontalArrangement = Arrangement.spacedBy(startSpacing),
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = start,
+                    )
+                },
+                { Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) { center() } },
+                {
+                    Row(
+                        modifier = Modifier.fillMaxHeight(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = end,
+                    )
+                },
+            ),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .height(DesktopTitleBarHeight)
+                .background(background),
+    ) { (startMeasurables, centerMeasurables, endMeasurables), constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val edgePadding = 8.dp.roundToPx()
+        val leftInset = trafficLightInset.roundToPx() + edgePadding
+        val rightInset = captionInsets.getRight(this, layoutDirection) + edgePadding
+        val usableWidth = (width - leftInset - rightInset).coerceAtLeast(0)
+        // Same budget as the old 1:2:1 weights: half the usable width for the center, a quarter per side.
+        val centerPlaceable =
+            centerMeasurables.first().measure(
+                Constraints(maxWidth = usableWidth / 2, minHeight = height, maxHeight = height),
+            )
+        val sideConstraints =
+            Constraints(maxWidth = (usableWidth - centerPlaceable.width) / 2, minHeight = height, maxHeight = height)
+        val startPlaceable = startMeasurables.first().measure(sideConstraints)
+        val endPlaceable = endMeasurables.first().measure(sideConstraints)
+        // Window insets are physical, so place in physical coordinates and swap the groups for RTL.
+        val isRtl = layoutDirection == LayoutDirection.Rtl
+        val leftPlaceable = if (isRtl) endPlaceable else startPlaceable
+        val rightPlaceable = if (isRtl) startPlaceable else endPlaceable
+        val leftEdge = leftInset + leftPlaceable.width
+        val rightEdge = width - rightInset - rightPlaceable.width
+        val centerX =
+            ((width - centerPlaceable.width) / 2)
+                .coerceAtMost(rightEdge - centerPlaceable.width)
+                .coerceAtLeast(leftEdge)
+
+        layout(width, height) {
+            leftPlaceable.place(leftInset, 0)
+            rightPlaceable.place(rightEdge, 0)
+            centerPlaceable.place(centerX, 0)
+        }
     }
 }
 
@@ -875,37 +856,36 @@ private fun DevtoolsButton(colorScheme: ColorScheme) {
 }
 
 @Composable
-private fun AccountMenuButton(
-    showAccountMenu: Boolean,
-    onToggleAccountMenu: () -> Unit,
-    onDismissAccountMenu: () -> Unit,
-    colorScheme: ColorScheme,
+internal fun AccountMenuButton(
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    avatarSize: Dp = 28.dp,
 ) {
-    Box {
+    var showAccountMenu by remember { mutableStateOf(false) }
+    val description = stringResource(Res.string.cd_account_menu)
+    Box(modifier) {
         IconButton(
-            onClick = onToggleAccountMenu,
-            modifier = Modifier.size(40.dp).navigationPopupSource(),
+            onClick = { showAccountMenu = !showAccountMenu },
+            modifier = Modifier.size(size).navigationPopupSource().semantics { contentDescription = description },
             shapes = IconButtonDefaults.shapes(),
         ) {
             val profilePicUrl = AuthState.profilePicUrl
             if (AuthState.isSignedIn && !profilePicUrl.isNullOrBlank()) {
                 AsyncImage(
                     url = profilePicUrl,
-                    modifier = Modifier.size(28.dp).clip(CircleShape),
+                    modifier = Modifier.size(avatarSize).clip(CircleShape),
                 )
             } else {
                 Icon(
                     MetrolistIcons.Outlined.AccountCircle,
-                    contentDescription = stringResource(Res.string.cd_account_menu),
-                    modifier = Modifier.size(24.dp),
-                    tint = if (showAccountMenu) colorScheme.primary else colorScheme.onSurfaceVariant,
+                    contentDescription = null,
+                    modifier = Modifier.size(avatarSize - 4.dp),
+                    tint = with(MaterialTheme.colorScheme) { if (showAccountMenu) primary else onSurfaceVariant },
                 )
             }
         }
         if (showAccountMenu) {
-            AccountMenu(
-                onDismiss = onDismissAccountMenu,
-            )
+            AccountMenu(onDismiss = { showAccountMenu = false })
         }
     }
 }
@@ -961,14 +941,15 @@ fun M3ExpressiveSearchBar(
         onDispose { UiState.isInlineSearchAvailable = false }
     }
 
-    LaunchedEffect(UiState.focusInlineSearchTrigger) {
-        if (UiState.focusInlineSearchTrigger > 0) {
-            if (isSearchFocused) {
-                isSearchFocused = false
-                requestBackgroundFocus()
-            } else {
-                focusRequester.requestFocus()
-            }
+    val searchTrigger = UiState.focusInlineSearchTrigger
+    val initialSearchTrigger = remember { searchTrigger }
+    LaunchedEffect(searchTrigger) {
+        if (searchTrigger == initialSearchTrigger) return@LaunchedEffect
+        if (isSearchFocused && textFieldState.text.isEmpty()) {
+            isSearchFocused = false
+            requestBackgroundFocus()
+        } else if (isSearchFocused || focusRequester.requestFocus()) {
+            textFieldState.edit { selectAll() }
         }
     }
 

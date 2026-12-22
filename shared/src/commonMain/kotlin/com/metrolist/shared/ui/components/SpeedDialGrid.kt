@@ -56,6 +56,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,7 +96,6 @@ import androidx.graphics.shapes.RoundedPolygon
 import androidx.graphics.shapes.rectangle
 import com.metrolist.shared.constants.GridThumbnailHeight
 import com.metrolist.shared.constants.GridTileSpacing
-import com.metrolist.shared.constants.ThumbnailCornerRadius
 import com.metrolist.shared.constants.speedDialLayout
 import com.metrolist.shared.constants.thumbnailHeight
 import com.metrolist.shared.generated.resources.Res
@@ -105,7 +105,6 @@ import com.metrolist.shared.generated.resources.view_artist
 import com.metrolist.shared.generated.resources.view_podcast
 import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.ArtistItem
-import com.metrolist.shared.model.EpisodeItem
 import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.PodcastItem
 import com.metrolist.shared.model.SongItem
@@ -124,13 +123,19 @@ import com.metrolist.shared.ui.menu.onSecondaryClick
 import com.metrolist.shared.ui.navigation.LocalRootContentActive
 import com.metrolist.shared.ui.navigation.navigationPopupSource
 import com.metrolist.shared.ui.playback.LocalPlaybackController
-import com.metrolist.shared.ui.theme.uiEnhanced
 import com.metrolist.shared.ui.utils.artistArtworkShape
 import com.metrolist.shared.ui.utils.carouselScroll
 import com.metrolist.shared.utils.isDesktop
 import com.metrolist.shared.viewmodels.shouldShowSpeedDialSurprise
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.floor
+
+private const val RECENT_ROLL_LIMIT = 3
+
+private fun List<YTItem>.pickForRoll(recentKeys: List<String>): YTItem? {
+    val fresh = filterNot { canonicalHomeItemId(it) in recentKeys }
+    return fresh.randomOrNull() ?: minByOrNull { recentKeys.indexOf(canonicalHomeItemId(it)) }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -174,6 +179,7 @@ fun SpeedDialGrid(
     val rollProgress = remember { Animatable(0f) }
     val resultHighlight = remember { Animatable(0f) }
     var pendingRoll by remember { mutableStateOf<SpeedDialRollSelection?>(null) }
+    var recentRollKeys by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var highlightedItemKey by remember { mutableStateOf<String?>(null) }
     var diceFace by remember { mutableStateOf(5) }
     val playbackController = LocalPlaybackController.current
@@ -202,6 +208,7 @@ fun SpeedDialGrid(
                         .filterNot { it.isUnavailable }
                         .randomOrNull()
                 }
+            recentRollKeys = ((recentRollKeys - request.itemKey) + request.itemKey).takeLast(RECENT_ROLL_LIMIT)
             if (seed != null) playbackController.startRadio(seed) else currentOnItemClick(currentItem)
         } finally {
             pendingRoll = null
@@ -236,7 +243,7 @@ fun SpeedDialGrid(
                 motion = motion,
                 onRoll = {
                     if (currentRootActive && pendingRoll == null) {
-                        enabledItems.randomOrNull()?.let { item ->
+                        enabledItems.pickForRoll(recentRollKeys)?.let { item ->
                             haptics.perform(HapticEvent.DICE_ROLL)
                             pendingRoll = SpeedDialRollSelection(item)
                         }
@@ -464,11 +471,11 @@ fun SpeedDialGridItem(
     enabled: Boolean = true,
     rollHighlight: Float = 0f,
 ) {
-    if (item.isHiddenByAiLabel()) return
+    if (item.isAiLabeled()) return
     val displayItem = if (item is PlaylistItem) localizedBuiltinPlaylist(item) else item
     val multilineSongTitle = item is SongItem && !item.isPodcast && Settings.shared.multilineSongTitles
     var captionHeightPx by remember { mutableIntStateOf(0) }
-    val shape = RoundedCornerShape(uiEnhanced(ThumbnailCornerRadius, 12.dp))
+    val shape = RoundedCornerShape(12.dp)
     val artworkShape =
         when (item) {
             is ArtistItem -> artistArtworkShape(item.id)
@@ -535,14 +542,6 @@ fun SpeedDialGridItem(
                         onDrawBehind { drawRect(scrim) }
                     },
         )
-
-        if (!Settings.shared.uiEnhancements && (item is SongItem || item is EpisodeItem)) {
-            SongThumbnailPlayOverlay(
-                isActive = isCurrent,
-                isPlaying = isPlaying,
-                shape = artworkShape,
-            )
-        }
 
         Row(
             modifier =

@@ -5,7 +5,6 @@
 
 package com.metrolist.android.ui.screens
 
-import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -22,7 +21,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.android.playback.LocalPlayerConnection
@@ -34,7 +32,8 @@ import com.metrolist.android.ui.menu.ArtistMenu
 import com.metrolist.android.ui.menu.PlaylistMenu
 import com.metrolist.android.ui.menu.SongMenu
 import com.metrolist.android.ui.theme.SystemBarAppearance
-import com.metrolist.android.utils.startActivitySafely
+import com.metrolist.android.ui.utils.withAlbumSongs
+import com.metrolist.android.utils.shareText
 import com.metrolist.android.viewmodels.ArtistViewModel
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.error_occurred
@@ -155,19 +154,6 @@ fun ArtistScreenHost(
     }
 
     fun refresh() = viewModel.shared.refresh {}
-
-    fun withAlbumSongs(
-        album: AlbumItem,
-        action: (List<SongItem>) -> Unit,
-    ) {
-        scope.launch {
-            GlobalYouTubeRepository.instance
-                .getAlbum(album.id)
-                ?.songs
-                ?.takeIf { it.isNotEmpty() }
-                ?.let(action)
-        }
-    }
 
     val listState = rememberLazyListState()
     var appBarVisible by remember { mutableStateOf(false) }
@@ -303,15 +289,7 @@ fun ArtistScreenHost(
                         }
                     },
                     onShare = {
-                        context.startActivitySafely(
-                            Intent.createChooser(
-                                Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, ShareUrls.artist(artist))
-                                },
-                                shareArtistText,
-                            ),
-                        )
+                        context.shareText(ShareUrls.artist(artist), shareArtistText)
                     },
                 )
             }
@@ -322,15 +300,7 @@ fun ArtistScreenHost(
                     onPlay = { playerConnection?.playPlaylist(playlist.id, playlist.title) },
                     onShuffle = { playerConnection?.playPlaylist(playlist.id, playlist.title, shuffle = true) },
                     onShare = {
-                        context.startActivitySafely(
-                            Intent.createChooser(
-                                Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, ShareUrls.playlist(playlist))
-                                },
-                                sharePlaylistText,
-                            ),
-                        )
+                        context.shareText(ShareUrls.playlist(playlist), sharePlaylistText)
                     },
                 )
             }
@@ -340,16 +310,7 @@ fun ArtistScreenHost(
                     onDismiss = { showArtistMenu = false },
                     onShuffle = { playArtistSongs(true) },
                     onShare = {
-                        val chooser =
-                            Intent
-                                .createChooser(
-                                    Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, ShareUrls.artist(displayArtist))
-                                    },
-                                    shareArtistText,
-                                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                        context.startActivitySafely(chooser)
+                        context.shareText(ShareUrls.artist(displayArtist), shareArtistText)
                     },
                 )
             }
@@ -360,26 +321,15 @@ fun ArtistScreenHost(
                     onPlay = { playerConnection?.playAlbum(album.id, album.title) },
                     onShuffle = { playerConnection?.playAlbum(album.id, album.title, shuffle = true) },
                     onShare = {
-                        UniversalShareLinks.shareAlbum(album) { text ->
-                            val chooser =
-                                Intent
-                                    .createChooser(
-                                        Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, text)
-                                        },
-                                        shareAlbumText,
-                                    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                            context.startActivitySafely(chooser)
-                        }
+                        UniversalShareLinks.shareAlbum(album) { text -> context.shareText(text, shareAlbumText) }
                     },
                     onPlayNext = {
-                        withAlbumSongs(album) { songs ->
+                        scope.withAlbumSongs(album) { songs ->
                             playerConnection?.addToQueue(songs, playNext = true)
                         }
                     },
                     onAddToQueue = {
-                        withAlbumSongs(album) { songs -> playerConnection?.addToQueue(songs) }
+                        scope.withAlbumSongs(album) { songs -> playerConnection?.addToQueue(songs) }
                     },
                     onGoToArtist = onNavigateToArtist,
                 )

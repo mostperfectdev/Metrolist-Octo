@@ -25,7 +25,9 @@ If no tag is accepted, `hl` is blank and InnerTubeX v0.13.1 or later leaves it o
 
 When Hide AI-generated music is on, Metrolist checks visible songs in the background. Search and batch queue responses omit the label. An anonymous Android Music `next` request asks only for the current video ID and the disclosure links on player badges. Metrolist checks the ID and YouTube's audio disclosure link, which stays the same across languages.
 
-A tagged song can appear briefly before the check finishes. The app remembers tagged songs for the session and caches negative results for an hour. If a check fails, the song stays visible. The app retries once after a minute if the row is still on screen. The separate AiSList artist cache still works offline. Turning the switch off disables both filters.
+YouTube's badge reads "This audio was altered or fully generated using AI", and music partners use it for both fully and partly generated tracks, so the label is not proof that a song is fully generated. `BlockedContent.feedSnapshot()` hides labeled songs from feeds: Home and browse sections, Speed Dial, radio and autoplay additions, search suggestions, playlist suggestions and the queue's suggested tracks. `BlockedContent.snapshot()` leaves them in the user's playlists, liked songs, library, history, statistics, queue, album and artist pages (including their browse pages and "See all" lists) and search results, where song rows show an AI badge. A song the user picks to start a radio stays in that radio.
+
+A tagged song can appear briefly in a feed before the check finishes. The app remembers tagged songs for the session and caches negative results for an hour. If a check fails, the song stays visible. The app retries once after a minute if the row is still on screen. The separate AiSList artist cache still works offline and hides those artists everywhere. Turning the switch off disables both filters and the badge.
 
 ## Pagination
 
@@ -38,6 +40,7 @@ App callers use `shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeRe
 - Podcast pagination follows distinct continuation branches and deduplicates episode IDs. Retain sibling tokens and failed cursors. Playlist, playlist-suggestion, album and podcast cursors accept the selected account's delegated page when discovery finishes, while other session changes cancel pagination. Whole-podcast actions need every episode.
 - Interactive browse/Home shelf loaders request first pages with `loadAllPages = false`. Resume shelf cursors before outer cursors, preserve response order and retain failures for retry.
 - `PlaylistPage.isOffline` marks an incomplete local snapshot. It cannot replace full stored membership, remote counts or account likes. Liked-song sync disables offline fallback.
+- Signing out keeps likes on saved library songs and local files. Only the same account can sync pending votes and edits made while signed out. A first login still imports guest likes.
 - Playlist queues finish continuations before recommendations. Full-queue consumers, including synchronized playback, need complete snapshots. Respect cancellation and Auto load more when accepting in-flight results.
 
 Artist failures retain available offline data. Without it, propagate the original error and log the response stage/status without bodies or credentials.
@@ -46,9 +49,13 @@ Greyed browse rows with a title and duration remain eligible for playback, inclu
 
 ## Search
 
-Content-region changes clear the previous visitor ID. Metrolist does not leave InnerTube's region-override flag set afterward, so authenticated search can send the replacement visitor with account cookies. Without that visitor, signed-in search often ranks covers and remixes above catalog originals. When search history recording signs the request in and the session still has no visitor, search fetches one before the query.
+All and Tracks use the public YouTube Music catalog with the selected content locale. Signed-in results can omit original recordings even with a fresh visitor ID. When a signed-in user records search history, Metrolist also submits the query to their account in parallel. It uses that response only if the catalog request fails. Pausing history skips the account request. History refresh and deletion wait for pending account requests even after search stops waiting for fallback results. If the HTTP request times out, only YouTube Music knows whether it recorded the query.
+
+Tracks pages reuse the catalog visitor and continuation token without changing the account session. Loading another page does not submit the query again. Other filters still use the account when history is on. After a content-region change clears the visitor ID, those filters fetch a replacement before searching.
 
 Home and submitted searches distinguish HTTP failures from transport failures. InnerTube HTTP errors show the response status without connection advice; I/O failures and request timeouts keep connection advice. Other failures use a generic retry message. Home and Search retain an error category and format its text when displayed, so changing app language does not require another request. Search keeps local fallback results alongside the online error. HTTP 400 alone does not establish that the selected content country is unsupported, so these messages do not diagnose a region or change content settings.
+
+A failed Home load keeps the content already shown. The inline error appears only when the feed is empty, and a manual refresh that fails over existing content reports it in a toast or snackbar on mobile. `HomeViewModel` retries a failed load up to five times over about two minutes, and again when the mobile app returns to the foreground or the network reconnects.
 
 Spotify account imports first search with the source album in the query, then retry without it if no exact title, artist and duration match is found. This handles YouTube Music catalog entries whose album metadata differs while keeping the match checks unchanged.
 
@@ -108,7 +115,7 @@ Android skips automatic caching for publisher audio. Casting and downloads still
 
 Video-to-audio results stay in memory for five minutes when found and seven days when missing. Failed counterpart or metadata lookups do not create missing entries. Changes to the account, content locale or content filters invalidate these track results.
 
-Video-to-audio lookup prefers YouTube's explicit counterpart and rejects changes between studio and alternate versions. Search fallback requires the complete title after artist-prefix and presentation-decorator removal and an exact artist name or shared artist ID. Known durations use the existing music-video ratio and intro/outro limits; the audio track may exceed the video's duration by at most 30 seconds. Matching tracks rank by shared artist ID, audio type, closest known duration and search order. The selected video stays when the title names a live performance, remix or other alternate version. Title normalization preserves Unicode combining marks. Audio-to-video selection rules and counterpart position maps remain unchanged. With music videos turned off, Android plays a requested video's own audio and looks up no audio counterpart; only Song mode with videos on swaps to the audio track.
+Video-to-audio lookup prefers YouTube's explicit counterpart and rejects changes between studio and alternate versions. Search fallback requires the complete title after artist-prefix and presentation-decorator removal and an exact artist name or shared artist ID. Known durations use the existing music-video ratio and intro/outro limits; the audio track may exceed the video's duration by at most 30 seconds. Matching tracks rank by shared artist ID, audio type, closest known duration and search order. The selected video stays when the title names a live performance, remix or other alternate version. Title normalization preserves Unicode combining marks. Audio-to-video selection rules and counterpart position maps remain unchanged. With music videos off, Android plays the video's own audio. The player can still look for a matching track to get metadata. With videos on, Song mode can use a matching audio track. A video with a live type and no positive duration skips the audio track lookup. Recordings with a positive duration keep the usual matching rules.
 
 ## History and uploads
 
@@ -124,7 +131,13 @@ Providers advertise capabilities. Do not substitute a generic sidecar token for 
 
 A CDN 403 for an explicitly untokenized `_nopo` profile excludes that profile without discarding unrelated cached attestation. Tokenized or unidentified profiles invalidate attestation. Retain provider cooldowns, bounded mint deadlines and account/visitor validation.
 
-After a web-token rejection, audio requests try tokenless VISIONOS first. A failed probe continues through the normal clients. Video and YouTube canvas requests keep their video requirement and skip this audio-only preference.
+After a web-token rejection, audio requests try tokenless VISIONOS 0.1 first. If a tokenized profile was already rejected for the same song, they try `IOS_PRODUCER` next, because the remaining web clients carry the same rejected token. A failed probe continues through the normal clients. Video and YouTube canvas requests keep their video requirement and skip this audio-only preference.
+
+If the preferred clients fail for any reason, including a redirected watch page or a transport error, automatic playback still tries the deferred visionOS clients. They can request a stream without the watch configuration. Rate limits still stop extraction.
+
+`ExtractionCooldown` pauses extraction after HTTP 429, and after repeated 408 or 5xx answers. Requests that never got an answer do not count, because they point at the connection and not at YouTube.
+
+Stream URLs carry their deadline in server time. InnerTubeX converts it with the `Date` header of the player response, so `PlaybackResource.expiresAt` is on the device's clock. Compare it with the device clock and do not correct it again.
 
 Android and desktop playback allow InnerTubeX's progressive transport, which iOS, downloads and canvas requests do not. `IOS_PRODUCER` needs no PO token, but YouTube only returns muxed 360p itag 18 for it, so selection tries it after every other healthy client. `PlaybackResource.isMuxedProgressive` keeps those files out of the persistent song caches, so a later play resolves a full-quality stream again.
 
@@ -148,7 +161,7 @@ Android closes storage off the playback thread. Video hiding must wait until the
 
 ## Live stream classification
 
-Player metadata uses current-live flags or an HLS-only response without a finite duration. `isLiveContent` alone does not mark an active stream. Recordings with a finite duration keep seeking and the normal client fallback, including saved songs with a live performance type. Confirmed live playback clears the song duration so extraction and player controls use the same classification.
+Player metadata uses current-live flags or an HLS-only response without a finite duration. For queue, browse and search songs, a live badge takes priority when the parsed duration is missing or zero. `isLiveContent` alone does not mark an active stream. Recordings with a finite duration keep seeking and the normal client fallback, including saved songs with a live performance type. Confirmed live playback clears the song duration so extraction and player controls use the same classification.
 
 Stream resolution uses the same rule for Android HLS responses. Extracted streams retain finite durations from client metadata, SABR or the queued song. Playback resources carry the resolver's classification; client profiles and URL markers alone do not mark a song live.
 

@@ -1,16 +1,16 @@
-- Bleskurýchle prehrávanie hudby zo služby YouTube Music bez prerušenia
-- Prihláste sa do služby YouTube Music alebo používajte aplikáciu aj bez prihlásenia
-- Dizajn Material 3 Expressive
-- Discord Rich Presence a automatické zaznamenávanie vypočutých skladieb v službách Last.fm a ListenBrainz
-- Bez reklám
-- Počúvajte hudbu online spolu s ostatnými v reálnom čase
-- Prenášajte hudbu do zariadení Google Cast a F-Cast, do reproduktorov SONOS alebo cez DLNA
-- Importujte zálohy a zoznamy skladieb z najmenej 30 ďalších klientov a 6 rôznych služieb
-- Rozpoznávajte hudbu pomocou služby Shazam
-- Rýchlo vyhľadajte texty piesní pomocou vlastnej služby aplikácie a pozrite si ich preklady a prepisy do latinky
-- Rozhranie preložené do viac ako 15 jazykov
-- Prehrávajte videá
-- Vyberte si z množstva možností filtrovania obsahu
-- Videá Canvas zo služieb Apple Music, Spotify a YouTube Music
-- Vyberte si vzhľad prehrávača, miniatúr, miniprehrávača a pozadia
-- ... a oveľa viac!
+- Blazingly fast interruption-free YouTube Music playback
+- YouTube Music login support, logged-out users can also enjoy the app
+- Material 3 Expressive design
+- Discord Rich Presence, Scrobbling thru Last.fm and Listenbrainz
+- No ads
+- Listen Together with other people online in real-time
+- Casting to Google Cast, F-Cast, SONOS speakers, and over DLNA
+- Importing backups/playlists from 30+ other clients and 6 different services
+- Music recognition thru Shazam
+- Fast custom lyrics provider, lyrics translations and romanization
+- Translations in over 15 languages
+- Video playback support
+- Extensive content filtering options
+- Canvas from Apple Music, Spotify, and YouTube Music
+- Multiple player, thumbnail, miniplayer, and background types to choose from
+- ... and much more!

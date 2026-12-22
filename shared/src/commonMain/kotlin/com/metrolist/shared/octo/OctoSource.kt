@@ -39,6 +39,7 @@ import com.metrolist.shared.model.HomeSection
 import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.RadioQueueChip
 import com.metrolist.shared.model.RadioQueuePage
+import com.metrolist.shared.model.SearchContinuation
 import com.metrolist.shared.model.SearchFilter
 import com.metrolist.shared.model.SearchResultPage
 import com.metrolist.shared.model.SearchSuggestions
@@ -368,10 +369,10 @@ class OctoSource(
     suspend fun searchFiltered(
         query: String,
         filter: SearchFilter,
-        continuation: String?,
+        continuation: SearchContinuation?,
     ): SearchResultPage {
         val octo = client()
-        val offset = continuation?.removePrefix(SEARCH_CONTINUATION_PREFIX)?.toIntOrNull() ?: 0
+        val offset = continuation?.token?.removePrefix(SEARCH_CONTINUATION_PREFIX)?.toIntOrNull() ?: 0
 
         // Whether more pages follow depends on what the server sent, before Library songs only took any out.
         fun page(
@@ -380,7 +381,9 @@ class OctoSource(
         ): SearchResultPage =
             SearchResultPage(
                 items = items,
-                continuation = "$SEARCH_CONTINUATION_PREFIX${offset + SEARCH_PAGE_SIZE}".takeIf { sent >= SEARCH_PAGE_SIZE },
+                continuation =
+                    SearchContinuation("$SEARCH_CONTINUATION_PREFIX${offset + SEARCH_PAGE_SIZE}", authenticated = true)
+                        .takeIf { sent >= SEARCH_PAGE_SIZE },
             )
         return when (filter) {
             SearchFilter.SONG -> {

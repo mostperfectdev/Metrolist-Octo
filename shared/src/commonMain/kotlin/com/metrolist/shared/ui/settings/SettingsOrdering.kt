@@ -73,6 +73,7 @@ internal fun List<SettingsGroupRegistration>.prioritized(page: SettingsPageId): 
                         "showLibraryTab",
                         "slimNavigation",
                         "forceBottomNavBar",
+                        "editSidebar",
                         "voiceSearch",
                     )
                 }
@@ -123,6 +124,7 @@ internal fun List<SettingsGroupRegistration>.prioritized(page: SettingsPageId): 
                         "hidePodcasts",
                         "hidePlaylistRecommendations",
                         "blockAiArtists",
+                        "skipSoundProofArtists",
                         "hideShortSongs",
                         "minimumDuration",
                         "explicitOnly",
@@ -174,6 +176,7 @@ internal fun List<SettingsGroupRegistration>.prioritized(page: SettingsPageId): 
                         "monochromePlayerControls",
                         "immersivePlayer",
                         "showPlayerCastButton",
+                        "showPlayerCollapseButton",
                         "musicVideoPlaybackEnabled",
                         "showPlayerVideoButton",
                         "musicVideoQuality",

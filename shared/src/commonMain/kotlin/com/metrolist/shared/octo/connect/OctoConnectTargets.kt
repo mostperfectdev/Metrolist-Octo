@@ -338,6 +338,7 @@ class OctoConnectTargets(
                     }
 
                     DcPlaybackAction.SELECT -> {
+                        val staysPaused = command.preservePlaying && !current.playback.playing
                         val song = items.getOrNull(command.index) ?: return error(DcSyncError.INVALID_MESSAGE)
                         if (command.toIndex >= 0) return error(DcSyncError.NOT_ALLOWED)
                         buildList {
@@ -348,7 +349,7 @@ class OctoConnectTargets(
                                 },
                             )
                             if (command.positionMs > 0) add(action("seek") { put("positionMs", command.positionMs) })
-                            if (command.startPlaying == false) add(action("pause"))
+                            if (staysPaused || command.startPlaying == false) add(action("pause"))
                         }
                     }
 

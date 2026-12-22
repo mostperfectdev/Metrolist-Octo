@@ -104,7 +104,6 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -128,7 +127,6 @@ import com.metrolist.shared.settings.PlayerBackgroundStyle
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.zoomedLyricsTextSize
 import com.metrolist.shared.ui.components.ContainedLoadingIndicator
-import com.metrolist.shared.ui.components.expressiveEntrance
 import com.metrolist.shared.ui.components.lyrics.words.LocalLyricsAnimationVisible
 import com.metrolist.shared.ui.components.lyrics.words.LyricsAnimationStyle
 import com.metrolist.shared.ui.components.lyrics.words.withLyricsMotion
@@ -170,6 +168,44 @@ private fun visibleLyricsLinePosition(
     visiblePositions[sourceIndex]
         ?: visiblePositions.entries.minByOrNull { (index, _) -> abs(index - sourceIndex) }?.value
         ?: sourceIndex
+
+// Height spanned by the active lines' list items. Runs on every layoutInfo change, so it avoids allocating.
+private fun activeLineGroupHeight(
+    items: List<LazyListItemInfo>,
+    activeLineIndices: List<Int>,
+    lineListIndices: IntArray,
+    playbackListIndex: Int,
+): Int {
+    var hasMappedLine = false
+    for (i in activeLineIndices.indices) {
+        if (activeLineIndices[i] in lineListIndices.indices) {
+            hasMappedLine = true
+            break
+        }
+    }
+    var top = Int.MAX_VALUE
+    var bottom = Int.MIN_VALUE
+    for (i in items.indices) {
+        val item = items[i]
+        var isActive = false
+        if (hasMappedLine) {
+            for (j in activeLineIndices.indices) {
+                if (lineListIndices.getOrElse(activeLineIndices[j]) { -1 } == item.index) {
+                    isActive = true
+                    break
+                }
+            }
+        } else {
+            isActive = playbackListIndex >= 0 && item.index == playbackListIndex
+        }
+        if (isActive) {
+            if (item.offset < top) top = item.offset
+            val itemBottom = item.offset + item.size
+            if (itemBottom > bottom) bottom = itemBottom
+        }
+    }
+    return if (top == Int.MAX_VALUE) 0 else bottom - top
+}
 
 private fun LyricsListItem.listKey(): String =
     when (this) {
@@ -423,21 +459,12 @@ fun LyricsView(
         }
 
     val hasMultipleSingers =
-        remember(lineAlignments, agents, lyrics, Settings.shared.respectAgentPositioning) {
+        remember(agents, lyrics, Settings.shared.respectAgentPositioning) {
             Settings.shared.respectAgentPositioning &&
-                (
-                    lineAlignments.values.distinct().size > 1 ||
-                        agents.size > 1 ||
-                        lyrics.mapNotNull { it.agent }.distinct().size > 1
-                )
+                (agents.size > 1 || lyrics.mapNotNull { it.agent }.distinct().size > 1)
         }
 
-    val providerTextAlign =
-        when (Settings.shared.lyricsTextPosition.uppercase()) {
-            "LEFT" -> TextAlign.Start
-            "RIGHT" -> TextAlign.End
-            else -> TextAlign.Center
-        }
+    val providerTextAlign = LyricsUtils.textAlignment(Settings.shared.lyricsTextPosition)
 
     val syncSnapshotState =
         remember(
@@ -670,17 +697,12 @@ fun LyricsView(
         val activeLineGroupHeightPx by remember(lazyListState, scrollTargetState, lyricsItemIndex) {
             derivedStateOf(structuralEqualityPolicy()) {
                 val target = scrollTargetState.value
-                val activeListIndices =
-                    target.activeIndices
-                        .mapNotNull { lyricsItemIndex.lineListIndices.getOrNull(it) }
-                        .ifEmpty { listOfNotNull(target.playbackListIndex.takeIf { it >= 0 }) }
-                val activeItems =
-                    lazyListState.layoutInfo.visibleItemsInfo.filter { it.index in activeListIndices }
-                if (activeItems.isEmpty()) {
-                    0
-                } else {
-                    activeItems.maxOf { it.offset + it.size } - activeItems.minOf { it.offset }
-                }
+                activeLineGroupHeight(
+                    items = lazyListState.layoutInfo.visibleItemsInfo,
+                    activeLineIndices = target.activeIndices,
+                    lineListIndices = lyricsItemIndex.lineListIndices,
+                    playbackListIndex = target.playbackListIndex,
+                )
             }
         }
         val anchorY = viewportHeightPx * LYRICS_ANCHOR_RATIO
@@ -1180,7 +1202,6 @@ fun LyricsView(
                         modifier =
                             Modifier
                                 .fillMaxSize()
-                                .expressiveEntrance()
                                 .fadingEdge(
                                     top = fadeTop,
                                     bottom = fadeBottom,
@@ -1555,7 +1576,7 @@ fun LyricsView(
                                                             isInteractive = isInteractive,
                                                             isSelected = selectedIndices.contains(idx),
                                                             isSelectionMode = isSelectionMode,
-                                                            alignment = lineAlignments[idx] ?: TextAlign.Start,
+                                                            alignment = lineAlignments[idx] ?: providerTextAlign,
                                                             hasMultipleSingers = hasMultipleSingers,
                                                             textSizeMultiplier = textSizeMultiplier,
                                                             textColor = textColor,

@@ -194,6 +194,7 @@ internal fun MobileItemMenu(
                         onPlayNext = { playbackController.playNext(listOf(song.fromPlaylist(queuePlaylistId))) },
                         onAddToQueue = { playbackController.addToQueue(listOf(song.fromPlaylist(queuePlaylistId))) },
                         onTogglePin = pin.toggle,
+                        pinMoves = pin.moves,
                         onAddToPlaylist = {
                             onAddToPlaylist(song)
                             onDismiss()
@@ -286,6 +287,7 @@ internal fun MobileItemMenu(
                         onPlayNext = playbackActions::playNext,
                         onAddToQueue = playbackActions::addToQueue,
                         onTogglePin = pin.toggle,
+                        pinMoves = pin.moves,
                         onHideFromLibrary =
                             {
                                 HiddenLibraryItems.hide(
@@ -378,6 +380,7 @@ internal fun MobileItemMenu(
                         onPlayNext = playbackActions::playNext,
                         onAddToQueue = playbackActions::addToQueue,
                         onTogglePin = pin.toggle,
+                        pinMoves = pin.moves,
                         onShare = {
                             onDismiss()
                             UniversalShareLinks.shareAlbum(item, onCopyText)
@@ -414,6 +417,7 @@ internal fun MobileItemMenu(
                         onPlayNext = playbackActions::playNext,
                         onAddToQueue = playbackActions::addToQueue,
                         onTogglePin = pin.toggle,
+                        pinMoves = pin.moves,
                         onShare = {
                             onDismiss()
                             onCopyText(ShareUrls.artist(item))
@@ -447,6 +451,7 @@ internal fun MobileItemMenu(
                         onPlayNext = playbackActions::playNext,
                         onAddToQueue = playbackActions::addToQueue,
                         onTogglePin = pin.toggle,
+                        pinMoves = pin.moves,
                         onShare = {
                             onDismiss()
                             onCopyText(ShareUrls.podcast(item.id))

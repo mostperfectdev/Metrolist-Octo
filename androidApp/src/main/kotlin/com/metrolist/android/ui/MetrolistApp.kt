@@ -249,7 +249,6 @@ import com.metrolist.shared.constants.ModernMiniPlayerBottomSpacing
 import com.metrolist.shared.constants.WideNavigationRailCollapsedWidth
 import com.metrolist.shared.constants.modernMiniPlayerHeight
 import com.metrolist.shared.db.MusicDatabase
-import com.metrolist.shared.db.entities.KIND_DOWNLOAD
 import com.metrolist.shared.db.isHistoryPlaylistId
 import com.metrolist.shared.deviceconnect.DeviceConnectPairingHost
 import com.metrolist.shared.generated.resources.Res
@@ -308,6 +307,7 @@ import com.metrolist.shared.state.GlobalYouTube
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.state.UploadNotificationState
 import com.metrolist.shared.state.applyContentRegion
+import com.metrolist.shared.state.observeDownloadedSongIds
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.OctoAddSnackbar
 import com.metrolist.shared.ui.OctoSongFixHost
@@ -371,6 +371,7 @@ import com.metrolist.shared.ui.theme.resolveThemeSeedColor
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.ui.utils.LocalMouseScrollFactors
 import com.metrolist.shared.utils.BlockScreenshots
+import com.metrolist.shared.utils.WHITESPACE_REGEX
 import com.metrolist.shared.utils.extractListenTogetherRoomCode
 import com.metrolist.shared.utils.parseYouTubePodcastId
 import com.metrolist.shared.utils.parseYouTubeStartPositionMs
@@ -441,12 +442,16 @@ fun MetrolistApp(
     }
 
     val systemJvmLocale = AppLocale.systemLocale(context)
-
-    GlobalYouTube.applyContentRegion(
-        contentCountry = Settings.shared.contentCountry,
-        contentLanguage = Settings.shared.contentLanguage,
-        systemLocale = systemJvmLocale,
-    )
+    val contentCountry = Settings.shared.contentCountry
+    val contentLanguage = Settings.shared.contentLanguage
+    // Not in composition: it writes settings that startup code also writes, which fails the snapshot apply.
+    LaunchedEffect(contentCountry, contentLanguage, systemJvmLocale) {
+        GlobalYouTube.applyContentRegion(
+            contentCountry = contentCountry,
+            contentLanguage = contentLanguage,
+            systemLocale = systemJvmLocale,
+        )
+    }
 
     val playbackViewModel: PlaybackViewModel = koinViewModel()
     val libraryViewModel: LibraryViewModel = koinViewModel()
@@ -743,7 +748,7 @@ fun MetrolistApp(
         RemoteApiHost(database, playbackController)
         val downloadedSongIds by
             remember(database) {
-                database.dao().cachedAudioIdsByKind(KIND_DOWNLOAD).distinctUntilChanged().map { ids ->
+                database.observeDownloadedSongIds().distinctUntilChanged().map { ids ->
                     withContext(Dispatchers.Default) { ids.toSet() }
                 }
             }.collectAsStateWithLifecycle(initialValue = emptySet())
@@ -1726,6 +1731,10 @@ fun MetrolistApp(
                                                                 libraryScrollToTopEvents,
                                                                 libraryViewModel,
                                                                 onSearchResultsVisible = { searchResultsVisible = it },
+                                                                onSearchInApp = { query ->
+                                                                    pendingSearchQuery = query
+                                                                    navigator.navigateToRoot(Screen.Search)
+                                                                },
                                                             )
                                                         }
                                                     CompositionLocalProvider(LocalHostDefaultProvider provides routeHostDefaults) {
@@ -1952,6 +1961,7 @@ fun MetrolistApp(
                             val playerLifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
                             PlayerScreen(
                                 isScreenVisible = playerLifecycleState.isAtLeast(Lifecycle.State.STARTED),
+                                showCollapseButton = usesDirectionalNavigation,
                                 supportsLandscapeLyricsExpansion = !usesDirectionalNavigation,
                                 supportsLandscapeOverlayControls = !usesDirectionalNavigation,
                                 viewModel = playerViewModel,
@@ -1959,12 +1969,12 @@ fun MetrolistApp(
                                 requestPlayPauseFocus = focusPlayPauseOnPlayerExpand,
                                 onPlayPauseFocusRequested = { focusPlayPauseOnPlayerExpand = false },
                                 onLyricsVisibleChange = { lyricsVisible = it },
-                                onOpenLyricsSettings = {
+                                onOpenLyricsSettings = { page ->
                                     playerBottomSheetState.collapseSoft()
                                     lyricsSettingsOpenId += 1
                                     navigator.navigate(
                                         Screen.SettingsPage(
-                                            page = SettingsPageId.LYRICS,
+                                            page = page,
                                             launchId = lyricsSettingsOpenId,
                                         ),
                                     )
@@ -2364,7 +2374,7 @@ fun Intent.toIncomingDestination(): IncomingDestination? {
                     getCharSequenceExtra(Intent.EXTRA_TEXT)
                         ?.toString()
                         ?.trim()
-                        ?.split(Regex("\\s+"))
+                        ?.split(WHITESPACE_REGEX)
                         .orEmpty()
                 } else {
                     emptyList()
@@ -2544,6 +2554,7 @@ fun getEntryProvider(
     libraryScrollToTopEvents: SharedFlow<Long>,
     libraryViewModel: LibraryViewModel,
     onSearchResultsVisible: (Boolean) -> Unit = {},
+    onSearchInApp: (String) -> Unit = {},
 ): (NavKey) -> NavEntry<NavKey> =
     entryProvider<NavKey> {
         entry<Screen.Home>(metadata = navTabMetadata) {
@@ -2645,6 +2656,7 @@ fun getEntryProvider(
             RecognitionScreen(
                 onNavigateBack = { navigator.goBack() },
                 onNavigateToHistory = { navigator.navigate(Screen.RecognitionHistory) },
+                onSearchInApp = onSearchInApp,
             )
         }
         entry<Screen.RecognitionHistory>(metadata = navTabMetadata) {

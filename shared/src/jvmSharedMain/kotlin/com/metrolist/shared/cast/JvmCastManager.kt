@@ -731,6 +731,9 @@ class JvmCastManager(
                         isBuffering = false,
                         hasEnded = false,
                         mediaGeneration = observedGeneration,
+                        // The abandoned load may have changed what the receiver is playing.
+                        queueEntry = null,
+                        mediaVideoId = null,
                     )
             }
             observeSessionState(activeSession, device, observedGeneration)
@@ -978,7 +981,7 @@ class JvmCastManager(
         failedLocations: MutableSet<String>,
     ): List<CastDevice> {
         // Each source is capped separately. Failed descriptions must not cost the other source a slot.
-        val locations = (sonosLocations + ssdpLocations).distinct()
+        val locations = (sonosLocations.filterNot(::isOwnLocation) + ssdpLocations).distinct()
         val requests = Semaphore(MAX_DLNA_DEVICES)
         val discovered =
             coroutineScope {
@@ -1049,7 +1052,10 @@ class JvmCastManager(
                     break
                 }
                 if (!isLocalNetworkAddress(packet.address)) continue
-                parseSsdpLocation(packet.data.copyOf(packet.length).toString(Charsets.UTF_8))?.let(locations::add)
+                val location = parseSsdpLocation(packet.data.copyOf(packet.length).toString(Charsets.UTF_8)) ?: continue
+                // Only a renderer running on this device may send requests back to it.
+                if (isOwnLocation(location) && !isOwnAddress(packet.address)) continue
+                locations.add(location)
             }
         }
         return locations.toList()
@@ -1158,4 +1164,5 @@ internal fun parseSsdpLocation(response: String): String? {
             if (separator <= 0 || !line.substring(0, separator).trim().equals("location", true)) return@mapNotNull null
             line.substring(separator + 1).trim().takeIf(String::isNotEmpty)
         }.firstOrNull()
+        ?.takeIf(::isLanRendererLocation)
 }

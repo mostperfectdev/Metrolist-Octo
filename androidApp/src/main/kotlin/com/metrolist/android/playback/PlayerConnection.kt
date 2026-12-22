@@ -15,7 +15,7 @@ import com.metrolist.android.R
 import com.metrolist.android.deviceconnect.AndroidDeviceConnect
 import com.metrolist.android.deviceconnect.toDeviceConnectRepeatMode
 import com.metrolist.android.listentogether.AndroidListenTogetherManager
-import com.metrolist.android.models.decodePersistPlayerState
+import com.metrolist.android.models.restorePlayerState
 import com.metrolist.shared.api.PlaylistPage
 import com.metrolist.shared.cast.CastDevice
 import com.metrolist.shared.cast.CastState
@@ -40,13 +40,13 @@ import com.metrolist.shared.playback.PlaybackSeekSource
 import com.metrolist.shared.playback.PlayerSession
 import com.metrolist.shared.playback.QUEUE_SOURCE_ADDED_MANUALLY
 import com.metrolist.shared.playback.QueueRemoval
+import com.metrolist.shared.playback.QueueUndo
 import com.metrolist.shared.playback.SleepTimerState
 import com.metrolist.shared.playback.ffmpeg.DirectPlaybackCache
 import com.metrolist.shared.playback.fromPlaylist
 import com.metrolist.shared.playback.isRecommendationGeneratedQueueSource
 import com.metrolist.shared.playback.isRecommendedQueueSource
 import com.metrolist.shared.playback.shouldPlayAfterSongChange
-import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.MusicVideoQuality
 import com.metrolist.shared.settings.ResumeOnOpenMode
 import com.metrolist.shared.settings.Settings
@@ -180,45 +180,6 @@ internal fun queueEntryIndices(
             }
         }
     return indices.takeIf { it.size == entryKeys.size }
-}
-
-internal data class QueueUndo(
-    val removals: List<QueueRemoval>,
-    val before: MusicQueueSnapshot,
-    val after: MusicQueueSnapshot,
-    val sessionId: String?,
-    val queueRevision: Long?,
-) {
-    fun isCurrent(
-        queue: MusicQueueSnapshot,
-        sessionId: String?,
-        queueRevision: Long?,
-    ): Boolean =
-        this.sessionId == sessionId && after.currentIndex == queue.currentIndex &&
-            if (sessionId == null) after == queue else this.queueRevision == queueRevision
-
-    fun originalRemovalIndices(): Set<Int> {
-        val remaining = before.displayedItems.indices.toMutableList()
-        return buildSet {
-            removals.forEach { removal ->
-                removal.items.sortedByDescending { it.index }.forEach { add(remaining.removeAt(it.index)) }
-            }
-        }
-    }
-
-    fun append(
-        removal: QueueRemoval,
-        before: MusicQueueSnapshot,
-        after: MusicQueueSnapshot,
-        sessionId: String?,
-        currentRevision: Long?,
-        resultingRevision: Long? = currentRevision,
-    ): QueueUndo =
-        if (isCurrent(before, sessionId, currentRevision)) {
-            copy(removals = removals + removal, after = after, queueRevision = resultingRevision)
-        } else {
-            QueueUndo(listOf(removal), before, after, sessionId, resultingRevision)
-        }
 }
 
 class PlayerConnection(
@@ -585,16 +546,15 @@ class PlayerConnection(
             return
         }
         if (previewJob?.isActive == true) return
-        val writerRevision = MusicService.playbackPersistenceRevision()
         previewJob =
             scope.launch {
+                MusicService.awaitFinalPlaybackState()
+                val writerRevision = MusicService.playbackPersistenceRevision()
                 val restored =
                     withContext(Dispatchers.IO) {
                         runCatching {
-                            val raw = Settings.shared.persistentPlaybackState
-                            if (raw.isBlank()) return@runCatching null
-                            decodePersistPlayerState(raw, Settings.shared.persistentPlaybackPosition)
-                                .restoredPlaybackState(Settings.shared.rememberShuffleAndRepeat, BlockedContent.snapshot()::isBlocked)
+                            restorePlayerState()
+                                ?.restoredPlaybackState(Settings.shared.rememberShuffleAndRepeat, queueBlockFilter())
                         }.onFailure { Timber.w(it, "Could not restore playback preview") }.getOrNull()
                     } ?: return@launch
                 if (bindingRequested || musicService != null || MusicService.running.value) return@launch
@@ -898,12 +858,12 @@ class PlayerConnection(
         playWhenConnected(generation) { playSongInternal(song, url, startPositionMs, startVideo) }
     }
 
-    private fun localSongChangeStartsPlayback(): Boolean =
+    private fun localSongChangeStartsPlayback(sessionPlaying: Boolean? = null): Boolean =
         _castState.value.isConnected ||
             shouldPlayAfterSongChange(
                 keepPaused = Settings.shared.keepPausedOnSongChange,
-                hasCurrentSong = _currentSong.value != null,
-                playbackRequested = musicService?.player?.wantsPlayback == true,
+                hasCurrentSong = sessionPlaying != null || _currentSong.value != null,
+                playbackRequested = sessionPlaying ?: (musicService?.player?.wantsPlayback == true),
             )
 
     private fun playSongInternal(
@@ -1007,7 +967,7 @@ class PlayerConnection(
     ) {
         scope.launch {
             try {
-                val songs = BlockedContent.filterPlayableSongs(withContext(Dispatchers.IO) { load() })
+                val songs = playableQueueSongs(withContext(Dispatchers.IO) { load() })
                 if (songs.isEmpty()) {
                     Toast.makeText(context, getString(Res.string.playlist_unavailable), Toast.LENGTH_SHORT).show()
                 } else {
@@ -1034,7 +994,7 @@ class PlayerConnection(
                     val page =
                         withContext(Dispatchers.IO) {
                             var loaded = load()
-                            while (loaded != null && loaded.hasMore && BlockedContent.filterPlayableSongs(loaded.songs).isEmpty()) {
+                            while (loaded != null && loaded.hasMore && playableQueueSongs(loaded.songs).isEmpty()) {
                                 loaded = GlobalYouTubeRepository.instance.continuePlaylistPage(loaded, applyContentFilters = false)
                             }
                             loaded
@@ -1044,7 +1004,7 @@ class PlayerConnection(
                     val songs =
                         page
                             ?.songs
-                            ?.let(BlockedContent::filterPlayableSongs)
+                            ?.let(::playableQueueSongs)
                             .orEmpty()
                             .fromPlaylist(playlistId)
                     if (songs.isEmpty()) {
@@ -1073,7 +1033,7 @@ class PlayerConnection(
         playlistPage: PlaylistPage? = null,
         songsOnly: Boolean = false,
     ) {
-        val playableSongs = BlockedContent.filterPlayableSongs(songs)
+        val playableSongs = playableQueueSongs(songs)
         if (playableSongs.isEmpty()) return
         playQueue(
             playableSongs,
@@ -1171,7 +1131,7 @@ class PlayerConnection(
                             }
                         if (generation == explicitPlaybackGeneration) {
                             playlistRequestJob = null
-                            val additions = BlockedContent.filterPlayableSongs(complete.songs.drop(playlistPage.songs.size))
+                            val additions = playableQueueSongs(complete.songs.drop(playlistPage.songs.size))
                             playQueue(
                                 songs + additions.fromPlaylist(songs.firstOrNull()?.queuePlaylistId),
                                 startIndex,
@@ -1515,8 +1475,11 @@ class PlayerConnection(
         player.skipToQueueItem(if (toIndex >= 0) toIndex else index, resumePlayback = localSongChangeStartsPlayback())
     }
 
-    override fun skipToQueueEntry(entryKey: Long) {
-        if (deferUntilConnected { skipToQueueEntry(entryKey) }) return
+    override fun skipToQueueEntry(
+        entryKey: Long,
+        backward: Boolean,
+    ) {
+        if (deferUntilConnected { skipToQueueEntry(entryKey, backward) }) return
         if (AndroidListenTogetherManager.isGuestPlaybackLocked) return
         val player = musicService?.player ?: return
         val state = player.queueState.value
@@ -1531,14 +1494,18 @@ class PlayerConnection(
                     index = index,
                     toIndex = targetIndex,
                     promoteSuggestion = updatedSong != null,
+                    preservePlaying = backward && Settings.shared.keepPausedOnSongChange,
+                    startPlaying =
+                        if (backward) localSongChangeStartsPlayback(AndroidDeviceConnect.manager.remote.sessionPlaying) else null,
                 ),
                 expectedQueue = expectedQueue,
+                requireActiveSession = backward,
             )
         ) {
             return
         }
         if (updatedSong != null) player.moveQueueItem(index, targetIndex, updatedSong)
-        player.skipToQueueItem(targetIndex, resumePlayback = localSongChangeStartsPlayback())
+        player.skipToQueueItem(targetIndex, resumePlayback = localSongChangeStartsPlayback(), backward = backward)
     }
 
     fun setPlaybackPitch(pitch: Float) {
@@ -1705,7 +1672,7 @@ class PlayerConnection(
         if (AndroidListenTogetherManager.isGuestPlaybackLocked || songs.isEmpty()) return
         if (deferUntilConnected { addToQueue(songs, playNext) }) return
         val preparedSongs =
-            BlockedContent.filterPlayableSongs(songs).map { song ->
+            playableQueueSongs(songs).map { song ->
                 if (song.queueSourceTitle.isRecommendationGeneratedQueueSource()) {
                     song.copy(queueSourceTitle = QUEUE_SOURCE_ADDED_MANUALLY)
                 } else {
@@ -1951,8 +1918,7 @@ class PlayerConnection(
             _currentPosition.value = 0L
             _duration.value = 0L
             Settings.shared.pendingContinuePlayback = false
-            Settings.shared.persistentPlaybackState = ""
-            Settings.shared.persistentPlaybackPosition = ""
+            MusicService.clearPlaybackPreview()
             updateProgress()
             return
         }
@@ -2005,9 +1971,12 @@ class PlayerConnection(
         songs: List<SongItem>,
         startIndex: Int,
         title: String?,
+        expectedSelection: Long?,
+        onSelection: (Long) -> Unit,
     ): String? {
         awaitConnected()
-        reserveExplicitPlaybackGeneration()
+        if (expectedSelection != null && expectedSelection != explicitPlaybackGeneration) return null
+        onSelection(reserveExplicitPlaybackGeneration())
         return musicService?.playQueueFromRemote(songs, startIndex, title)
     }
 

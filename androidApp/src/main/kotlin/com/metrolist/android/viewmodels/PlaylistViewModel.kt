@@ -18,7 +18,6 @@ import com.metrolist.shared.api.shouldLoadPlaylistPage
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.db.cacheRemotePlaylist
 import com.metrolist.shared.db.emptyHistoryPlaylist
-import com.metrolist.shared.db.entities.KIND_DOWNLOAD
 import com.metrolist.shared.db.entities.Playlist
 import com.metrolist.shared.db.entities.PlaylistEntity
 import com.metrolist.shared.db.entities.PlaylistSongMap
@@ -66,6 +65,7 @@ import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.state.SongMetadataState
+import com.metrolist.shared.state.observeDownloadedSongIds
 import com.metrolist.shared.utils.Logger
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.CancellationException
@@ -171,7 +171,12 @@ class PlaylistViewModel(
         val metadataRevision = SongMetadataState.revision.value
         val loaded =
             withContext(Dispatchers.Default) {
-                prepareLoadedPlaylist(BlockedContent.filterSongs(songs), BlockedContent.filterSongs(suggestions), options, hasMore)
+                prepareLoadedPlaylist(
+                    BlockedContent.filterSongs(songs),
+                    BlockedContent.filterSongs(suggestions, BlockedContent.feedSnapshot()),
+                    options,
+                    hasMore,
+                )
             }
         // A drag can change the displayed order while the remote item IDs are being cached.
         if (expectedSongs != null && _songs.value !== expectedSongs) return
@@ -1134,7 +1139,7 @@ class PlaylistViewModel(
 
     private fun loadDownloadedSongIds() {
         viewModelScope.launch {
-            database.dao().cachedAudioIdsByKind(KIND_DOWNLOAD).distinctUntilChanged().collect { ids ->
+            database.observeDownloadedSongIds().distinctUntilChanged().collect { ids ->
                 _downloadedSongIds.value = withContext(Dispatchers.Default) { ids.toSet() }
             }
         }

@@ -1,16 +1,16 @@
-- Mabilis na simulan at tuloy-tuloy na pakinggan ang musika sa YouTube Music
-- Mag-sign in sa YouTube Music o gamitin ang app kahit hindi naka-sign in
-- Disenyong Material 3 Expressive
-- Discord Rich Presence at awtomatikong pagtatala ng mga pinapakinggan mo sa Last.fm at ListenBrainz
-- Walang mga ad
-- Sabay-sabay kayong makinig ng musika online nang real time
-- Mag-cast sa mga Google Cast at F-Cast device, sa mga speaker ng SONOS, o sa pamamagitan ng DLNA
-- Mag-import ng mga backup at playlist mula sa 30 o higit pang ibang app at 6 na magkakaibang serbisyo
-- Tukuyin ang mga kanta gamit ang Shazam
-- Mabilis na hanapin ang liriko gamit ang sariling serbisyo ng app at basahin ang salin o ang liriko sa alpabetong Latin
-- Available sa mahigit 15 wika
-- Mag-play ng mga video
-- Maraming pagpipilian para salain ang content
-- Mga Canvas video mula sa Apple Music, Spotify, at YouTube Music
-- Pumili ng iba't ibang estilo para sa player, thumbnail, mini player, at background
-- ... at marami pang iba!
+- Blazingly fast interruption-free YouTube Music playback
+- YouTube Music login support, logged-out users can also enjoy the app
+- Material 3 Expressive design
+- Discord Rich Presence, Scrobbling thru Last.fm and Listenbrainz
+- No ads
+- Listen Together with other people online in real-time
+- Casting to Google Cast, F-Cast, SONOS speakers, and over DLNA
+- Importing backups/playlists from 30+ other clients and 6 different services
+- Music recognition thru Shazam
+- Fast custom lyrics provider, lyrics translations and romanization
+- Translations in over 15 languages
+- Video playback support
+- Extensive content filtering options
+- Canvas from Apple Music, Spotify, and YouTube Music
+- Multiple player, thumbnail, miniplayer, and background types to choose from
+- ... and much more!

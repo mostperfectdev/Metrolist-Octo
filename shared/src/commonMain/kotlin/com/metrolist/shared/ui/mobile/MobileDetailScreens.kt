@@ -66,6 +66,8 @@ import com.metrolist.shared.model.playlistSearchIndices
 import com.metrolist.shared.model.sortedForPlaylist
 import com.metrolist.shared.model.toSongItem
 import com.metrolist.shared.model.withDownloadsPlayable
+import com.metrolist.shared.model.withPlayedUpdate
+import com.metrolist.shared.model.withSavedUpdate
 import com.metrolist.shared.playback.fromPlaylist
 import com.metrolist.shared.playback.fullArtistShelfQueue
 import com.metrolist.shared.playlist.PlaylistChanges
@@ -999,6 +1001,12 @@ internal fun MobilePodcastScreen(
     var reloadKey by remember(podcastId) { mutableIntStateOf(0) }
 
     val blockedVersion by BlockedContent.version.collectAsState()
+    val signedOutSaved by remember(database, podcastId) {
+        PodcastLibrary.signedOutPodcastSaved(database, podcastId)
+    }.collectAsState(null)
+    val signedOutSavedEpisodeIds by remember(database) {
+        PodcastLibrary.signedOutSavedEpisodeIds(database)
+    }.collectAsState(null)
 
     LaunchedEffect(podcastId, reloadKey) {
         isLoading = true
@@ -1018,10 +1026,17 @@ internal fun MobilePodcastScreen(
     }
 
     val currentPage =
-        remember(page, blockedVersion) {
+        remember(page, blockedVersion, signedOutSaved, signedOutSavedEpisodeIds) {
             val blocked = BlockedContent.snapshot()
             page?.let { loaded ->
-                loaded.copy(episodes = loaded.episodes.filterNot { blocked.isBlocked(it.toSongItem(loaded.podcast.title)) })
+                val savedIds = signedOutSavedEpisodeIds
+                loaded.copy(
+                    saved = signedOutSaved ?: loaded.saved,
+                    episodes =
+                        loaded.episodes
+                            .filterNot { blocked.isBlocked(it.toSongItem(loaded.podcast.title)) }
+                            .map { episode -> if (savedIds == null) episode else episode.copy(saved = episode.id in savedIds) },
+                )
             }
         }
     PodcastContent(
@@ -1074,7 +1089,32 @@ internal fun MobilePodcastScreen(
                     val updated = PodcastLibrary.setEpisodeSaved(database, episode, !episode.saved).getOrThrow()
                     page =
                         page?.let { latest ->
-                            latest.copy(episodes = latest.episodes.map { if (it.id == updated.id) updated else it })
+                            latest.copy(
+                                episodes =
+                                    latest.episodes.map { current ->
+                                        if (current.id == updated.id) current.withSavedUpdate(updated) else current
+                                    },
+                            )
+                        }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    onSaveError(episodeSaveError)
+                }
+            }
+        },
+        onToggleEpisodePlayed = { episode, played ->
+            scope.launch {
+                try {
+                    val updated = PodcastLibrary.setEpisodePlayed(database, episode, played).getOrThrow()
+                    page =
+                        page?.let { latest ->
+                            latest.copy(
+                                episodes =
+                                    latest.episodes.map { current ->
+                                        if (current.id == updated.id) current.withPlayedUpdate(updated) else current
+                                    },
+                            )
                         }
                 } catch (error: CancellationException) {
                     throw error
