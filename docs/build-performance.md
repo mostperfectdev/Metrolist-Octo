@@ -14,13 +14,13 @@ Release callers pass `run-verification: false` only after the gate passes. `-Pme
 | Windows manager tests and payload installation | `build-desktop.yml` with `windows-manager=true` |
 | Shared JAR integrity checks | Linux verification; manual packaging also checks final distributables |
 
-Packaging jobs always keep the macOS architecture inspection, APK signature checks, archive existence and version checks, provenance, Sentry uploads, staging and publication. The stable Windows manager installer builds in parallel with portable packaging.
+Packaging jobs always keep the macOS architecture inspection, APK signature checks, archive existence and version checks, provenance, Sentry uploads, staging and publication. The stable x64 and ARM64 Windows manager installers build after their portable packages, which they install during verification.
 
 ## Caches
 
 Blacksmith routes the upstream `actions/cache` and Gradle setup requests to its [colocated cache](https://docs.blacksmith.sh/blacksmith-caching/dependencies-actions). Keep the pinned upstream actions; no cache fork, extra cache step or sticky disk is needed. Preserve these rules when changing workflows:
 
-- Verification builds use `-Pmetrolist.sourceRevision=` to avoid invalidating Kotlin compilation on every commit. Published packages keep the real revision. On iOS, clear it only for backend tests, not the Xcode archive.
+- Stable apps use the declared version. Only nightly builds append the first seven commit characters as version metadata.
 - Give each distinct task graph its own `prepare-ci-gradle` cache scope. Android debug and release, and iOS tests and packaging, must not overwrite each other's caches.
 - Do not persist the configuration cache for builds that read credentials during configuration, including Android debug and iOS jobs. Release Android and desktop packaging use `--no-configuration-cache` to avoid serializing secrets into a cache entry.
 - Pull requests may restore caches but must not save them. Keep native cache keys specific to runner architecture, OS and toolchain. iOS caches `~/.konan` separately for tests and packaging, with a dependency fingerprint so changed dependencies can save an updated cache. Fallback restores must keep the full OS, architecture, Kotlin, Xcode and task-graph prefix. Releases reuse verified tests through the gate; manual IPA builds run tests and packaging. Windows caches NuGet packages by SDK and project dependencies. Rust toolchain caches include the pinned version, OS and architecture. Linux WebView compilation keys include the actual distribution and native library versions.
@@ -72,7 +72,7 @@ Android release packaging uses 8 vCPUs for compilation and R8; debug verificatio
 
 ## Blacksmith scheduling
 
-Scheduled Nightly jobs opt into [Flex scheduling](https://docs.blacksmith.sh/blacksmith-runners/flex-scheduling). The reusable build workflows default to standard scheduling, so PR checks, stable releases and manual builds keep on-demand runners. Each queued Flex job can take up to 24 hours to start; the workflow's dependent stages can extend the total wait beyond a day.
+Scheduled Nightly jobs and the monthly [AI model update](ai-translation-models.md) opt into [Flex scheduling](https://docs.blacksmith.sh/blacksmith-runners/flex-scheduling). The reusable build workflows default to standard scheduling, so PR checks, stable releases and manual builds keep on-demand runners. Each queued Flex job can take up to 24 hours to start; the workflow's dependent stages can extend the total wait beyond a day.
 
 Use [right-sizing](https://docs.blacksmith.sh/blacksmith-runners/rightsizing) metrics before changing runner sizes. Review the last seven days with `blacksmith jobs diagnose rightsize --org MetrolistGroup --repo MetrolistGroup/Metrolist --since 7d --objective cost`. Keep runner sizes when no safe downsizing is recommended. Speed recommendations can increase cost and need a separate decision. New Apple nightly jobs need their own run history before right-sizing them.
 
@@ -103,3 +103,12 @@ The build uses Kotlin and the Compose compiler 2.5.0. Kotlin 2.5 [disables](http
 Room 3 requires KSP with Kotlin code generation ([Room 3 release notes](https://developer.android.com/jetpack/androidx/releases/room3#3.0.3)). [KSP2](https://github.com/google/ksp/blob/2.3.15/docs/ksp2.md) runs separately from the Kotlin compiler. Room KSP runs only in shared production source sets; `androidApp` does not apply KSP.
 
 Kotlin's [release-cache options](https://kotlinlang.org/docs/native-improving-compilation-time.html#enable-caches-for-release-binaries) trade some compiler optimizations for build speed.
+
+## JVM compilation and daemon tuning
+
+- `gradle.properties` and the CI Gradle workflows reserve 512 MB of JIT code cache (`-XX:ReservedCodeCacheSize=512m`) so in-process Kotlin, KSP, R8 and lint do not fill HotSpot's 240 MB default code cache and trigger repeated code-cache full GCs.
+- `gradle.properties` enables `org.gradle.configuration-cache.parallel=true` to parallelize configuration-cache serialization and loading.
+- `shared`, `androidApp` and `desktopApp` disable Compose trace markers (`includeTraceMarkers = false`) while keeping source information enabled for stack trace mapping.
+- `generateResourceAccessorsForCommonMain` packs `(catalogIndex, offset, size)` resource triples into ASCII VLQ string literals and delegates through shared `lazyString` and `lazyPlurals` helpers instead of emitting one `by lazy { ... }` lambda and integer vararg list per resource.
+- `shared` and `androidApp` detect non-empty locale string catalogs with a streaming StAX reader instead of DOM-parsing every `strings.xml` during configuration, and `desktopApp` skips resolving its packaging JDK toolchain on Android-only builds.
+- Do not enable Kotlin's `-Xbackend-threads` greater than 1 on Kotlin 2.5.0: `org.jetbrains.kotlin.codegen.inline.InlineCache` stores class bytes in an unsynchronized `SLRUMap` and throws `ArrayIndexOutOfBoundsException` during concurrent inline code generation.

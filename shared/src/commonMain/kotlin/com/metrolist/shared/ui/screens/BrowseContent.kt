@@ -72,7 +72,7 @@ import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
 import com.metrolist.shared.model.canonicalHomeItemId
 import com.metrolist.shared.model.homeSectionLayout
-import com.metrolist.shared.model.toSongItem
+import com.metrolist.shared.model.playableSongs
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.ContainedLoadingIndicator
 import com.metrolist.shared.ui.components.GenreCard
@@ -260,6 +260,12 @@ fun BrowseContent(
 
             else -> {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val categorySpacing =
+                        when {
+                            isDesktop -> GridTileSpacing
+                            categoriesOnly -> 5.dp
+                            else -> 3.dp
+                        }
                     val categoryInset = if (categoriesOnly) 22.dp else 38.dp
                     val categoryWidth =
                         maxWidth - padding.calculateLeftPadding(layoutDirection) - padding.calculateRightPadding(layoutDirection) -
@@ -284,14 +290,14 @@ fun BrowseContent(
                                 bottom = padding.calculateBottomPadding(),
                             ),
                         horizontalArrangement = Arrangement.spacedBy(GridTileSpacing),
-                        verticalArrangement = Arrangement.spacedBy(if (isDesktop && categoriesOnly) GridTileSpacing else GridRowSpacing),
+                        verticalArrangement = Arrangement.spacedBy(if (categoriesOnly) categorySpacing else GridRowSpacing),
                     ) {
                         if (headerContent != null) {
                             item(key = "section_actions", span = { GridItemSpan(maxLineSpan) }) { headerContent() }
                         }
                         page.sections.forEachIndexed { sectionIndex, section ->
                             if (section.items.isEmpty()) return@forEachIndexed
-                            val songs = section.items.toPlayableSongs()
+                            val songs = section.items.playableSongs()
                             if (section.items.all { it is BrowseItem }) {
                                 item(key = "section_${sectionIndex}_title", span = { GridItemSpan(maxLineSpan) }) {
                                     Text(
@@ -317,8 +323,8 @@ fun BrowseContent(
                                             .fillMaxWidth()
                                             .padding(
                                                 horizontal = if (categoriesOnly) 6.dp else 22.dp,
-                                            ).padding(bottom = if (isDesktop) 0.dp else 3.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(if (isDesktop) GridTileSpacing else 3.dp),
+                                            ).padding(bottom = if (categoriesOnly || isDesktop) 0.dp else 3.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(categorySpacing),
                                     ) {
                                         items.forEachIndexed { column, item ->
                                             val lastRow = row == categoryRows.lastIndex
@@ -449,12 +455,3 @@ private fun LoadMore(
         }
     }
 }
-
-internal fun List<YTItem>.toPlayableSongs() =
-    mapNotNull { item ->
-        when (item) {
-            is SongItem -> item
-            is EpisodeItem -> item.toSongItem()
-            else -> null
-        }
-    }

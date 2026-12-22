@@ -102,5 +102,16 @@ object PlaybackFailureClassifier {
     }
 
     private val NETWORK_ERRORS =
-        setOf("ConnectException", "SocketException", "UnknownHostException", "NoRouteToHostException", "UnresolvedAddressException")
+        setOf(
+            "ConnectException",
+            "SocketException",
+            "UnknownHostException",
+            "NoRouteToHostException",
+            "UnresolvedAddressException",
+            "PortUnreachableException",
+            "StreamResetException",
+            "ConnectionShutdownException",
+            "SSLException",
+            "SSLProtocolException",
+        )
 }

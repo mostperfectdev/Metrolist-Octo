@@ -13,6 +13,7 @@ import com.metrolist.shared.octo.OctoNotConfiguredException
 import com.metrolist.shared.octo.octoProblem
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import kotlinx.io.IOException
+import org.jetbrains.compose.resources.ResourceEnvironment
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
@@ -33,6 +34,19 @@ internal fun Throwable.toYouTubeRequestError(): YouTubeRequestError =
         is IOException, is HttpRequestTimeoutException -> YouTubeRequestError.Network
         is OctoNotConfiguredException -> YouTubeRequestError.NotConfigured
         else -> octoProblem()?.let(YouTubeRequestError::Octo) ?: YouTubeRequestError.Unknown
+    }
+
+/** Pass the composition's [environment], because the system one ignores the app language chosen on iOS. */
+suspend fun YouTubeRequestError.requestErrorMessage(
+    networkError: StringResource,
+    environment: ResourceEnvironment,
+): String =
+    when (this) {
+        is YouTubeRequestError.Http -> getString(environment, Res.string.youtube_request_failed_http, status)
+        YouTubeRequestError.Network -> getString(environment, networkError)
+        YouTubeRequestError.Unknown -> getString(environment, Res.string.youtube_request_failed)
+        YouTubeRequestError.NotConfigured -> getString(environment, Res.string.octo_not_configured)
+        is YouTubeRequestError.Octo -> problem.localizedText(environment)
     }
 
 @Composable

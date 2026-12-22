@@ -26,11 +26,11 @@ The workflow keeps `distribution-recipes` for 30 days. Cleanup removes only inte
 
 ## WinGet
 
-`packaging/winget/` defines version, locale and installer manifests under `manifests/m/MetrolistGroup/Metrolist/VERSION/`. WinGet uses the release-bound MetrolistManager executable, not the portable ZIP. Its silent options and per-user uninstall identity must match that pinned manager.
+`packaging/winget/` defines version, locale and installer manifests under `manifests/m/MetrolistGroup/Metrolist/VERSION/`. WinGet uses the release-bound MetrolistManager executables for x64 and ARM64, not the portable ZIPs. Their silent options and per-user uninstall identity must match that pinned manager. The generator drops the ARM64 entry for older releases that have no ARM64 installer.
 
 Run `winget validate --manifest PATH` on Windows, then test clean install, upgrade and uninstall before submission. Do not request elevation or purge user data.
 
-After each stable release, the `winget` job in `release.yml` runs [winget-releaser](https://github.com/vedantmgoyal9/winget-releaser), which copies the previous version's manifests from `microsoft/winget-pkgs`, points them at the new installer and opens the upstream PR from the `MetrolistGroup/winget-pkgs` fork. It needs the `WINGET_TOKEN` secret, a classic token with `public_repo` and `workflow` scopes, and skips without it. `fork-user: MetrolistGroup` points it at the org fork. Keep these templates in step with the published manifests, because the generator still renders them for review.
+After each stable release, the `winget` job in `release.yml` runs [winget-releaser](https://github.com/vedantmgoyal9/winget-releaser), which copies the previous version's manifests from `microsoft/winget-pkgs`, points them at the new x64 and ARM64 installers and opens the upstream PR from the `MetrolistGroup/winget-pkgs` fork. It needs the `WINGET_TOKEN` secret, a classic token with `public_repo` and `workflow` scopes, and skips without it. `fork-user: MetrolistGroup` points it at the org fork. Keep these templates in step with the published manifests, because the generator still renders them for review.
 
 ## Homebrew
 
@@ -56,7 +56,7 @@ The source recipe and verification live in `aur/`. The generator writes `aur/rel
 
 The sandbox includes PipeWire's client library and plugins for native audio output. It includes `glib-networking` and adds its GIO modules to `GIO_EXTRA_MODULES` for WebKitGTK TLS, preserving any existing module paths.
 
-Nix and Arch install `Metrolist.desktop`, matching the AppImage and native AppImage desktop files, `StartupWMClass=Metrolist` and the Linux window's `Metrolist` app ID.
+Nix and Arch install the AppImage's desktop entry as `Metrolist.desktop`, the name AppImages use for their per-user entry, matching `StartupWMClass=Metrolist` and the Linux window's `Metrolist` app ID. Inside the AppImage the entry is `com.metrolist.desktop.desktop`; releases before it was renamed used `Metrolist.desktop`, and both recipes accept either name.
 
 ```sh
 nix build path:./build/distribution/nix

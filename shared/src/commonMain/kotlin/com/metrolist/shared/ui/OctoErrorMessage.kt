@@ -15,6 +15,7 @@ import com.metrolist.shared.generated.resources.octo_error_unavailable
 import com.metrolist.shared.generated.resources.octo_error_unreachable
 import com.metrolist.shared.generated.resources.octo_error_wrong_password
 import com.metrolist.shared.octo.OctoProblem
+import org.jetbrains.compose.resources.ResourceEnvironment
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
@@ -33,6 +34,9 @@ private fun OctoProblem.message(signingIn: Boolean): Pair<StringResource, Array<
 
 suspend fun OctoProblem.localizedText(signingIn: Boolean = false): String =
     message(signingIn).let { (resource, args) -> getString(resource, *args) }
+
+suspend fun OctoProblem.localizedText(environment: ResourceEnvironment): String =
+    message(signingIn = false).let { (resource, args) -> getString(environment, resource, *args) }
 
 @Composable
 fun OctoProblem.localized(): String = message(signingIn = false).let { (resource, args) -> stringResource(resource, *args) }

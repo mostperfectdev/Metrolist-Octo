@@ -13,7 +13,14 @@ package com.metrolist.shared.ui.settings
 
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
 import com.metrolist.shared.generated.resources.*
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.Settings
@@ -24,6 +31,8 @@ import kotlin.math.roundToInt
 @Composable
 internal fun SettingsUiRegistryBuilder.registerContentSettings(host: SharedSettingsHost) {
     val settings = Settings.shared
+    val soundProofDescription = stringResource(Res.string.skip_soundproof_artists_desc)
+    val linkColor = MaterialTheme.colorScheme.primary
     page(
         id = SettingsPageId.CONTENT,
         title = stringResource(Res.string.settings_content_title),
@@ -73,6 +82,21 @@ internal fun SettingsUiRegistryBuilder.registerContentSettings(host: SharedSetti
                 if (it) settings.hideExplicit = false
                 BlockedContent.contentFiltersChanged()
                 host.onSettingChanged(SettingsChangeEffect.CONTENT, null)
+            }
+            if (host.platform == SettingsPlatform.ANDROID) {
+                switch(
+                    id = "skipSoundProofArtists",
+                    title = stringResource(Res.string.skip_soundproof_artists),
+                    description = soundProofDescription,
+                    annotatedDescription =
+                        sourceLink(
+                            soundProofDescription,
+                            "https://github.com/NuclearBlox/SoundProof-Dumps",
+                            "SoundProof",
+                            linkColor,
+                        ),
+                    checked = settings.skipSoundProofArtists,
+                ) { settings.skipSoundProofArtists = it }
             }
             switch(
                 id = "hideShortSongs",
@@ -165,21 +189,45 @@ internal fun SettingsUiRegistryBuilder.registerContentSettings(host: SharedSetti
                 settings.showCachedPlaylist = it
             }
         }
-        if (host.homeSections.isNotEmpty()) {
-            group(
-                id = "homeSections",
-                title = stringResource(Res.string.settings_home_sections),
-                description = stringResource(Res.string.settings_home_sections_description),
-            ) {
-                host.homeSections.forEach { section ->
-                    switch(
-                        id = "homeSection:${section.id}",
-                        title = section.title,
-                        description = section.description,
-                        checked = section.visible,
-                    ) { visible -> host.onHomeSectionVisibilityChanged(section.preferenceKey, visible) }
-                }
+        group(
+            id = "homeSections",
+            title = stringResource(Res.string.settings_home_sections),
+            description = stringResource(Res.string.settings_home_sections_description),
+        ) {
+            switch(
+                id = "showOnlySelectedHomeSections",
+                title = stringResource(Res.string.settings_home_sections_selected_only),
+                description = stringResource(Res.string.settings_home_sections_selected_only_description),
+                checked = settings.showOnlySelectedHomeSections,
+            ) { settings.showOnlySelectedHomeSections = it }
+            host.homeSections.forEach { section ->
+                switch(
+                    id = "homeSection:${section.id}",
+                    title = section.title,
+                    description = section.description,
+                    checked = section.visible,
+                ) { visible -> host.onHomeSectionVisibilityChanged(section.preferenceKey, visible) }
             }
         }
     }
+}
+
+private fun sourceLink(
+    description: String,
+    url: String,
+    sourceName: String,
+    linkColor: Color,
+) = buildAnnotatedString {
+    append(description)
+    val sourceIndex = description.indexOf(sourceName)
+    val start = if (sourceIndex >= 0) sourceIndex else length.also { append(" ") } + 1
+    if (sourceIndex < 0) append(url)
+    addLink(
+        LinkAnnotation.Url(
+            url,
+            TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
+        ),
+        start,
+        if (sourceIndex >= 0) start + sourceName.length else length,
+    )
 }

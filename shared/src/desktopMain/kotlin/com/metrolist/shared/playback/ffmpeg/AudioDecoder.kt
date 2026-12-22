@@ -8,9 +8,16 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.ShortBuffer
 
+/** PCM layout a decoder must produce, so its samples can follow another stream on the same output line. */
+data class AudioOutputFormat(
+    val sampleRate: Int,
+    val channels: Int,
+)
+
 class AudioDecoder private constructor(
     initialGrabber: FFmpegFrameGrabber,
     internal val inputStream: InputStream? = null,
+    requestedFormat: AudioOutputFormat? = null,
     private val copySamples: (Buffer?) -> ByteArray? = ::copyPcmSamples,
     // Opens the stream again from a whole second, for a stream that seeks by restarting rather than by bytes.
     private val openAtSecond: ((Long) -> FFmpegFrameGrabber)? = null,
@@ -37,15 +44,18 @@ class AudioDecoder private constructor(
         path: String,
         headers: Map<String, String> = emptyMap(),
         restartUrlAt: ((Long) -> String)? = null,
+        outputFormat: AudioOutputFormat? = null,
     ) : this(
         urlGrabber(path, headers),
         null,
+        outputFormat,
         openAtSecond = restartUrlAt?.let { urlAt -> { second -> urlGrabber(urlAt(second), headers) } },
     )
 
     internal constructor(
         inputStream: InputStream,
         maximumSize: Int,
+        outputFormat: AudioOutputFormat? = null,
         copySamples: (Buffer?) -> ByteArray? = ::copyPcmSamples,
     ) : this(
         FFmpegFrameGrabber(inputStream, maximumSize).apply {
@@ -53,15 +63,17 @@ class AudioDecoder private constructor(
             options["analyzeduration"] = "500000"
         },
         inputStream,
+        outputFormat,
         copySamples,
     )
 
     init {
-        startGrabber(frameGrabber, wantVideo)
+        startGrabber(frameGrabber, wantVideo, requestedFormat)
     }
 
     val sampleRate = frameGrabber.sampleRate
     val audioChannels = frameGrabber.audioChannels
+    val outputFormat = AudioOutputFormat(sampleRate, audioChannels)
 
     val duration = frameGrabber.getLengthInTime() / 1000
 
@@ -121,7 +133,7 @@ class AudioDecoder private constructor(
         openAt: (Long) -> FFmpegFrameGrabber,
     ) {
         val second = position / 1000L
-        val restarted = openAt(second).also { startGrabber(it, wantVideo) }
+        val restarted = openAt(second).also { startGrabber(it, wantVideo, outputFormat) }
         try {
             // The stream starts at the whole second; decode past the rest so playback resumes where it was asked.
             val remainderUs = (position - second * 1000L) * 1000L
@@ -172,11 +184,16 @@ class AudioDecoder private constructor(
     private fun startGrabber(
         grabber: FFmpegFrameGrabber,
         video: Boolean,
+        format: AudioOutputFormat?,
     ) {
         try {
             grabber.videoStream = if (video) -1 else -2
             grabber.sampleFormat = AV_SAMPLE_FMT_S16
             grabber.pixelFormat = AV_PIX_FMT_RGBA
+            format?.let {
+                grabber.sampleRate = it.sampleRate
+                grabber.audioChannels = it.channels
+            }
             grabber.start()
         } catch (error: Throwable) {
             val _ = runCatching { grabber.stop() }

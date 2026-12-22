@@ -227,7 +227,7 @@ fun HomeContent(
 ) {
     val activeSongId =
         remember(currentSongId) {
-            derivedStateOf { currentSongId.value.takeUnless { Settings.shared.uiEnhancements } }
+            derivedStateOf<String?> { null }
         }
     val localShelfCache = remember { HomeShelfCache() }
     val scrollConnection = rememberHomePagination(uiState, listState, onLoadMore)
@@ -300,7 +300,8 @@ fun HomeContent(
         }
 
         HomeRevalidationIndicator(
-            visible = uiState.isRevalidating,
+            // Automatic retries keep the last error until they succeed, and run without an indicator.
+            visible = uiState.isRevalidating && uiState.error == null,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = contentPadding.calculateTopPadding()),
         )
     }

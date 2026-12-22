@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import okio.AsyncTimeout
 import org.w3c.dom.Document
 import org.w3c.dom.Element
+import org.w3c.dom.NodeList
 import org.xml.sax.SAXException
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -27,6 +28,7 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.Socket
 import java.net.URI
 import java.util.concurrent.TimeUnit
@@ -43,7 +45,8 @@ internal data class DlnaDescriptor(
     val avTransportUrl: String,
     val renderingControlType: String?,
     val renderingControlUrl: String?,
-    val isSonos: Boolean = false,
+    val isSonos: Boolean,
+    val isSamsung: Boolean,
     val groupRenderingControlType: String? = null,
     val groupRenderingControlUrl: String? = null,
 )
@@ -55,7 +58,9 @@ internal suspend fun fetchDlnaDescriptor(location: String): DlnaDescriptor =
         check(response.status in 200..299) { "DLNA descriptor fetch failed with HTTP ${response.status}" }
         val document = parseXml(response.body)
         val device = document.elements("device").firstOrNull() ?: error("Missing DLNA device")
-        val isSonos = device.text("manufacturer")?.contains("Sonos", ignoreCase = true) == true
+        val manufacturer = device.text("manufacturer")
+        val isSonos = manufacturer?.contains("Sonos", ignoreCase = true) == true
+        val isSamsung = manufacturer?.contains("Samsung", ignoreCase = true) == true
         // Sonos friendlyName is "<ip> - <model> - RINCON_…"; roomName is what users recognize.
         val name =
             device.text("roomName")?.trim()?.takeIf { isSonos && it.isNotEmpty() }
@@ -64,17 +69,13 @@ internal suspend fun fetchDlnaDescriptor(location: String): DlnaDescriptor =
         val id = device.text("UDN")?.trim()?.takeIf(String::isNotEmpty) ?: locationUri.toString()
         val services = document.elements("service")
         val avTransport =
-            services.firstOrNull { it.text("serviceType")?.contains(":AVTransport:") == true }
-                ?: error("Missing AVTransport service")
-        val renderingControl = services.firstOrNull { it.text("serviceType")?.contains(":RenderingControl:") == true }
-        val avTransportType = requireNotNull(avTransport.text("serviceType"))
+            services.firstOrNull { it.serviceType("AVTransport") != null } ?: error("Missing AVTransport service")
+        val renderingControl = services.firstOrNull { it.serviceType("RenderingControl") != null }
+        val avTransportType = requireNotNull(avTransport.serviceType("AVTransport"))
         val avTransportUrl = resolveLocalControlUrl(locationUri, requireNotNull(avTransport.text("controlURL")))
-        val renderingType = renderingControl?.text("serviceType")
+        val renderingType = renderingControl?.serviceType("RenderingControl")
         val renderingUrl = renderingControl?.text("controlURL")?.let { resolveLocalControlUrl(locationUri, it) }
-        val groupRenderingControl =
-            services
-                .firstOrNull { it.text("serviceType")?.contains(":GroupRenderingControl:") == true }
-                ?.takeIf { isSonos }
+        val groupRenderingControl = services.firstOrNull { it.serviceType("GroupRenderingControl") != null }?.takeIf { isSonos }
         DlnaDescriptor(
             id,
             name,
@@ -83,7 +84,8 @@ internal suspend fun fetchDlnaDescriptor(location: String): DlnaDescriptor =
             renderingType,
             renderingUrl,
             isSonos,
-            groupRenderingControl?.text("serviceType"),
+            isSamsung,
+            groupRenderingControl?.serviceType("GroupRenderingControl"),
             groupRenderingControl?.text("controlURL")?.let { resolveLocalControlUrl(locationUri, it) },
         )
     }
@@ -99,6 +101,7 @@ internal class DlnaSession(
 
     private var pollingJob: Job? = null
     private var handoffSeekJob: Job? = null
+    private var mediaDurationMs = 0L
     private var lastPoll: TimeMark? = null
     private var lastVolumePoll: TimeMark? = null
 
@@ -165,10 +168,13 @@ internal class DlnaSession(
             lastPlayingPositionMs = null
             lastPlayingTrackUri = null
             stopRequested = false
-            // Some renderers reject full DIDL-Lite; retry with the fields every renderer accepts, then without metadata.
-            val metadataCandidates = listOf(dlnaTrackMetadata(mediaUrl, media), dlnaTrackMetadata(mediaUrl, media, minimal = true), "")
+            // The receiver may switch tracks even if the SetAVTransportURI reply never arrives.
+            synchronized(seekLock) {
+                mediaDurationMs = 0L
+                _state.value = _state.value.copy(durationMs = 0L)
+            }
             var setUriFailure: Exception? = null
-            for (didl in metadataCandidates) {
+            for (didl in dlnaMetadataCandidates(mediaUrl, media)) {
                 try {
                     soap(
                         descriptor.avTransportUrl,
@@ -189,6 +195,11 @@ internal class DlnaSession(
                 }
             }
             setUriFailure?.let { throw it }
+            synchronized(seekLock) {
+                if (closed) return@withContext
+                mediaDurationMs = media.durationMs
+                _state.value = _state.value.withAcceptedDlnaTrack(mediaDurationMs, mediaGeneration)
+            }
             normalizeSonosPlayMode()
             // Samsung and many other renderers reject Seek while STOPPED (UPnP 701), so retry it once playback starts.
             var startPositionMs = positionMs
@@ -483,7 +494,7 @@ internal class DlnaSession(
                     transportState == "STOPPED" && !stopRequested && pendingStartSeekMs != null -> pendingStartSeekMs ?: current.positionMs
                     else -> reportedPositionMs ?: current.positionMs
                 }
-            val durationMs = position.text("TrackDuration")?.let(::parseDlnaTime)?.takeIf { it > 0L } ?: current.durationMs
+            val durationMs = dlnaTrackDurationMs(mediaDurationMs, current.durationMs, position.text("TrackDuration"), descriptor.isSamsung)
             val trackUri = position.text("TrackURI")
             val transportOk = transportStatus.equals("OK", ignoreCase = true)
             val volume =
@@ -701,7 +712,33 @@ private fun validatedLocalHttpUri(value: String): URI {
 private fun resolveLocalControlUrl(
     base: URI,
     controlUrl: String,
-): String = validatedLocalHttpUri(base.resolve(controlUrl.trim()).toString()).toString()
+): String {
+    val control = validatedLocalHttpUri(base.resolve(controlUrl.trim()).toString())
+    require(control.host.equals(base.host, ignoreCase = true)) { "DLNA control URL points to another host" }
+    return control.toString()
+}
+
+/** The type goes into the raw SOAPACTION header, so anything other than a plain URN is treated as a missing service. */
+private fun Element.serviceType(name: String): String? =
+    text("serviceType")?.trim()?.takeIf { it.contains(":$name:") && UPNP_SERVICE_TYPE.matches(it) }
+
+/**
+ * Whether a description URL received from the network has a literal LAN address other than loopback. Host names are
+ * refused because they can resolve to a different address on each request.
+ */
+internal fun isLanRendererLocation(location: String): Boolean {
+    val uri = runCatching { URI(location) }.getOrNull() ?: return false
+    val host = uri.host ?: return false
+    if (!uri.scheme.equals("http", true) || !(host.startsWith('[') || IPV4_LITERAL.matches(host))) return false
+    val address = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return false
+    return isLocalNetworkAddress(address) && !address.isLoopbackAddress && !address.isAnyLocalAddress
+}
+
+/** Whether [location], which must have a literal address, points back at this device. */
+internal fun isOwnLocation(location: String): Boolean = isOwnAddress(InetAddress.getByName(URI(location).host))
+
+internal fun isOwnAddress(address: InetAddress): Boolean =
+    runCatching { NetworkInterface.getByInetAddress(address) != null }.getOrDefault(false)
 
 internal fun isLocalNetworkAddress(address: InetAddress): Boolean {
     if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress || address.isSiteLocalAddress) return true
@@ -881,20 +918,25 @@ private fun parseXml(bytes: ByteArray): Document {
         }.parse(ByteArrayInputStream(bytes))
 }
 
-private fun Document.elements(localName: String): List<Element> {
-    val namespaced = getElementsByTagNameNS("*", localName)
-    val nodes = if (namespaced.length > 0) namespaced else getElementsByTagName(localName)
+private inline fun elementsNamed(
+    localName: String,
+    namespaced: (String, String) -> NodeList,
+    plain: (String) -> NodeList,
+): List<Element> {
+    val nodes = namespaced("*", localName).takeIf { it.length > 0 } ?: plain(localName)
     return (0 until nodes.length).mapNotNull { nodes.item(it) as? Element }
 }
 
-private fun Element.text(localName: String): String? {
-    val namespaced = getElementsByTagNameNS("*", localName)
-    val nodes = if (namespaced.length > 0) namespaced else getElementsByTagName(localName)
-    return nodes.item(0)?.textContent
-}
+private fun Document.elements(localName: String): List<Element> = elementsNamed(localName, ::getElementsByTagNameNS, ::getElementsByTagName)
+
+private fun Element.elements(localName: String): List<Element> = elementsNamed(localName, ::getElementsByTagNameNS, ::getElementsByTagName)
+
+private fun Element.text(localName: String): String? = elements(localName).firstOrNull()?.textContent
 
 private fun Document.text(localName: String): String? = elements(localName).firstOrNull()?.textContent
 
+private val UPNP_SERVICE_TYPE = Regex("""urn:[A-Za-z0-9._:-]+""")
+private val IPV4_LITERAL = Regex("""\d{1,3}(\.\d{1,3}){3}""")
 private const val MAX_XML_BYTES = 1_048_576
 private const val MAX_HTTP_HEADER_BYTES = 32_768
 private const val MAX_HTTP_LINE_BYTES = 8_192
@@ -920,7 +962,7 @@ internal data class SonosZone(
 internal fun parseSonosZoneGroups(zoneGroupState: String): List<SonosZone> =
     parseXml(zoneGroupState.toByteArray(Charsets.UTF_8)).elements("ZoneGroup").mapNotNull { group ->
         val coordinator = group.getAttribute("Coordinator").takeIf(String::isNotEmpty) ?: return@mapNotNull null
-        val members = group.childElements("ZoneGroupMember")
+        val members = group.elements("ZoneGroupMember")
         val leader = members.firstOrNull { it.getAttribute("UUID") == coordinator } ?: return@mapNotNull null
         if (leader.getAttribute("Invisible") == "1") return@mapNotNull null
         val names =
@@ -943,6 +985,7 @@ internal suspend fun sonosGroupDevices(speakers: List<CastDevice>): List<CastDev
                     // A known coordinator can still be reached when its topology entry omits Location.
                     speakers.firstOrNull { it.id == id }?.let { return@mapNotNull it.copy(name = zone.name) }
                     runCatching {
+                        require(isLanRendererLocation(zone.location) && !isOwnLocation(zone.location))
                         val uri = validatedLocalHttpUri(zone.location)
                         CastDevice(
                             id = id,
@@ -994,7 +1037,7 @@ internal fun parseSonosRooms(zoneGroupState: String): List<SonosRoom> =
         .elements("ZoneGroup")
         .flatMap { group ->
             val coordinator = group.getAttribute("Coordinator").takeIf(String::isNotEmpty) ?: return@flatMap emptyList()
-            group.childElements("ZoneGroupMember").mapNotNull { member ->
+            group.elements("ZoneGroupMember").mapNotNull { member ->
                 if (member.getAttribute("Invisible") == "1") return@mapNotNull null
                 val id = member.getAttribute("UUID").takeIf(String::isNotEmpty) ?: return@mapNotNull null
                 val location = member.getAttribute("Location").takeIf(String::isNotEmpty) ?: return@mapNotNull null
@@ -1080,12 +1123,6 @@ internal fun sonosPlayerId(device: CastDevice): String? =
         ?.removePrefix("dlna:")
         ?.removePrefix("uuid:")
         ?.takeIf(String::isNotEmpty)
-
-private fun Element.childElements(localName: String): List<Element> {
-    val namespaced = getElementsByTagNameNS("*", localName)
-    val nodes = if (namespaced.length > 0) namespaced else getElementsByTagName(localName)
-    return (0 until nodes.length).mapNotNull { nodes.item(it) as? Element }
-}
 
 private const val SONOS_TOPOLOGY_CONTROL_PATH = "/ZoneGroupTopology/Control"
 private const val SONOS_TOPOLOGY_SERVICE = "urn:schemas-upnp-org:service:ZoneGroupTopology:1"

@@ -33,6 +33,7 @@ import com.metrolist.shared.api.YouTubeResponseParser.primitiveText
 import com.metrolist.shared.api.YouTubeResponseParser.runText
 import com.metrolist.shared.api.YouTubeResponseParser.secondarySectionList
 import com.metrolist.shared.api.YouTubeResponseParser.sectionListRenderer
+import com.metrolist.shared.api.YouTubeResponseParser.songLibraryFeedbackToken
 import com.metrolist.shared.api.YouTubeResponseParser.textContent
 import com.metrolist.shared.api.YouTubeResponseParser.uploadShelfObjects
 import com.metrolist.shared.api.musicvideo.MusicVideoCounterpart
@@ -78,6 +79,7 @@ import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.PodcastItem
 import com.metrolist.shared.model.PodcastPage
 import com.metrolist.shared.model.RadioQueuePage
+import com.metrolist.shared.model.SearchContinuation
 import com.metrolist.shared.model.SearchFilter
 import com.metrolist.shared.model.SearchResultPage
 import com.metrolist.shared.model.SearchSuggestions
@@ -90,6 +92,7 @@ import com.metrolist.shared.model.isLiveType
 import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.model.parseDisplayCount
+import com.metrolist.shared.model.playableSongs
 import com.metrolist.shared.model.playlistLibraryKey
 import com.metrolist.shared.model.toSongItem
 import com.metrolist.shared.octo.OCTO_DISCOVERY_PLAYLIST_ID
@@ -265,30 +268,13 @@ fun Map<String, List<YTItem>>.playlistSongs(): List<SongItem> {
 }
 
 internal fun Map<String, List<YTItem>>.playlistSongOccurrences(): List<SongItem> {
-    fun List<YTItem>.asSongs(): List<SongItem> =
-        mapNotNull { item ->
-            when (item) {
-                is SongItem -> item
-                is EpisodeItem -> item.toSongItem()
-                else -> null
-            }
-        }
-
-    val namedTracks = (get("Tracks").orEmpty() + get("Continuation").orEmpty()).asSongs()
+    val namedTracks = (get("Tracks").orEmpty() + get("Continuation").orEmpty()).playableSongs()
     if (namedTracks.isNotEmpty()) return namedTracks
 
     return entries
-        .asSequence()
         .filterNot { (section) ->
             section.equals("header", ignoreCase = true) || section.contains("suggest", ignoreCase = true)
-        }.flatMap { (_, items) -> items.asSequence() }
-        .mapNotNull { item ->
-            when (item) {
-                is SongItem -> item
-                is EpisodeItem -> item.toSongItem()
-                else -> null
-            }
-        }.toList()
+        }.flatMap { (_, items) -> items.playableSongs() }
 }
 
 fun Map<String, List<YTItem>>.playlistSuggestions(): List<SongItem> {
@@ -620,6 +606,7 @@ class YouTubeRepository(
         params: String? = null,
         title: String? = null,
         loadAllPages: Boolean = true,
+        hideAiLabeled: Boolean = true,
     ): BrowsePageData =
         when {
             browseId == OCTO_GENRES_BROWSE_ID -> octo.genres()
@@ -633,6 +620,7 @@ class YouTubeRepository(
         isPersonal: Boolean = false,
         loadAllPages: Boolean = true,
         visitorData: String? = null,
+        hideAiLabeled: Boolean = true,
     ): Pair<List<HomeSection>, String?> = emptyList<HomeSection>() to null
 
     suspend fun getBrowseShelfContinuation(
@@ -1213,7 +1201,7 @@ class YouTubeRepository(
             val songs = (shelf["contents"] ?: shelf["items"]).asArray().orEmpty().mapNotNull { parseItem(it.asObject()) as? SongItem }
             val reloadToken = shelf.playlistSuggestionReloadToken()
             requireCurrentSession(session)
-            PlaylistSuggestions(BlockedContent.filterSongs(songs), reloadToken, session, browseId)
+            PlaylistSuggestions(BlockedContent.filterSongs(songs, BlockedContent.feedSnapshot()), reloadToken, session, browseId)
         } catch (error: CancellationException) {
             if (!canRetrySessionRead(session)) throw error
             getPlaylistSuggestions(playlistId, previous)
@@ -1658,6 +1646,29 @@ class YouTubeRepository(
             .onFailure { error -> YtLogger.e(TAG, "saveEpisode failed type=${error::class.simpleName ?: "unknown"}") }
             .isSuccess
 
+    suspend fun markEpisodePlayed(
+        feedbackToken: String,
+        podcastId: String? = null,
+    ): Result<Unit> =
+        try {
+            val token =
+                feedbackToken.takeIf { it.isNotBlank() } ?: return Result.failure(IllegalArgumentException("Missing episode played token"))
+            val response = innerTube.feedback(YouTubeClient.WEB_REMIX, listOf(token))
+            check(response.status.isSuccess()) { "Episode played update failed with HTTP ${response.status.value}" }
+            synchronized(podcastCacheLock) {
+                if (!podcastId.isNullOrBlank()) {
+                    podcastFirstPages.keys.removeAll { it.second == podcastId }
+                } else {
+                    podcastFirstPages.clear()
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+
     suspend fun setEpisodeSaved(
         episodeId: String,
         saved: Boolean,
@@ -2101,6 +2112,7 @@ class YouTubeRepository(
         session: InnerTube.SessionSnapshot,
         block: suspend (YouTubeSearchOperations) -> T,
     ): T {
+        searchOperations.awaitPendingHistoryWrites()
         requireCurrentSession(session)
         val requestTube = innerTube.createIsolatedSession(true)
         requestTube.replaceSession(
@@ -2126,7 +2138,7 @@ class YouTubeRepository(
     suspend fun searchFiltered(
         query: String,
         filter: SearchFilter,
-        continuation: String? = null,
+        continuation: SearchContinuation? = null,
         recordSearchHistory: Boolean = false,
         allowOfflineFallback: Boolean = true,
         applyContentFilters: Boolean = true,
@@ -2355,16 +2367,40 @@ class YouTubeRepository(
         }
     }
 
-    suspend fun likeVideo(videoId: String): Boolean = octo.setStarred(videoId, true).also { if (it) OctoAdds.followLiked(videoId) }
+    internal fun songVoteSession(): InnerTube.SessionSnapshot = innerTube.sessionSnapshot()
+
+    // Likes are stars on the Octo server. Subsonic has no dislike, so a dislike removes the star and otherwise stays a
+    // local filter.
+    internal suspend fun sendSongVote(
+        videoId: String,
+        vote: SongVote,
+    ): Boolean {
+        val liked = vote == SongVote.LIKE
+        return octo.setStarred(videoId, liked).also { if (it && liked) OctoAdds.followLiked(videoId) }
+    }
+
+    private suspend fun sendYouTubeSongVote(
+        videoId: String,
+        vote: SongVote,
+        requestSession: InnerTube.SessionSnapshot,
+    ): Boolean =
+        runSongVote(requestSession) { session ->
+            when (vote) {
+                SongVote.LIKE -> innerTube.likeVideo(YouTubeClient.WEB_REMIX, videoId, session)
+                SongVote.DISLIKE -> innerTube.dislikeVideo(YouTubeClient.WEB_REMIX, videoId, session)
+                SongVote.INDIFFERENT -> innerTube.unlikeVideo(YouTubeClient.WEB_REMIX, videoId, session)
+            }
+        }
 
     internal suspend fun likeVideos(
         videoIds: List<String>,
+        requestSession: InnerTube.SessionSnapshot?,
         onLiked: suspend (String) -> Unit = {},
     ): SongVoteBatchResult {
+        if (requestSession == null) return SongVoteBatchResult(authenticated = false, succeededIds = emptyList())
         val starred = mutableListOf<String>()
         videoIds.forEach { videoId ->
-            if (octo.setStarred(videoId, true)) {
-                OctoAdds.followLiked(videoId)
+            if (sendSongVote(videoId, SongVote.LIKE)) {
                 onLiked(videoId)
                 starred += videoId
             }
@@ -2375,10 +2411,10 @@ class YouTubeRepository(
     @Suppress("unused")
     private suspend fun likeYouTubeVideos(
         videoIds: List<String>,
+        requestSession: InnerTube.SessionSnapshot?,
         onLiked: suspend (String) -> Unit = {},
     ): SongVoteBatchResult {
-        val requestSession = innerTube.sessionSnapshot()
-        if (!innerTube.hasSapCookieAuth(requestSession)) {
+        if (requestSession == null || !innerTube.hasSapCookieAuth(requestSession)) {
             return SongVoteBatchResult(
                 authenticated = false,
                 succeededIds = emptyList(),
@@ -2388,13 +2424,7 @@ class YouTubeRepository(
         videoIds.forEach { videoId ->
             val success =
                 try {
-                    runSongVote(requestSession) { session ->
-                        innerTube.likeVideo(
-                            YouTubeClient.WEB_REMIX,
-                            videoId,
-                            session,
-                        )
-                    }
+                    sendYouTubeSongVote(videoId, SongVote.LIKE, requestSession)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
@@ -2407,11 +2437,6 @@ class YouTubeRepository(
         }
         return SongVoteBatchResult(authenticated = true, succeededIds = succeeded)
     }
-
-    // Subsonic has no dislike, so a dislike removes the star and otherwise stays a local filter.
-    suspend fun dislikeVideo(videoId: String): Boolean = octo.setStarred(videoId, false)
-
-    suspend fun unlikeVideo(videoId: String): Boolean = octo.setStarred(videoId, false)
 
     suspend fun deleteUploadedSong(entityId: String): Boolean =
         try {
@@ -3125,12 +3150,22 @@ class YouTubeRepository(
         }
     }
 
+    internal suspend fun getSongLibraryFeedbackToken(
+        videoId: String,
+        saved: Boolean,
+        session: InnerTube.SessionSnapshot,
+    ): String {
+        val response = nextResponse(videoId = videoId, session = session)
+        if (response.isYouTubeLoggedOut()) throw YouTubeSessionExpiredException()
+        return checkNotNull(response.songLibraryFeedbackToken(videoId, saved)) { "Missing library feedback token" }
+    }
+
     suspend fun startRadio(videoId: String): List<SongItem> = startRadioQueue(videoId).songs
 
     suspend fun startRadioQueue(
         videoId: String,
         classic: Boolean = Settings.shared.classicRecommendations,
-    ): RadioQueuePage = octo.radio(videoId).let { it.copy(songs = BlockedContent.filterSongs(it.songs)) }
+    ): RadioQueuePage = octo.radio(videoId).withoutHiddenFeedSongs(seedId = videoId)
 
     @Suppress("unused")
     private suspend fun startYouTubeRadioQueue(
@@ -3166,7 +3201,7 @@ class YouTubeRepository(
                 firstPage
             }
         requireCurrentSession(session)
-        return page.copy(songs = BlockedContent.filterSongs(page.songs))
+        return page.withoutHiddenFeedSongs(seedId = videoId)
     }
 
     suspend fun startRadioQueue(
@@ -3180,7 +3215,7 @@ class YouTubeRepository(
         } else if (playlistId == OCTO_DISCOVERY_PLAYLIST_ID) {
             // A step of the discovery slider: the same radio, leaning as far toward new songs as the step says.
             val discovery = params?.toIntOrNull() ?: Settings.shared.octoRadioDiscovery
-            octo.radio(videoId, discovery).let { it.copy(songs = BlockedContent.filterSongs(it.songs)) }
+            octo.radio(videoId, discovery).withoutHiddenFeedSongs(seedId = videoId)
         } else {
             startRadioQueue(videoId)
         }
@@ -3195,7 +3230,14 @@ class YouTubeRepository(
     ): Boolean = octoResult { octo.setSongRating(songId, rating) }.isSuccess
 
     suspend fun continueRadioQueue(continuation: String): RadioQueuePage =
-        octo.continueRadio(continuation).let { it.copy(songs = BlockedContent.filterSongs(it.songs)) }
+        octo.continueRadio(continuation).withoutHiddenFeedSongs(seedId = null)
+
+    // Radio is a feed, but the song the user picked to start it stays.
+    private fun RadioQueuePage.withoutHiddenFeedSongs(seedId: String?): RadioQueuePage {
+        val feed = BlockedContent.feedSnapshot()
+        val seed = BlockedContent.snapshot()
+        return copy(songs = songs.filterNot { (if (it.id == seedId) seed else feed).isBlocked(it) })
+    }
 
     suspend fun getMusicVideoCounterpart(
         videoId: String,
@@ -3240,7 +3282,7 @@ class YouTubeRepository(
                     params = endpoint["params"]?.jsonPrimitive?.contentOrNull,
                 )
             requireCurrentSession(session)
-            BlockedContent.filterSongs(parseRadioResponse(response))
+            BlockedContent.filterSongs(parseRadioResponse(response), BlockedContent.feedSnapshot())
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -3258,27 +3300,32 @@ class YouTubeRepository(
     @Suppress("unused")
     private suspend fun getYouTubeSongsMetadata(videoIds: List<String>): List<SongItem> {
         val session = innerTube.sessionSnapshot()
-        return videoIds.distinct().chunked(50).flatMap { ids ->
-            try {
-                requireCurrentSession(session)
-                val response = innerTube.getQueue(YouTubeClient.WEB_REMIX, videoIds = ids, playlistId = null)
-                if (!response.status.isSuccess()) YtLogger.w(TAG, "Song queue metadata status=${response.status.value}")
-                check(response.status.isSuccess())
-                val songs =
-                    response
-                        .bodyLimited<GetQueueResponse>(PLAYER_NEXT_RESPONSE_LIMIT)
-                        .queueDatas
-                        .orEmpty()
-                        .mapNotNull { it.content?.let(::parsePlaylistPanelItem) }
-                        .filter { it.id in ids && it.title.isNotBlank() }
-                requireCurrentSession(session)
-                songs
-            } catch (e: CancellationException) {
-                throw e
-            } catch (error: Exception) {
-                YtLogger.e(TAG, "Song queue metadata failed type=${error::class.simpleName}")
-                offlineSongMetadata(ids)
+        return try {
+            videoIds.distinct().chunked(50).flatMap { ids ->
+                try {
+                    requireCurrentSession(session)
+                    val response = innerTube.getQueue(YouTubeClient.WEB_REMIX, videoIds = ids, playlistId = null)
+                    if (!response.status.isSuccess()) YtLogger.w(TAG, "Song queue metadata status=${response.status.value}")
+                    check(response.status.isSuccess())
+                    val songs =
+                        response
+                            .bodyLimited<GetQueueResponse>(PLAYER_NEXT_RESPONSE_LIMIT)
+                            .queueDatas
+                            .orEmpty()
+                            .mapNotNull { it.content?.let(::parsePlaylistPanelItem) }
+                            .filter { it.id in ids && it.title.isNotBlank() }
+                    requireCurrentSession(session)
+                    songs
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (error: Exception) {
+                    YtLogger.e(TAG, "Song queue metadata failed type=${error::class.simpleName}")
+                    offlineSongMetadata(ids)
+                }
             }
+        } catch (error: CancellationException) {
+            if (!canRetrySessionRead(session)) throw error
+            getSongsMetadata(videoIds)
         }
     }
 
@@ -3411,6 +3458,16 @@ class YouTubeRepository(
         } catch (_: Exception) {
             false
         }
+
+    internal suspend fun fetchPlaylistThumbnail(playlistId: String): String? {
+        val session = innerTube.sessionSnapshot()
+        val response =
+            innerTube
+                .browse(YouTubeClient.WEB_REMIX, browseId = playlistId.toPlaylistBrowseId(), setLogin = true)
+                .bodyLimited<BrowseResponse>(FEED_RESPONSE_LIMIT)
+        requireVisitorCompatibleSession(session)
+        return YouTubePlaylistParser.microformatThumbnail(response)
+    }
 
     suspend fun fetchArtistThumbnail(browseId: String): String? =
         try {
