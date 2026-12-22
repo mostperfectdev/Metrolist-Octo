@@ -2145,6 +2145,8 @@ object PlayerState {
                     localVolume = requestedVolume
                     volumeState.value = requestedVolume
                 } else if (connectionLost) {
+                    // A local player that stays paused reports no change, so the speaker's playing state would stay.
+                    if (!castState.isPlaying) isPlaying = player.isPlaying.value
                     resumeLocalAfterCast(castState.positionMs, castState.isPlaying)
                 }
                 if (presenceChanged) DiscordRpcState.updateDiscordRpc()
