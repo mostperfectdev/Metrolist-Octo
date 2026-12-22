@@ -21,6 +21,7 @@ import com.metrolist.shared.octo.OCTO_CONNECT
 import com.metrolist.shared.octo.OctoClient
 import com.metrolist.shared.octo.OctoException
 import com.metrolist.shared.octo.OctoSession
+import com.metrolist.shared.octo.octoJson
 import com.metrolist.shared.octo.thumbnail
 import com.metrolist.shared.octo.toSongItem
 import com.metrolist.shared.settings.Settings
@@ -86,14 +87,7 @@ class OctoConnect(
     private val remote: DeviceConnectRemote,
     private val localInfo: () -> DeviceInfoPayload,
 ) {
-    private val json =
-        Json {
-            ignoreUnknownKeys = true
-            isLenient = true
-            coerceInputValues = true
-            explicitNulls = false
-            encodeDefaults = true
-        }
+    private val json = Json(octoJson) { encodeDefaults = true }
     private val origin = TimeSource.Monotonic.markNow()
     private val lookups = Semaphore(SONG_LOOKUPS)
     private val songCache = mutableMapOf<String, SongItem>()
