@@ -835,7 +835,7 @@ class MusicService :
                 repeatMode = _repeatMode,
                 shuffleModeEnabled = _shuffleModeEnabled,
                 fetchPlaybackResource = { song, wantVideo -> fetchPlaybackResource(song, wantVideo).resource },
-                isCasting = { castManager.state.value.status != CastConnectionStatus.DISCONNECTED },
+                cast = castControls,
                 onSave = ::savePlaybackState,
                 onQueueCleared = ::clearPersistedPlaybackState,
                 onDiscordUpdate = ::syncDiscordState,
@@ -1542,6 +1542,19 @@ class MusicService :
         player.seekTo(positionMs, PlaybackSeekSource("queue_restore", mapOf("reason" to "cast_disconnect")))
         if (resume) player.resume() else player.pause()
     }
+
+    private val castControls =
+        object : CastControls {
+            override val state: CastState get() = castManager.state.value
+
+            override fun setPlaying(playing: Boolean) = setCastPlayback(playing)
+
+            override fun seekTo(positionMs: Long) = seekCastTo(positionMs)
+
+            override fun setVolume(volume: Float) = setCastVolume(volume)
+
+            override fun stop() = stopCastPlayback()
+        }
 
     fun toggleCastPlayback() = setCastPlayback(!castManager.state.value.isPlaying)
 

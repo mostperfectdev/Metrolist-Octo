@@ -7,6 +7,8 @@ import com.metrolist.android.deviceconnect.canUseDeviceConnectTrack
 import com.metrolist.android.deviceconnect.requiresDeviceConnectTrackReload
 import com.metrolist.android.deviceconnect.toDeviceConnectRepeatMode
 import com.metrolist.android.deviceconnect.toPlayerRepeatMode
+import com.metrolist.shared.cast.CastConnectionStatus
+import com.metrolist.shared.cast.CastState
 import com.metrolist.shared.deviceconnect.DcLocalPlaybackState
 import com.metrolist.shared.deviceconnect.DcPlaybackSnapshot
 import com.metrolist.shared.deviceconnect.DcScrobbleSession
@@ -29,6 +31,9 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
 import java.io.IOException
 import kotlin.math.abs
+
+// Speakers report their position about once a second, so a smaller difference is not a seek.
+private const val CAST_POSITION_TOLERANCE_MS = 2_000L
 
 internal fun shouldClearPersistedPlaybackForAppliedQueue(queue: MusicQueueSnapshot): Boolean = queue.displayedItems.isEmpty()
 
@@ -54,7 +59,7 @@ internal class AndroidDeviceConnectPlayback(
     private val repeatMode: MutableStateFlow<Int>,
     private val shuffleModeEnabled: MutableStateFlow<Boolean>,
     private val fetchPlaybackResource: suspend (SongItem, Boolean) -> PlaybackResource?,
-    private val isCasting: () -> Boolean,
+    private val cast: CastControls,
     private val onSave: () -> Unit,
     private val onQueueCleared: () -> Unit,
     private val onDiscordUpdate: () -> Unit,
@@ -86,7 +91,7 @@ internal class AndroidDeviceConnectPlayback(
                 pendingExplicitRadioRequest = true
             }
 
-            override val canStartDefaultPlayback: Boolean get() = !isCasting()
+            override val canStartDefaultPlayback: Boolean get() = cast.state.status == CastConnectionStatus.DISCONNECTED
 
             override suspend fun snapshot(): DcLocalPlaybackState =
                 withContext(Dispatchers.Main.immediate) {
@@ -123,7 +128,7 @@ internal class AndroidDeviceConnectPlayback(
                                 repeatMode.value == Player.REPEAT_MODE_OFF && PlaybackNetworkStateStore.current.connected &&
                                 player.currentSong.value != null,
                         scrobbleSession = scrobbleManager.session(),
-                    )
+                    ).let { local -> cast.state.takeIf { it.isConnected }?.let { local.playedBy(it) } ?: local }
                 }
 
             override suspend fun apply(
@@ -146,7 +151,8 @@ internal class AndroidDeviceConnectPlayback(
                         appliedTrackRevision = appliedSyncTrackRevision,
                         targetLoaded = syncTargetLoaded,
                     )
-                if (trackChanged) syncTargetLoaded = false
+                val casting = cast.state.isConnected
+                if (trackChanged && !casting) syncTargetLoaded = false
                 val startedAt = SystemClock.elapsedRealtime()
 
                 fun targetPosition(): Long {
@@ -171,6 +177,12 @@ internal class AndroidDeviceConnectPlayback(
                 queue.setTitle(desired.title)
                 queue.applyRemoteRecommendationLock(desired.recommendationsLocked)
                 repeatMode.value = desired.repeatMode.toPlayerRepeatMode()
+                if (casting) {
+                    applyToCast(desired, previousQueue, positionMs)
+                    onSave()
+                    if (shouldClearPersistedPlaybackForAppliedQueue(desiredQueue)) onQueueCleared()
+                    return@withContext
+                }
                 if (trackChanged || previousQueue != desiredQueue) player.restoreQueue(desiredQueue, currentTrackChanged = trackChanged)
                 shuffleModeEnabled.value = player.isShuffleEnabled
                 player.setPlaybackSpeed(desired.speed)
@@ -335,7 +347,10 @@ internal class AndroidDeviceConnectPlayback(
 
             override suspend fun setPlaying(playing: Boolean) =
                 withContext(Dispatchers.Main.immediate) {
-                    if (!playbackReleased) {
+                    if (playbackReleased) return@withContext
+                    if (cast.state.isConnected) {
+                        cast.setPlaying(playing)
+                    } else {
                         if (playing && syncTargetLoaded) player.resume() else player.pause()
                     }
                 }
@@ -347,12 +362,18 @@ internal class AndroidDeviceConnectPlayback(
 
             override suspend fun seekTo(positionMs: Long) =
                 withContext(Dispatchers.Main.immediate) {
-                    if (!playbackReleased) player.seekTo(positionMs, PlaybackSeekSource("device_connect"))
+                    if (playbackReleased) return@withContext
+                    if (cast.state.isConnected) {
+                        cast.seekTo(positionMs)
+                    } else {
+                        player.seekTo(positionMs, PlaybackSeekSource("device_connect"))
+                    }
                 }
 
             override suspend fun setVolume(volume: Float) =
                 withContext(Dispatchers.Main.immediate) {
-                    if (!playbackReleased) player.setVolume(volume)
+                    if (playbackReleased) return@withContext
+                    if (cast.state.isConnected) cast.setVolume(volume) else player.setVolume(volume)
                 }
 
             override suspend fun setSpeed(speed: Float) =
@@ -373,6 +394,48 @@ internal class AndroidDeviceConnectPlayback(
                 if (!enabled) DiscordRpcManager.clear() else onDiscordUpdate()
             }
         }
+
+    // The phone's own player is paused while it casts, so other devices are told what the speaker plays.
+    private fun DcLocalPlaybackState.playedBy(speaker: CastState): DcLocalPlaybackState {
+        val loaded = speaker.queueEntry?.song?.id == player.currentSong.value?.id && !player.playbackTransitionPending.value
+        return copy(
+            playing = speaker.isPlaying,
+            positionMs = if (loaded) speaker.positionMs else player.currentPosition.value,
+            durationMs = speaker.durationMs.takeIf { loaded && it > 0L } ?: durationMs,
+            speed = 1f,
+            pitch = null,
+            volume = speaker.volume,
+            ready = loaded && !speaker.isBuffering,
+        )
+    }
+
+    /** Changes the queue as [desired] and has the speaker play it; the queue request loads a new song on the speaker. */
+    private fun applyToCast(
+        desired: DcLocalPlaybackState,
+        previousQueue: MusicQueueSnapshot,
+        positionMs: Long,
+    ) {
+        val desiredQueue = desired.queue
+        val song = desiredQueue.displayedItems.getOrNull(desiredQueue.currentIndex)
+        // Restoring the queue cancels a song still loading, which then has to be requested again.
+        val loading = player.playbackTransitionPending.value
+        if (previousQueue != desiredQueue) player.restoreQueue(desiredQueue)
+        shuffleModeEnabled.value = player.isShuffleEnabled
+        if (song == null) {
+            cast.stop()
+            player.stop()
+        } else if (loading || previousQueue.displayedItems.getOrNull(previousQueue.currentIndex)?.id != song.id) {
+            player.skipToQueueItem(
+                player.currentMediaItemIndex.value,
+                positionMs,
+                resumePlayback = false,
+                castAutoplay = desired.playing,
+            )
+        } else {
+            if (abs(cast.state.positionMs - positionMs) > CAST_POSITION_TOLERANCE_MS) cast.seekTo(positionMs)
+            if (desired.playing != cast.state.isPlaying) cast.setPlaying(desired.playing)
+        }
+    }
 
     fun release() {
         playbackReleased = true
