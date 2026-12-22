@@ -31,6 +31,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
+import com.metrolist.android.cast.RemoteOutput
 import com.metrolist.android.deviceconnect.AndroidDeviceConnect
 import com.metrolist.android.deviceconnect.toDeviceConnectRepeatMode
 import com.metrolist.android.listentogether.AndroidListenTogetherManager
@@ -319,7 +320,6 @@ internal class CastTimelineDurationPublicationTracker {
 private data class RemoteSessionSnapshot(
     val isConnected: Boolean,
     val isPlaying: Boolean,
-    val volume: Float,
 )
 
 internal class RemoteVolumeTracker(
@@ -347,6 +347,7 @@ class MediaSessionPlayer(
     private val onRemoteStop: () -> Unit = {},
     private val onRemoteSeek: (Long) -> Unit = {},
     private val onLocalSeek: (Long) -> Unit = {},
+    private val remoteOutput: StateFlow<RemoteOutput?> = MutableStateFlow(null),
     private val onRemoteVolumeChange: (Float) -> Unit = {},
     private val onQueueChanged: (replacesQueue: Boolean) -> Unit = {},
     private val onQueueCleared: () -> Unit = {},
@@ -375,7 +376,7 @@ class MediaSessionPlayer(
     private var publishedPlaybackState: PublishedPlaybackState? = null
 
     private val podcastPresses = PodcastSkipPresses()
-    private val remoteVolumeTracker = RemoteVolumeTracker(remotePlaybackState?.value?.volume)
+    private val remoteVolumeTracker = RemoteVolumeTracker(remoteOutput.value?.volume)
     private val timelineCache = MediaSessionTimelineCache(artworkUri)
     private var publishedTimeline: Timeline? = null
     private val currentItemCache = MediaSessionItemCache(artworkUri)
@@ -595,6 +596,16 @@ class MediaSessionPlayer(
                 publishTimeline(Player.TIMELINE_CHANGE_REASON_SOURCE_UPDATE)
             }
         }
+        scope.launch {
+            remoteOutput.collect { output ->
+                output?.volume?.let(remoteVolumeTracker::observe)
+                listeners.forEach { listener ->
+                    listener.onDeviceInfoChanged(getDeviceInfo())
+                    listener.onDeviceVolumeChanged(getDeviceVolume(), isDeviceMuted)
+                    listener.onAvailableCommandsChanged(getAvailableCommands())
+                }
+            }
+        }
         remotePlaybackState?.let { state ->
             scope.launch {
                 state
@@ -606,13 +617,10 @@ class MediaSessionPlayer(
             }
             scope.launch {
                 state
-                    .map { RemoteSessionSnapshot(it.isConnected, it.isPlaying, it.volume) }
+                    .map { RemoteSessionSnapshot(it.isConnected, it.isPlaying) }
                     .distinctUntilChanged()
-                    .collectLatest { remoteState ->
-                        remoteVolumeTracker.observe(remoteState.volume)
+                    .collectLatest {
                         listeners.forEach { listener ->
-                            listener.onDeviceInfoChanged(getDeviceInfo())
-                            listener.onDeviceVolumeChanged(getDeviceVolume(), isDeviceMuted)
                             listener.onAvailableCommandsChanged(getAvailableCommands())
                             listener.onIsPlayingChanged(isPlaying)
                             listener.onPlayWhenReadyChanged(playWhenReady, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
@@ -911,8 +919,9 @@ class MediaSessionPlayer(
 
     override fun getCurrentCues(): CueGroup = CueGroup.EMPTY_TIME_ZERO
 
+    // Android sends the volume keys to the phone's own volume unless the session says it plays elsewhere.
     override fun getDeviceInfo(): DeviceInfo =
-        if (remotePlaybackState?.value?.isConnected == true) {
+        if (remoteOutput.value != null) {
             DeviceInfo
                 .Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE)
                 .setMinVolume(0)
@@ -922,15 +931,15 @@ class MediaSessionPlayer(
             DeviceInfo.UNKNOWN
         }
 
-    override fun getDeviceVolume(): Int = castVolumePercent(remotePlaybackState?.value?.volume ?: 0f)
+    override fun getDeviceVolume(): Int = castVolumePercent(remoteOutput.value?.volume ?: 0f)
 
-    override fun isDeviceMuted(): Boolean = remotePlaybackState?.value?.isConnected == true && getDeviceVolume() == 0
+    override fun isDeviceMuted(): Boolean = remoteOutput.value?.volume != null && getDeviceVolume() == 0
 
     override fun setDeviceVolume(
         volume: Int,
         flags: Int,
     ) {
-        if (remotePlaybackState?.value?.isConnected != true) return
+        if (remoteOutput.value?.volume == null) return
         val normalized = volume.coerceIn(0, 100) / 100f
         remoteVolumeTracker.observe(normalized)
         onRemoteVolumeChange(normalized)
@@ -1123,7 +1132,7 @@ class MediaSessionPlayer(
                     Player.COMMAND_GET_TIMELINE,
                     Player.COMMAND_GET_DEVICE_VOLUME,
                 )
-        if (remotePlaybackState?.value?.isConnected == true) {
+        if (remoteOutput.value?.volume != null) {
             builder.addAll(
                 Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS,
                 Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS,
