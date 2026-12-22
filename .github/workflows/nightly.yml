@@ -1,9 +1,7 @@
 name: Nightly
 
 on:
-  # Daily instead of per push to limit packaging costs.
-  schedule:
-    - cron: '0 3 * * *'
+  # Manual only: octo-apk.yml already publishes every push to main, and the app updates from that release.
   workflow_dispatch:
 
 permissions:
