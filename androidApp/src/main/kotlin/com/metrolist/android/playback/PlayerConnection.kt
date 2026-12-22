@@ -1317,12 +1317,18 @@ class PlayerConnection(
 
     override fun castTo(device: CastDevice) {
         if (deferUntilConnected { castTo(device) }) return
-        musicService?.castTo(device)
+        musicService?.outputSwitcher?.switchTo(device)
     }
 
     override fun disconnectCast() {
         if (bindingRequested && deferUntilConnected { disconnectCast() }) return
-        musicService?.disconnectCast()
+        musicService?.outputSwitcher?.switchToPhone()
+    }
+
+    /** Hands playback to the Connect target [peerId], or takes it back when that is this phone's own device id. */
+    fun transferTo(peerId: String) {
+        if (deferUntilConnected { transferTo(peerId) }) return
+        musicService?.outputSwitcher?.switchTo(peerId)
     }
 
     fun setSonosSpeakerGrouped(

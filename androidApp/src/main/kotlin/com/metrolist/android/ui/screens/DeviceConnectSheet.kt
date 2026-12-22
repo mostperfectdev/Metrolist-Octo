@@ -103,7 +103,8 @@ fun PlayerDeviceConnectSheet(
                     launcher.launch(requiredPermission)
                 }
             },
-            onTransferTo = manager.remote::transferTo,
+            onTransferTo = { playerConnection?.transferTo(it) },
+            canTransferWhileCasting = true,
             onClose = onDismissRequest,
             permissionRequired = !permissionGranted && requiredPermission != null,
             onOpenIntegrations = onNavigateToIntegrations,

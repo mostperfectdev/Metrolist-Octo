@@ -441,6 +441,12 @@ class DeviceConnectRemote(
         stopped.await()
     }
 
+    /** Returns once everything asked of the session before this call has been carried out, such as loading music taken back. */
+    suspend fun awaitHandled() {
+        val handled = CompletableDeferred<Unit>()
+        if (enqueue { handled.complete(Unit) }) handled.await()
+    }
+
     fun close() {
         applyGeneration++
         scope.cancel()
