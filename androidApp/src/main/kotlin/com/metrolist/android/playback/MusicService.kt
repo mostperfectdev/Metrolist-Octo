@@ -412,6 +412,7 @@ class MusicService :
     lateinit var player: AndroidPlaybackPlayer
         private set
     lateinit var castManager: JvmCastManager
+        private set
     private lateinit var remoteOutputs: RemoteOutputs
     internal lateinit var outputSwitcher: OutputSwitcher
         private set
@@ -420,7 +421,6 @@ class MusicService :
     // The in-app picker and Android's output switcher each need discovery while open.
     private var appCastDiscovery = false
     private var systemCastDiscovery = false
-        private set
     private val castSelectionGeneration = AtomicLong(0L)
     private var castWakeLock: PowerManager.WakeLock? = null
     private var castWifiLock: WifiManager.WifiLock? = null

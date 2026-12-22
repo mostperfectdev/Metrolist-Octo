@@ -2970,9 +2970,6 @@ class YouTubeRepository(
         params: String? = null,
     ): RadioQueuePage = octoCatalog.radio(videoId, playlistId, params).withoutHiddenFeedSongs(seedId = videoId)
 
-    /** The listener's 0 to 5 star rating of a song on the music server, or null when it cannot be read. */
-    suspend fun getSongRating(songId: String): Int? = octoResult { octo.songRating(songId) }.getOrNull()
-
     /** Saves a 0 to 5 star rating of a song on the music server; false when the server refused it. */
     suspend fun setSongRating(
         songId: String,

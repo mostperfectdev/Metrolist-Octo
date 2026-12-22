@@ -153,16 +153,6 @@ data class OctoConnectCommandEvent(
     val action: JsonObject,
 )
 
-/** A `commandAck` event: how the device a command went to says it went. */
-@Serializable
-data class OctoConnectCommandAck(
-    val commandId: String,
-    val targetDeviceId: String? = null,
-    val ok: Boolean = false,
-    val errorCode: String? = null,
-    val message: String? = null,
-)
-
 @Serializable
 data class OctoConnectCommandReply(
     val accepted: Boolean = false,

@@ -16,6 +16,7 @@ import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpStatement
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -235,14 +236,15 @@ class OctoClient(
                     setBody(FormDataContent(Parameters.build { form.forEach { (key, value) -> append(key, value) } }))
                 }
             }
+        return answerTo(statement)
+    }
+
+    // The server's answer to a request, or an exception with what it said went wrong.
+    private suspend fun answerTo(request: HttpStatement): JsonObject {
         val text =
-            statement.execute { response ->
+            request.execute { response ->
                 if (!response.status.isSuccess()) {
-                    throw OctoException(
-                        0,
-                        "HTTP ${response.status.value}",
-                        httpStatus = response.status.value,
-                    )
+                    throw OctoException(0, "HTTP ${response.status.value}", httpStatus = response.status.value)
                 }
                 response.bodyAsTextLimited(OCTO_RESPONSE_LIMIT) ?: throw OctoException(0, "Response too large")
             }
@@ -292,21 +294,7 @@ class OctoClient(
                 header(OCTO_LANGUAGE_HEADER, Locale.current.toLanguageTag())
                 setBody(TextContent(body?.toString() ?: "{}", ContentType.Application.Json))
             }
-        val text =
-            statement.execute { response ->
-                if (!response.status.isSuccess()) {
-                    throw OctoException(0, "HTTP ${response.status.value}", httpStatus = response.status.value)
-                }
-                response.bodyAsTextLimited(OCTO_RESPONSE_LIMIT) ?: throw OctoException(0, "Response too large")
-            }
-        val answer =
-            runCatching { json.parseToJsonElement(text).jsonObject["subsonic-response"]?.jsonObject }.getOrNull()
-                ?: throw OctoException(0, "Not a Subsonic server", isNotMusicServer = true)
-        if (answer["status"]?.jsonPrimitive?.contentOrNull != "ok") {
-            val error = answer["error"]?.let { json.decodeFromJsonElement<OctoError>(it) } ?: OctoError()
-            throw OctoException(error.code, error.message)
-        }
-        return answer["octoConnect"]?.jsonObject ?: JsonObject(emptyMap())
+        return answerTo(statement)["octoConnect"]?.jsonObject ?: JsonObject(emptyMap())
     }
 
     /**

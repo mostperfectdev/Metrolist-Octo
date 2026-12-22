@@ -157,9 +157,6 @@ fun SongDetailsContent(
         var votesLoading by remember { mutableStateOf(!song.isLocal) }
         var rating by remember { mutableStateOf<Int?>(null) }
         val scope = rememberCoroutineScope()
-        LaunchedEffect(song.id) {
-            if (!song.isLocal) rating = GlobalYouTubeRepository.instance.getSongRating(song.id)
-        }
         var octoFile by remember { mutableStateOf<OctoSong?>(null) }
         LaunchedEffect(song.id) {
             if (!song.isLocal && OctoSession.client != null) {
@@ -171,6 +168,7 @@ fun SongDetailsContent(
                     } catch (_: Exception) {
                         null
                     }
+                rating = octoFile?.let { it.userRating ?: 0 }
             }
         }
         LaunchedEffect(song.id) {
