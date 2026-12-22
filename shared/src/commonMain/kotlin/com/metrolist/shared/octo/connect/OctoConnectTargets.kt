@@ -13,6 +13,7 @@ import com.metrolist.shared.deviceconnect.DcRepeatMode
 import com.metrolist.shared.deviceconnect.DcSyncError
 import com.metrolist.shared.deviceconnect.DcSyncMessage
 import com.metrolist.shared.deviceconnect.DcSyncMessageType
+import com.metrolist.shared.deviceconnect.MirroredPlayback
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.octo.OctoSession
 import com.metrolist.shared.playback.MusicQueueSnapshot
@@ -31,9 +32,6 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlin.math.abs
-import kotlin.random.Random
-import kotlin.time.TimeSource
 
 private const val PEER_PREFIX = "octoconnect:"
 
@@ -57,7 +55,6 @@ class OctoConnectTargets(
     private val targets = mutableMapOf<String, Target>()
     private val songs = mutableMapOf<String, SongItem>()
     private val requested = mutableSetOf<String>()
-    private val origin = TimeSource.Monotonic.markNow()
 
     init {
         scope.launch {
@@ -103,10 +100,6 @@ class OctoConnectTargets(
 
     private fun target(deviceId: String): Target = targets.getOrPut(deviceId) { Target(deviceId) }
 
-    private fun clockMs(): Long = origin.elapsedNow().inWholeMilliseconds + 1L
-
-    private fun newId(): String = "${clockMs()}:${Random.nextLong().toString(16)}"
-
     // The songs a device's queue names are looked up once, so its queue shows the same details as everywhere else.
     private fun resolve(ids: List<String>) {
         val octo = OctoSession.client ?: return
@@ -124,11 +117,8 @@ class OctoConnectTargets(
     private inner class Target(
         val deviceId: String,
     ) {
-        private val peerId = octoConnectPeerId(deviceId)
         private var device: OctoConnectDevice? = null
-        private var canonical: DcPlaybackSnapshot? = null
-        private var sessionId: String? = null
-        private var attached = false
+        private val mirror = MirroredPlayback(POSITION_TOLERANCE_MS) { deliver(octoConnectPeerId(deviceId), it) }
 
         // The song a hand-over asked the device to play; its reports are shown once it plays that song.
         private var handingOver: String? = null
@@ -138,7 +128,7 @@ class OctoConnectTargets(
             this.device = device
             val expected = handingOver
             if (expected != null) {
-                if (device.current?.trackId != expected && clockMs() - handOverStartedMs < HAND_OVER_WAIT_MS) return
+                if (device.current?.trackId != expected && mirror.clockMs() - handOverStartedMs < HAND_OVER_WAIT_MS) return
                 handingOver = null
             }
             publish()
@@ -161,11 +151,15 @@ class OctoConnectTargets(
                 }
 
                 DcSyncMessageType.COMMAND -> {
-                    if (attached && message.sessionId == sessionId) message.command?.let { command(it, message.queueRevision) }
+                    if (mirror.attached &&
+                        message.sessionId == mirror.sessionId
+                    ) {
+                        message.command?.let { command(it, message.queueRevision) }
+                    }
                 }
 
                 DcSyncMessageType.RELEASE -> {
-                    if (message.sessionId == sessionId) release(message.pause)
+                    if (message.sessionId == mirror.sessionId) release(message.pause)
                 }
 
                 DcSyncMessageType.STATE, DcSyncMessageType.UPDATE, DcSyncMessageType.ERROR -> {
@@ -175,19 +169,15 @@ class OctoConnectTargets(
         }
 
         fun end() {
-            attached = false
-            sessionId = null
-            canonical = null
+            mirror.end()
             handingOver = null
         }
 
         private suspend fun attach(auto: Boolean) {
             // Opening the app never takes over another device's music by itself; the person picks the device.
             if (auto) return
-            val current = device ?: return send(DcSyncMessage(DcSyncMessageType.ERROR, error = DcSyncError.UNAVAILABLE))
-            attached = true
-            if (sessionId == null) sessionId = newId()
-            canonical = null
+            val current = device ?: return mirror.error(DcSyncError.UNAVAILABLE, sessionId = null)
+            mirror.attach()
             publish(forceState = true, observed = mirrored(current))
         }
 
@@ -197,11 +187,7 @@ class OctoConnectTargets(
             val queue = playback.queue
             val index = queue.currentIndex.coerceAtLeast(0)
             val items = queue.displayedItems
-            if (items.isEmpty()) {
-                return send(
-                    DcSyncMessage(DcSyncMessageType.ERROR, sessionId = snapshot.sessionId, error = DcSyncError.INVALID_MESSAGE),
-                )
-            }
+            if (items.isEmpty()) return mirror.error(DcSyncError.INVALID_MESSAGE, snapshot.sessionId)
             val from = (index - QUEUE_IDS_MAX / 2).coerceAtMost(items.size - QUEUE_IDS_MAX).coerceAtLeast(0)
             val sent = items.subList(from, minOf(items.size, from + QUEUE_IDS_MAX))
             sent.forEach { songs[it.id] = it }
@@ -215,59 +201,33 @@ class OctoConnectTargets(
                         put("positionMs", playback.positionMs)
                     },
                 )
-            if (!accepted) {
-                return send(
-                    DcSyncMessage(DcSyncMessageType.ERROR, sessionId = snapshot.sessionId, error = DcSyncError.UNAVAILABLE),
-                )
-            }
+            if (!accepted) return mirror.error(DcSyncError.UNAVAILABLE, snapshot.sessionId)
             if (!playback.playing) connect.command(deviceId, action("pause"))
-            attached = true
-            sessionId = snapshot.sessionId
             handingOver = items[index].id
-            handOverStartedMs = clockMs()
-            canonical =
-                snapshot.copy(
-                    revision = snapshot.revision + 1L,
-                    queueRevision = snapshot.queueRevision + 1L,
-                    trackRevision = snapshot.trackRevision + 1L,
-                    queueStateId = newId(),
-                    anchorTimeMs = clockMs(),
-                    playback =
-                        playback.copy(
-                            queue =
-                                queue.copy(
-                                    displayedItems = sent,
-                                    originalItems = sent,
-                                    currentIndex = index - from,
-                                    originalIndices = sent.indices.toList(),
-                                ),
-                            volume = device?.volume ?: playback.volume,
-                            ready = false,
-                            speed = 1f,
-                            pitch = null,
+            handOverStartedMs = mirror.clockMs()
+            mirror.accept(
+                snapshot,
+                playback.copy(
+                    queue =
+                        queue.copy(
+                            displayedItems = sent,
+                            originalItems = sent,
+                            currentIndex = index - from,
+                            originalIndices = sent.indices.toList(),
                         ),
-                )
-            sendState()
+                    volume = device?.volume ?: playback.volume,
+                ),
+            )
         }
 
         /** Hands the device's music back to the controller and pauses the device. */
         private suspend fun pull(requested: String) {
-            val current = canonical
+            val current = mirror.snapshot
             val playback =
                 device?.let(::mirrored)?.takeIf { it.queue.displayedItems.isNotEmpty() }
-                    ?: current?.playback?.copy(positionMs = predictedPosition(current))
+                    ?: current?.playback?.copy(positionMs = mirror.predictedPosition(current))
                     ?: DcLocalPlaybackState()
-            val handoff =
-                DcPlaybackSnapshot(
-                    sessionId = requested,
-                    revision = (current?.revision ?: 0L) + 1L,
-                    queueRevision = (current?.queueRevision ?: 0L) + 1L,
-                    trackRevision = (current?.trackRevision ?: 0L) + 1L,
-                    playback = playback.copy(ready = true),
-                    anchorTimeMs = clockMs(),
-                    queueStateId = newId(),
-                )
-            send(DcSyncMessage(DcSyncMessageType.TRANSFER, sessionId = requested, snapshot = handoff))
+            mirror.handBack(requested, playback)
             val wasPlaying = device?.playing == true
             end()
             if (wasPlaying) connect.command(deviceId, action("pause"))
@@ -282,20 +242,20 @@ class OctoConnectTargets(
             command: DcPlaybackCommand,
             queueRevision: Long,
         ) {
-            val current = canonical ?: return error(DcSyncError.UNAVAILABLE)
-            val reported = device ?: return error(DcSyncError.UNAVAILABLE)
+            val current = mirror.snapshot ?: return mirror.error(DcSyncError.UNAVAILABLE)
+            val reported = device ?: return mirror.error(DcSyncError.UNAVAILABLE)
             // Until the device reports the queue handed to it, its last report is of another queue: the device would take
             // an edit made against that one for a stale one.
             val unreported = handingOver != null
             if ((command.action in INDEXED_ACTIONS && queueRevision != current.queueRevision) ||
                 (command.action in QUEUE_EDITS && unreported)
             ) {
-                error(DcSyncError.STALE_QUEUE)
-                return sendState()
+                mirror.error(DcSyncError.STALE_QUEUE)
+                return mirror.sendState()
             }
             val items = current.playback.queue.displayedItems
             val deviceIndices = if (unreported) items.indices.toList() else reported.shownQueueIndices()
-            if (command.action in INDEXED_ACTIONS && deviceIndices.size != items.size) return error(DcSyncError.STALE_QUEUE)
+            if (command.action in INDEXED_ACTIONS && deviceIndices.size != items.size) return mirror.error(DcSyncError.STALE_QUEUE)
             val actions: List<JsonObject> =
                 when (command.action) {
                     DcPlaybackAction.PLAY -> {
@@ -319,7 +279,7 @@ class OctoConnectTargets(
                     }
 
                     DcPlaybackAction.VOLUME -> {
-                        val volume = command.volume ?: return error(DcSyncError.INVALID_MESSAGE)
+                        val volume = command.volume ?: return mirror.error(DcSyncError.INVALID_MESSAGE)
                         listOf(action("setVolume") { put("volume", volume) })
                     }
 
@@ -339,8 +299,8 @@ class OctoConnectTargets(
 
                     DcPlaybackAction.SELECT -> {
                         val staysPaused = command.preservePlaying && !current.playback.playing
-                        val song = items.getOrNull(command.index) ?: return error(DcSyncError.INVALID_MESSAGE)
-                        if (command.toIndex >= 0) return error(DcSyncError.NOT_ALLOWED)
+                        val song = items.getOrNull(command.index) ?: return mirror.error(DcSyncError.INVALID_MESSAGE)
+                        if (command.toIndex >= 0) return mirror.error(DcSyncError.NOT_ALLOWED)
                         buildList {
                             add(
                                 action("jumpTo") {
@@ -354,7 +314,7 @@ class OctoConnectTargets(
                     }
 
                     DcPlaybackAction.ADD, DcPlaybackAction.PLAY_NEXT -> {
-                        if (command.songs.isEmpty()) return error(DcSyncError.INVALID_MESSAGE)
+                        if (command.songs.isEmpty()) return mirror.error(DcSyncError.INVALID_MESSAGE)
                         command.songs.forEach { songs[it.id] = it }
                         listOf(
                             action(if (command.action == DcPlaybackAction.ADD) "addToQueue" else "playNext") {
@@ -365,7 +325,7 @@ class OctoConnectTargets(
 
                     DcPlaybackAction.REMOVE -> {
                         val indices = command.indices.ifEmpty { setOf(command.index) }
-                        if (indices.any { it !in items.indices }) return error(DcSyncError.INVALID_MESSAGE)
+                        if (indices.any { it !in items.indices }) return mirror.error(DcSyncError.INVALID_MESSAGE)
                         // Removing from the end first keeps the other indices pointing at the same songs.
                         indices.sortedDescending().map { index ->
                             action("removeQueueItem") {
@@ -377,7 +337,11 @@ class OctoConnectTargets(
                     }
 
                     DcPlaybackAction.MOVE -> {
-                        if (command.index !in items.indices || command.toIndex !in items.indices) return error(DcSyncError.INVALID_MESSAGE)
+                        if (command.index !in items.indices ||
+                            command.toIndex !in items.indices
+                        ) {
+                            return mirror.error(DcSyncError.INVALID_MESSAGE)
+                        }
                         listOf(
                             action("moveQueueItem") {
                                 put("fromIndex", deviceIndices[command.index])
@@ -392,7 +356,11 @@ class OctoConnectTargets(
                     }
 
                     DcPlaybackAction.REPLACE_QUEUE -> {
-                        if (command.songs.isEmpty() || command.index !in command.songs.indices) return error(DcSyncError.INVALID_MESSAGE)
+                        if (command.songs.isEmpty() ||
+                            command.index !in command.songs.indices
+                        ) {
+                            return mirror.error(DcSyncError.INVALID_MESSAGE)
+                        }
                         val from = (command.index - QUEUE_IDS_MAX / 2).coerceAtMost(command.songs.size - QUEUE_IDS_MAX).coerceAtLeast(0)
                         val sent = command.songs.subList(from, minOf(command.songs.size, from + QUEUE_IDS_MAX))
                         sent.forEach { songs[it.id] = it }
@@ -413,23 +381,22 @@ class OctoConnectTargets(
                     DcPlaybackAction.SPEED, DcPlaybackAction.PITCH, DcPlaybackAction.REORDER,
                     DcPlaybackAction.RESTORE_QUEUE, DcPlaybackAction.REPLACE_CURRENT,
                     -> {
-                        return error(DcSyncError.NOT_ALLOWED)
+                        return mirror.error(DcSyncError.NOT_ALLOWED)
                     }
                 }
             for (next in actions) {
-                if (!connect.command(deviceId, next)) return error(DcSyncError.UNAVAILABLE)
+                if (!connect.command(deviceId, next)) return mirror.error(DcSyncError.UNAVAILABLE)
             }
             // Show play, pause, seek and volume at once; the device's next report confirms or corrects them.
             val shown =
                 when (command.action) {
-                    DcPlaybackAction.PLAY -> current.playback.copy(playing = true, positionMs = predictedPosition(current))
-                    DcPlaybackAction.PAUSE -> current.playback.copy(playing = false, positionMs = predictedPosition(current))
+                    DcPlaybackAction.PLAY -> current.playback.copy(playing = true, positionMs = mirror.predictedPosition(current))
+                    DcPlaybackAction.PAUSE -> current.playback.copy(playing = false, positionMs = mirror.predictedPosition(current))
                     DcPlaybackAction.SEEK -> current.playback.copy(positionMs = command.positionMs)
                     DcPlaybackAction.VOLUME -> current.playback.copy(volume = command.volume ?: current.playback.volume)
                     else -> return
                 }
-            canonical = current.copy(revision = current.revision + 1, anchorTimeMs = clockMs(), playback = shown)
-            sendUpdate()
+            mirror.showAhead(current, shown)
         }
 
         /** The device's playback as Device Connect shows it, from its last report. */
@@ -484,96 +451,9 @@ class OctoConnectTargets(
             forceState: Boolean = false,
             observed: DcLocalPlaybackState? = device?.let(::mirrored),
         ) {
-            if (!attached || handingOver != null) return
-            val playback = observed ?: return
-            val current = canonical
-            if (current == null || forceState) {
-                canonical =
-                    DcPlaybackSnapshot(
-                        sessionId = sessionId ?: newId().also { sessionId = it },
-                        revision = (current?.revision ?: 0L) + 1L,
-                        queueRevision = (current?.queueRevision ?: 0L) + 1L,
-                        trackRevision = (current?.trackRevision ?: 0L) + 1L,
-                        playback = playback,
-                        anchorTimeMs = clockMs(),
-                        queueStateId = newId(),
-                    )
-                return sendState()
-            }
-            val before = current.playback
-            val queueChanged = before.queue.displayedItems != playback.queue.displayedItems
-            val trackChanged =
-                before.queue.currentIndex != playback.queue.currentIndex ||
-                    before.queue.displayedItems
-                        .getOrNull(before.queue.currentIndex)
-                        ?.id !=
-                    playback.queue.displayedItems
-                        .getOrNull(playback.queue.currentIndex)
-                        ?.id
-            val changed =
-                queueChanged || trackChanged || playback.playing != before.playing || playback.volume != before.volume ||
-                    playback.repeatMode != before.repeatMode || playback.ready != before.ready ||
-                    playback.durationMs != before.durationMs || playback.queue.isShuffled != before.queue.isShuffled ||
-                    abs(playback.positionMs - predictedPosition(current)) > POSITION_TOLERANCE_MS
-            if (!changed) return
-            canonical =
-                current.copy(
-                    revision = current.revision + 1,
-                    queueRevision = current.queueRevision + if (queueChanged) 1 else 0,
-                    trackRevision = current.trackRevision + if (trackChanged) 1 else 0,
-                    queueStateId = if (queueChanged) newId() else current.queueStateId,
-                    anchorTimeMs = clockMs(),
-                    playback = playback,
-                )
-            if (queueChanged || trackChanged) sendState() else sendUpdate()
+            if (!mirror.attached || handingOver != null) return
+            mirror.publish(observed ?: return, forceState)
         }
-
-        private fun predictedPosition(snapshot: DcPlaybackSnapshot): Long {
-            val playback = snapshot.playback
-            val elapsed = if (playback.playing && playback.ready) clockMs() - snapshot.anchorTimeMs else 0L
-            return playback.positionMs + elapsed
-        }
-
-        private fun sendState() {
-            if (!attached) return
-            val current = canonical ?: return
-            val snapshot = current.copy(playback = current.playback.copy(positionMs = predictedPosition(current)), anchorTimeMs = clockMs())
-            send(
-                DcSyncMessage(
-                    DcSyncMessageType.STATE,
-                    sessionId = current.sessionId,
-                    snapshot = snapshot,
-                    queueStateId = current.queueStateId,
-                ),
-            )
-        }
-
-        private fun sendUpdate() {
-            if (!attached) return
-            val current = canonical ?: return
-            val playback = current.playback
-            send(
-                DcSyncMessage(
-                    DcSyncMessageType.UPDATE,
-                    sessionId = current.sessionId,
-                    revision = current.revision,
-                    queueRevision = current.queueRevision,
-                    trackRevision = current.trackRevision,
-                    index = playback.queue.currentIndex,
-                    positionMs = predictedPosition(current),
-                    durationMs = playback.durationMs,
-                    playing = playback.playing,
-                    repeatMode = playback.repeatMode,
-                    ready = playback.ready,
-                    volume = playback.volume,
-                    queueStateId = current.queueStateId,
-                ),
-            )
-        }
-
-        private fun error(error: DcSyncError) = send(DcSyncMessage(DcSyncMessageType.ERROR, sessionId = sessionId, error = error))
-
-        private fun send(message: DcSyncMessage) = deliver(peerId, message)
     }
 
     private companion object {

@@ -13,10 +13,10 @@ import com.metrolist.shared.deviceconnect.DcRepeatMode
 import com.metrolist.shared.deviceconnect.DcSyncError
 import com.metrolist.shared.deviceconnect.DcSyncMessage
 import com.metrolist.shared.deviceconnect.DcSyncMessageType
+import com.metrolist.shared.deviceconnect.MirroredPlayback
 import com.metrolist.shared.deviceconnect.isQueueIndexed
 import com.metrolist.shared.deviceconnect.isShareableDeviceConnectState
 import com.metrolist.shared.deviceconnect.reduceDcPlayback
-import com.metrolist.shared.deviceconnect.sameDcQueue
 import com.metrolist.shared.deviceconnect.validDcPlayback
 import com.metrolist.shared.model.AlbumTiny
 import com.metrolist.shared.model.ArtistTiny
@@ -49,11 +49,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeSource
 
 private const val PEER_PREFIX = "musicassistant:"
 
@@ -80,7 +77,6 @@ class MusicAssistantBridge(
     private val songCache = mutableMapOf<String, SongItem>()
     private val requestedSongs = mutableSetOf<String>()
     private val lookups = Semaphore(SONG_LOOKUPS)
-    private val origin = TimeSource.Monotonic.markNow()
 
     /** Players to offer as playback targets; empty while Music Assistant is not connected. */
     val players: StateFlow<List<MusicAssistantPlayer>> =
@@ -146,10 +142,6 @@ class MusicAssistantBridge(
 
     private fun target(playerId: String): Target = targets.getOrPut(playerId) { Target(playerId) }
 
-    private fun clockMs(): Long = origin.elapsedNow().inWholeMilliseconds + 1L
-
-    private fun newId(): String = "${clockMs()}:${Random.nextLong().toString(16)}"
-
     private fun remember(songs: List<SongItem>) {
         songs.forEach { song -> if (!song.id.startsWith(MA_SONG_PREFIX)) songCache[song.id] = song }
     }
@@ -197,16 +189,13 @@ class MusicAssistantBridge(
     private inner class Target(
         val playerId: String,
     ) {
-        private val peerId = musicAssistantPeerId(playerId)
+        private val mirror = MirroredPlayback(POSITION_TOLERANCE_MS) { deliver(musicAssistantPeerId(playerId), it) }
         private val operations = Mutex()
         private var queue: MusicAssistantQueue? = null
         private var queueReceivedAtMs = 0L
         private var items: List<MusicAssistantQueueItem>? = null
         private var itemsJob: Job? = null
         private var player: MusicAssistantPlayer? = null
-        private var canonical: DcPlaybackSnapshot? = null
-        private var sessionId: String? = null
-        private var attached = false
         private var resolvedJob: Job? = null
 
         // The controller's queue as it was handed over, which goes back to it if Music Assistant never queued it.
@@ -231,7 +220,7 @@ class MusicAssistantBridge(
         fun onQueue(queue: MusicAssistantQueue) {
             val previous = this.queue
             this.queue = queue
-            queueReceivedAtMs = clockMs()
+            queueReceivedAtMs = mirror.clockMs()
             if (previous != null && (previous.itemCount != queue.itemCount || previous.shuffle != queue.shuffle)) onItemsChanged()
             if (queue.isPlaying) pendingStart = null
             publish()
@@ -239,7 +228,7 @@ class MusicAssistantBridge(
         }
 
         fun onItemsChanged() {
-            if (!attached && tail.isEmpty()) {
+            if (!mirror.attached && tail.isEmpty()) {
                 items = null
                 return
             }
@@ -258,11 +247,7 @@ class MusicAssistantBridge(
 
         fun onDisconnected() {
             items = null
-            if (attached) {
-                attached = false
-                canonical = null
-                sessionId = null
-            }
+            if (mirror.attached) mirror.end()
         }
 
         fun onMessage(message: DcSyncMessage) {
@@ -280,15 +265,15 @@ class MusicAssistantBridge(
                 }
 
                 DcSyncMessageType.COMMAND -> {
-                    if (attached &&
-                        message.sessionId == sessionId
+                    if (mirror.attached &&
+                        message.sessionId == mirror.sessionId
                     ) {
                         message.command?.let { command(it, message.queueRevision) }
                     }
                 }
 
                 DcSyncMessageType.RELEASE -> {
-                    if (message.sessionId == sessionId) release(message.pause)
+                    if (message.sessionId == mirror.sessionId) release(message.pause)
                 }
 
                 DcSyncMessageType.STATE, DcSyncMessageType.UPDATE, DcSyncMessageType.ERROR -> {
@@ -301,22 +286,19 @@ class MusicAssistantBridge(
             val current = queue
             // Opening the app only follows a speaker that plays from the Octo library, not a radio someone else started.
             if (auto && (current == null || !current.isPlaying || current.currentOctoId == null)) return
-            if (current == null) return send(DcSyncMessage(DcSyncMessageType.ERROR, error = DcSyncError.UNAVAILABLE))
-            attached = true
-            if (sessionId == null) sessionId = newId()
+            if (current == null) return mirror.error(DcSyncError.UNAVAILABLE, sessionId = null)
+            mirror.attach()
             if (items == null) loadItems() else publish(forceState = true)
         }
 
         private fun adopt(snapshot: DcPlaybackSnapshot) {
             val playback = snapshot.playback
             if (!validDcPlayback(playback) || !playback.isShareableDeviceConnectState()) {
-                return send(DcSyncMessage(DcSyncMessageType.ERROR, error = DcSyncError.INVALID_MESSAGE))
+                return mirror.error(DcSyncError.INVALID_MESSAGE, sessionId = null)
             }
             // The controller keeps its own queue until this speaker confirms; confirming before Music Assistant has
             // the songs left it following an empty speaker when they could not be loaded.
-            attached = false
-            sessionId = null
-            canonical = null
+            mirror.end()
             remember(playback.queue.displayedItems)
             handedOver = playback
             val queue = playback.queue
@@ -328,22 +310,11 @@ class MusicAssistantBridge(
                 playback.repeatMode,
             ) { failure ->
                 if (failure != null) {
-                    send(DcSyncMessage(DcSyncMessageType.ERROR, sessionId = snapshot.sessionId, error = DcSyncError.UNAVAILABLE))
+                    mirror.error(DcSyncError.UNAVAILABLE, snapshot.sessionId)
                     return@rebuild
                 }
                 MusicAssistant.reportFailure(null)
-                attached = true
-                sessionId = snapshot.sessionId
-                canonical =
-                    snapshot.copy(
-                        revision = snapshot.revision + 1L,
-                        queueRevision = snapshot.queueRevision + 1L,
-                        trackRevision = snapshot.trackRevision + 1L,
-                        queueStateId = newId(),
-                        anchorTimeMs = clockMs(),
-                        playback = playback.copy(volume = player?.volume ?: playback.volume, ready = false, speed = 1f, pitch = null),
-                    )
-                sendState()
+                mirror.accept(snapshot, playback.copy(volume = player?.volume ?: playback.volume))
             }
         }
 
@@ -353,23 +324,15 @@ class MusicAssistantBridge(
          * cannot leave. Without songs in Music Assistant's queue, the queue this speaker was handed comes back.
          */
         private fun pull(requested: String) {
-            val current = canonical
+            val current = mirror.snapshot
             val playback =
                 mirrored()?.takeIf { it.queue.displayedItems.isNotEmpty() }?.copy(positionMs = position())
-                    ?: current?.playback?.takeIf { it.queue.displayedItems.isNotEmpty() }?.copy(positionMs = predictedPosition(current))
+                    ?: current?.playback?.takeIf { it.queue.displayedItems.isNotEmpty() }?.copy(
+                        positionMs = mirror.predictedPosition(current),
+                    )
                     ?: handedOver
                     ?: DcLocalPlaybackState()
-            val handoff =
-                DcPlaybackSnapshot(
-                    sessionId = requested,
-                    revision = (current?.revision ?: 0L) + 1L,
-                    queueRevision = (current?.queueRevision ?: 0L) + 1L,
-                    trackRevision = (current?.trackRevision ?: 0L) + 1L,
-                    playback = playback.copy(ready = true),
-                    anchorTimeMs = clockMs(),
-                    queueStateId = newId(),
-                )
-            send(DcSyncMessage(DcSyncMessageType.TRANSFER, sessionId = requested, snapshot = handoff))
+            mirror.handBack(requested, playback)
             val wasPlaying = queue?.isPlaying == true
             end()
             handedOver = null
@@ -383,9 +346,7 @@ class MusicAssistantBridge(
         }
 
         private fun end() {
-            attached = false
-            sessionId = null
-            canonical = null
+            mirror.end()
             if (tail.isEmpty()) items = null
         }
 
@@ -393,16 +354,16 @@ class MusicAssistantBridge(
             command: DcPlaybackCommand,
             queueRevision: Long,
         ) {
-            val current = canonical ?: return error(DcSyncError.UNAVAILABLE)
+            val current = mirror.snapshot ?: return mirror.error(DcSyncError.UNAVAILABLE)
             if ((command.isQueueIndexed() && queueRevision != current.queueRevision) ||
                 (command.expectedTrackRevision != null && command.expectedTrackRevision != current.trackRevision)
             ) {
-                error(DcSyncError.STALE_QUEUE)
-                return sendState()
+                mirror.error(DcSyncError.STALE_QUEUE)
+                return mirror.sendState()
             }
             val base = current.playback.copy(positionMs = position())
-            val change = reduceDcPlayback(base, command) ?: return error(DcSyncError.INVALID_MESSAGE)
-            if (!change.playback.isShareableDeviceConnectState()) return error(DcSyncError.UNSHAREABLE_QUEUE)
+            val change = reduceDcPlayback(base, command) ?: return mirror.error(DcSyncError.INVALID_MESSAGE)
+            if (!change.playback.isShareableDeviceConnectState()) return mirror.error(DcSyncError.UNSHAREABLE_QUEUE)
             remember(command.songs)
             // Indices map straight onto Music Assistant's items only while the controller shows its queue as reported.
             val ids =
@@ -416,7 +377,7 @@ class MusicAssistantBridge(
             val queueArgs = queueArgs()
             when (command.action) {
                 DcPlaybackAction.SPEED, DcPlaybackAction.PITCH -> {
-                    return error(DcSyncError.NOT_ALLOWED)
+                    return mirror.error(DcSyncError.NOT_ALLOWED)
                 }
 
                 DcPlaybackAction.PLAY -> {
@@ -575,19 +536,15 @@ class MusicAssistantBridge(
             }
             // Show play, pause, seek, volume and repeat at once; Music Assistant's report confirms or corrects them.
             if (command.action in OPTIMISTIC_ACTIONS) {
-                canonical =
-                    current.copy(
-                        revision = current.revision + 1,
-                        anchorTimeMs = clockMs(),
-                        playback =
-                            current.playback.copy(
-                                playing = change.playback.playing,
-                                positionMs = change.playback.positionMs,
-                                volume = change.playback.volume,
-                                repeatMode = change.playback.repeatMode,
-                            ),
-                    )
-                sendUpdate()
+                mirror.showAhead(
+                    current,
+                    current.playback.copy(
+                        playing = change.playback.playing,
+                        positionMs = change.playback.positionMs,
+                        volume = change.playback.volume,
+                        repeatMode = change.playback.repeatMode,
+                    ),
+                )
             }
         }
 
@@ -702,12 +659,12 @@ class MusicAssistantBridge(
                             throw cancelled
                         } catch (failure: Exception) {
                             PlaybackEventLog.error(PlaybackEventKind.SYNC, "MusicAssistant", "Queue items failed to load", failure)
-                            post { if (attached && canonical == null) error(DcSyncError.UNAVAILABLE) }
+                            post { if (mirror.attached && mirror.snapshot == null) mirror.error(DcSyncError.UNAVAILABLE) }
                             return@launch
                         }
                     post {
                         items = loaded
-                        publish(forceState = canonical == null)
+                        publish(forceState = mirror.snapshot == null)
                         topUp()
                     }
                 }
@@ -715,55 +672,9 @@ class MusicAssistantBridge(
 
         /** Sends Music Assistant's current queue to the controller, as a full state when the queue or song changed. */
         private fun publish(forceState: Boolean = false) {
-            if (!attached || rebuilding > 0) return
-            val observed = mirrored() ?: return
-            val current = canonical
-            if (current == null || forceState) {
-                canonical = snapshotOf(observed, current)
-                sendState()
-                return
-            }
-            val queueChanged = !sameDcQueue(current.playback.queue, observed.queue)
-            val trackChanged =
-                current.playback.queue.currentIndex != observed.queue.currentIndex ||
-                    current.playback.queue.displayedItems
-                        .getOrNull(current.playback.queue.currentIndex)
-                        ?.id !=
-                    observed.queue.displayedItems
-                        .getOrNull(observed.queue.currentIndex)
-                        ?.id
-            val predicted = predictedPosition(current)
-            val changed =
-                queueChanged || trackChanged || observed.playing != current.playback.playing ||
-                    observed.volume != current.playback.volume || observed.repeatMode != current.playback.repeatMode ||
-                    observed.ready != current.playback.ready || observed.durationMs != current.playback.durationMs ||
-                    abs(observed.positionMs - predicted) > POSITION_TOLERANCE_MS
-            if (!changed) return
-            canonical =
-                current.copy(
-                    revision = current.revision + 1,
-                    queueRevision = current.queueRevision + if (queueChanged) 1 else 0,
-                    trackRevision = current.trackRevision + if (trackChanged) 1 else 0,
-                    queueStateId = if (queueChanged) newId() else current.queueStateId,
-                    anchorTimeMs = clockMs(),
-                    playback = observed,
-                )
-            if (queueChanged || trackChanged) sendState() else sendUpdate()
+            if (!mirror.attached || rebuilding > 0) return
+            mirror.publish(mirrored() ?: return, forceState)
         }
-
-        private fun snapshotOf(
-            playback: DcLocalPlaybackState,
-            previous: DcPlaybackSnapshot? = canonical,
-        ): DcPlaybackSnapshot =
-            DcPlaybackSnapshot(
-                sessionId = sessionId ?: newId().also { sessionId = it },
-                revision = (previous?.revision ?: 0L) + 1L,
-                queueRevision = (previous?.queueRevision ?: 0L) + 1L,
-                trackRevision = (previous?.trackRevision ?: 0L) + 1L,
-                playback = playback,
-                anchorTimeMs = clockMs(),
-                queueStateId = newId(),
-            )
 
         private fun mirrored(): DcLocalPlaybackState? {
             val queue = queue ?: return null
@@ -797,7 +708,7 @@ class MusicAssistantBridge(
                 playing = queue.isPlaying && index >= 0,
                 positionMs = start?.second ?: position(),
                 durationMs = durationMs,
-                volume = player?.volume ?: canonical?.playback?.volume ?: 1f,
+                volume = player?.volume ?: mirror.snapshot?.playback?.volume ?: 1f,
                 ready = true,
                 finite = true,
             )
@@ -805,57 +716,9 @@ class MusicAssistantBridge(
 
         private fun position(): Long {
             val queue = queue ?: return 0L
-            val elapsed = if (queue.isPlaying) (clockMs() - queueReceivedAtMs) * queue.speed else 0.0
+            val elapsed = if (queue.isPlaying) (mirror.clockMs() - queueReceivedAtMs) * queue.speed else 0.0
             return ((queue.elapsedSeconds * 1_000) + elapsed).toLong().coerceAtLeast(0L)
         }
-
-        private fun predictedPosition(snapshot: DcPlaybackSnapshot): Long {
-            val playback = snapshot.playback
-            val elapsed = if (playback.playing) clockMs() - snapshot.anchorTimeMs else 0L
-            return playback.positionMs + elapsed
-        }
-
-        private fun sendState() {
-            if (!attached) return
-            val current = canonical ?: return
-            val snapshot = current.copy(playback = current.playback.copy(positionMs = predictedPosition(current)), anchorTimeMs = clockMs())
-            send(
-                DcSyncMessage(
-                    DcSyncMessageType.STATE,
-                    sessionId = current.sessionId,
-                    snapshot = snapshot,
-                    queueStateId = current.queueStateId,
-                ),
-            )
-        }
-
-        private fun sendUpdate() {
-            if (!attached) return
-            val current = canonical ?: return
-            val playback = current.playback
-            send(
-                DcSyncMessage(
-                    DcSyncMessageType.UPDATE,
-                    sessionId = current.sessionId,
-                    revision = current.revision,
-                    queueRevision = current.queueRevision,
-                    trackRevision = current.trackRevision,
-                    index = playback.queue.currentIndex,
-                    positionMs = predictedPosition(current),
-                    durationMs = playback.durationMs,
-                    playing = playback.playing,
-                    speed = playback.speed,
-                    volume = playback.volume,
-                    repeatMode = playback.repeatMode,
-                    ready = playback.ready,
-                    queueStateId = current.queueStateId,
-                ),
-            )
-        }
-
-        private fun error(error: DcSyncError) = send(DcSyncMessage(DcSyncMessageType.ERROR, sessionId = sessionId, error = error))
-
-        private fun send(message: DcSyncMessage) = deliver(peerId, message)
 
         private fun queueArgs(): JsonObject = buildJsonObject { put("queue_id", playerId) }
 
@@ -897,7 +760,7 @@ class MusicAssistantBridge(
                 } catch (failure: Exception) {
                     PlaybackEventLog.error(PlaybackEventKind.SYNC, "MusicAssistant", "Music Assistant command failed", failure)
                     MusicAssistant.reportFailure(failure)
-                    post { if (attached) error(DcSyncError.UNAVAILABLE) }
+                    post { if (mirror.attached) mirror.error(DcSyncError.UNAVAILABLE) }
                 } finally {
                     post {
                         onDone()
