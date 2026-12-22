@@ -40,6 +40,9 @@ jobs:
       - name: Select platform checks
         id: paths
         uses: ./.github/actions/ci-changes
+      - name: Fetch upstream release tags
+        # The fork has no version tags of its own, and the released schema check compares with upstream's releases.
+        run: git fetch --no-tags https://github.com/MetrolistGroup/Metrolist.git 'refs/tags/v*:refs/tags/v*'
       - name: Check scripts and hooks
         run: |
           node --test .github/scripts/*.test.cjs
