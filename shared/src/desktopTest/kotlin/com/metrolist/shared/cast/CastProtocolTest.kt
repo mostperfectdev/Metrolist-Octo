@@ -951,7 +951,8 @@ class CastProtocolTest {
                         }
 
                         action == "GetTransportSettings" -> {
-                            "<r><PlayMode>${if (trackUri.get() == streamUrl) "NORMAL" else "SHUFFLE"}</PlayMode></r>"
+                            // The poll that saw our track still reads this once, so it changes only after Spotify was reported.
+                            "<r><PlayMode>${if (relTime.get() == "0:00:58") "NORMAL" else "SHUFFLE"}</PlayMode></r>"
                         }
 
                         action == "GetPositionInfo" -> {
