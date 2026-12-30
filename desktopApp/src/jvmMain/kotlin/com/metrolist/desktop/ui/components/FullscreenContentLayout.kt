@@ -4,10 +4,7 @@ package com.metrolist.desktop.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,6 +22,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -44,6 +43,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.LayoutBoundsHolder
+import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.metrolist.desktop.state.app.AppState
@@ -74,6 +75,8 @@ import com.metrolist.shared.ui.components.lyrics.LyricsSelectionState
 import com.metrolist.shared.ui.components.lyrics.LyricsShareDialog
 import com.metrolist.shared.ui.components.lyrics.LyricsView
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.theme.resizeMotion
+import com.metrolist.shared.ui.theme.spatialMotion
 import com.metrolist.shared.ui.utils.verticalScrollWithDrag
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -84,29 +87,58 @@ fun FullscreenContentLayout(
     currentTrack: SongItem?,
     availableHeight: Dp,
     isWide: Boolean,
+    bleedsArtwork: Boolean,
+    lyricsFraction: Float,
     toggleWindowFullscreen: () -> Unit,
     closeExpandedPlayer: () -> Unit,
     iconTint: Color,
     closeButtonContainerColor: Color,
 ) {
-    val lyricsFraction by animateFloatAsState(
-        targetValue = if (UiState.showLyricsDrawer) 1f else 0f,
-        animationSpec = tween(450, easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)),
-        label = "lyricsFraction",
-    )
-
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
         val playerWidth = if (isWide) maxWidth / (1f + lyricsFraction) else maxWidth
         val scale = fullscreenPlayerScale(playerWidth, availableHeight)
+        val lyricsReplaceArtwork = LocalFullscreenArtworkIsStacked.current
+        val coverWidth = bleedingArtworkWidth(maxWidth, availableHeight)
+        val sideScale = sideBySidePlayerScale(maxWidth, availableHeight)
+        val lyricsPaneWidth = maxWidth / 2f
         Box(
             modifier =
                 Modifier
                     .fillMaxSize(),
         ) {
-            if (isWide) {
+            if (bleedsArtwork) {
+                PlayerCoreContent(
+                    currentTrack = currentTrack,
+                    availableHeight = availableHeight,
+                    scale = scale,
+                    sideBySideFraction = 1f - lyricsFraction,
+                    bleedsArtwork = true,
+                    toggleWindowFullscreen = toggleWindowFullscreen,
+                )
+
+                if (lyricsFraction > 0.001f) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .padding(start = coverWidth * LYRICS_ARTWORK_SCALE)
+                                .graphicsLayer {
+                                    // The controls leave this side during the first half of the transition.
+                                    alpha = (2f * lyricsFraction - 1f).coerceIn(0f, 1f)
+                                    translationX = (1f - lyricsFraction) * 120.dp.toPx()
+                                }.padding(horizontal = 48.dp * sideScale)
+                                .padding(top = 72.dp * sideScale, bottom = 48.dp * sideScale),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.widthIn(max = 840.dp * sideScale).fillMaxSize()) {
+                            LyricsSection(textSizeMultiplier = 1.35f * sideScale.coerceAtLeast(0.75f))
+                        }
+                    }
+                }
+            } else if (isWide) {
                 Row(
                     modifier = Modifier.fillMaxSize(),
                 ) {
@@ -124,6 +156,7 @@ fun FullscreenContentLayout(
                     }
 
                     if (lyricsFraction > 0.001f) {
+                        val lyricsScale = fullscreenPlayerScale(lyricsPaneWidth, availableHeight)
                         Box(
                             modifier =
                                 Modifier
@@ -140,19 +173,28 @@ fun FullscreenContentLayout(
                                 modifier =
                                     Modifier
                                         .fillMaxHeight()
-                                        .padding(top = 78.dp * scale, bottom = 62.dp * scale, start = 50.dp * scale, end = 50.dp * scale)
-                                        .width(700.dp * scale),
+                                        .wrapContentWidth(align = Alignment.Start, unbounded = true)
+                                        .width(minOf(lyricsPaneWidth, 800.dp * lyricsScale))
+                                        .padding(
+                                            top = 78.dp * lyricsScale,
+                                            bottom = 62.dp * lyricsScale,
+                                            start = 50.dp * lyricsScale,
+                                            end =
+                                                50.dp * lyricsScale,
+                                        ),
                             ) {
-                                LyricsSection(textSizeMultiplier = 1.45f * scale.coerceAtLeast(0.8f))
+                                LyricsSection(textSizeMultiplier = 1.45f * lyricsScale.coerceAtLeast(0.8f))
                             }
                         }
                     }
                 }
             } else {
+                val viewport = remember { LayoutBoundsHolder() }
                 Column(
                     modifier =
                         Modifier
                             .fillMaxSize()
+                            .layoutBounds(viewport)
                             .verticalScrollWithDrag(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -183,19 +225,30 @@ fun FullscreenContentLayout(
                         availableHeight = (availableHeight - 144.dp).coerceAtLeast(0.dp),
                         scale = scale,
                         toggleWindowFullscreen = toggleWindowFullscreen,
+                        titleViewport = viewport,
+                        lyrics =
+                            if (lyricsReplaceArtwork && lyricsFraction > 0.001f) {
+                                {
+                                    Box(Modifier.graphicsLayer { alpha = lyricsFraction }) {
+                                        LyricsSection()
+                                    }
+                                }
+                            } else {
+                                null
+                            },
                     )
 
                     Spacer(Modifier.height(24.dp))
 
                     AnimatedVisibility(
-                        visible = UiState.showLyricsDrawer,
+                        visible = UiState.showLyricsDrawer && !lyricsReplaceArtwork,
                         enter =
                             expandVertically(
-                                animationSpec = spring(dampingRatio = 0.8f, stiffness = 380f),
+                                animationSpec = spatialMotion(spring(dampingRatio = 0.8f, stiffness = 380f)),
                             ) + fadeIn(spring(dampingRatio = 0.8f, stiffness = 380f)),
                         exit =
                             shrinkVertically(
-                                animationSpec = spring(dampingRatio = 0.88f, stiffness = 450f),
+                                animationSpec = spatialMotion(spring(dampingRatio = 0.88f, stiffness = 450f)),
                             ) + fadeOut(spring(dampingRatio = 0.88f, stiffness = 450f)),
                     ) {
                         Box(
@@ -218,21 +271,7 @@ fun FullscreenContentLayout(
 
 @Composable
 private fun LyricsSection(textSizeMultiplier: Float = 1.2f) {
-    val colorScheme = MaterialTheme.colorScheme
-    val isSolid = Settings.shared.playerBackgroundStyle == PlayerBackgroundStyle.SOLID
-    val lightLiquid =
-        Settings.shared.playerBackgroundStyle == PlayerBackgroundStyle.LIQUID && colorScheme.surface.luminance() >= 0.5f
-    val lyricsTextColor by animateColorAsState(
-        targetValue =
-            if (isSolid) {
-                colorScheme.onSurface
-            } else if (lightLiquid) {
-                Color.Black
-            } else {
-                Color.White
-            },
-        label = "LyricsSectionTextColor",
-    )
+    val lyricsTextColor = playerContentColor()
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f)) {
             DesktopLyricsContent(
@@ -243,8 +282,8 @@ private fun LyricsSection(textSizeMultiplier: Float = 1.2f) {
         }
         AnimatedVisibility(
             visible = LyricsState.showLyricsOffsetEditor,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
+            enter = expandVertically(resizeMotion()) + fadeIn(),
+            exit = shrinkVertically(resizeMotion()) + fadeOut(),
         ) {
             LyricsOffsetEditor(
                 offsetMs = LyricsState.currentLyricsOffsetMs,

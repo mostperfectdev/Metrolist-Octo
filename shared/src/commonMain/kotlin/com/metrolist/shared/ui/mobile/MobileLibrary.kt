@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -53,7 +52,6 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.metrolist.shared.constants.ThumbnailCornerRadius
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.db.collectionPlayCounts
 import com.metrolist.shared.db.entities.CachedAudioEntity
@@ -78,7 +76,6 @@ import com.metrolist.shared.generated.resources.remove_selected_count
 import com.metrolist.shared.generated.resources.retry
 import com.metrolist.shared.generated.resources.stored_remove_selected_message
 import com.metrolist.shared.generated.resources.stored_remove_selected_title
-import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.BuiltinPlaylist
 import com.metrolist.shared.model.CollectionMeta
 import com.metrolist.shared.model.CollectionSort
@@ -97,6 +94,7 @@ import com.metrolist.shared.model.sortedForLikedPlaylist
 import com.metrolist.shared.model.sortedForPlaylist
 import com.metrolist.shared.model.sortedForTopPlaylist
 import com.metrolist.shared.playback.fromPlaylist
+import com.metrolist.shared.playback.queuePlaylist
 import com.metrolist.shared.playlist.addSongToStoredPlaylist
 import com.metrolist.shared.playlist.moveSongInLocalPlaylist
 import com.metrolist.shared.playlist.removeSongFromLocalPlaylist
@@ -110,7 +108,9 @@ import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.state.SongMetadataState
+import com.metrolist.shared.state.SongUploadQueue
 import com.metrolist.shared.storage.isAvailableDownload
+import com.metrolist.shared.ui.UploadQueuePanel
 import com.metrolist.shared.ui.components.AddSongSheetContent
 import com.metrolist.shared.ui.components.AlertDialog
 import com.metrolist.shared.ui.components.CollectionFilterBar
@@ -139,6 +139,7 @@ import com.metrolist.shared.ui.navigation.NavigationBackHandler
 import com.metrolist.shared.ui.navigation.navigationPopupSource
 import com.metrolist.shared.ui.playback.PlaybackController
 import com.metrolist.shared.ui.playback.listState
+import com.metrolist.shared.ui.rememberUploadAction
 import com.metrolist.shared.ui.screens.LibraryContent
 import com.metrolist.shared.ui.screens.LibraryFilter
 import com.metrolist.shared.ui.screens.PlaylistContent
@@ -183,11 +184,10 @@ internal fun MobileLibrary(
     guestPlaybackLocked: Boolean,
     onItemClick: (YTItem) -> Unit,
     onAutoPlaylistClick: (String, String) -> Unit,
-    onSwipeFeedback: (String) -> Unit,
+    onSongSwipeFeedback: (String) -> Unit,
     modifier: Modifier = Modifier,
     onItemLongClick: ((YTItem) -> Unit)? = null,
     onCreatePlaylist: (() -> Unit)? = null,
-    onPlayAlbum: ((AlbumItem) -> Unit)? = null,
     bottomContentPadding: Dp = 0.dp,
 ) {
     val playbackState by remember(playbackController) {
@@ -302,6 +302,7 @@ internal fun MobileLibrary(
                 text = libraryContentText(),
                 items = uiState.items,
                 albumItems = uiState.albums,
+                artistItems = uiState.artists,
                 downloadedItems = uiState.downloadedSongs,
                 downloadedAlbums = uiState.downloadedAlbums,
                 downloadedCollectionSongIds = uiState.downloadedCollectionSongIds,
@@ -391,9 +392,8 @@ internal fun MobileLibrary(
                     if (ytItem is SongItem && !isGridView) {
                         SongSwipeActions(
                             ytItem,
-                            onSwipeFeedback,
+                            onSongSwipeFeedback,
                             enabled = !guestPlaybackLocked && !ytItem.isUnavailable,
-                            shape = RoundedCornerShape(ThumbnailCornerRadius),
                             content = libraryItemContent,
                         )
                     } else {
@@ -401,7 +401,6 @@ internal fun MobileLibrary(
                     }
                 },
                 scrollState = libraryGridState,
-                onPlayAlbum = onPlayAlbum,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -427,10 +426,12 @@ internal fun MobileSongCollectionScreen(
     onBack: () -> Unit,
     onMoreOptions: (PlaylistItem) -> Unit,
     onSongMenu: (SongItem, (() -> Unit)?, String?) -> Unit,
+    onUploadSongs: (String) -> Unit,
     onDownload: (List<SongItem>) -> Unit,
     onRemoveDownloads: (List<String>) -> Unit,
     onAddToPlaylist: (List<SongItem>) -> Unit,
     onSwipeFeedback: (String) -> Unit,
+    onSongSwipeFeedback: (String) -> Unit,
     modifier: Modifier = Modifier,
     bottomContentPadding: Dp = 0.dp,
 ) {
@@ -442,6 +443,9 @@ internal fun MobileSongCollectionScreen(
         localPlaylistId?.let { database.dao().playlist(it) } ?: flowOf(null)
     }.collectAsState(null)
     val isStoredCollection = localPlaylistId == null && type in setOf("downloaded", "cached")
+    val uploaded = localPlaylistId == null && type == "uploaded"
+    val uploadAction = if (uploaded) rememberUploadAction({ onSwipeFeedback(it) }) { onUploadSongs(it) } else null
+    val showUploads = uploaded && SongUploadQueue.visible.collectAsState(false).value
     val isCachedCollection = localPlaylistId == null && type == "cached"
     val isLikedCollection = localPlaylistId == null && type == "liked"
     val isTopCollection = localPlaylistId == null && type == "top100"
@@ -737,17 +741,18 @@ internal fun MobileSongCollectionScreen(
     val resolvedTitle = builtin?.let { stringResource(it.title) } ?: title
 
     when {
-        isLoading || songs == null -> {
+        (isLoading && !showUploads) || songs == null -> {
             LoadingScreen(modifier.fillMaxSize())
         }
 
-        loadError && loadedSongs.isEmpty() -> {
+        loadError && loadedSongs.isEmpty() && !showUploads -> {
             Column(
                 modifier = modifier.fillMaxSize().padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(errorText)
+                if (uploaded) UploadQueuePanel(uploadAction)
                 Button(onClick = { retryGeneration++ }, modifier = Modifier.padding(top = 12.dp), shapes = ButtonDefaults.shapes()) {
                     Text(retryText)
                 }
@@ -847,7 +852,7 @@ internal fun MobileSongCollectionScreen(
                             selected == null -> queue
                             queue === songs -> selected
                             else -> queue.filter(selected.toSet()::contains)
-                        }.fromPlaylist(localPlaylistId)
+                        }.fromPlaylist(localPlaylistId, playlist.title)
                     if (tracks.isNotEmpty()) {
                         if (shuffle) playbackController.shuffleQueue(tracks) else playbackController.play(tracks.first(), tracks)
                     }
@@ -871,8 +876,8 @@ internal fun MobileSongCollectionScreen(
                 trackContainer = { song, isSuggestion, content ->
                     val mapping = playlistEntries.firstOrNull { it.second.id == song.playlistLocalMappingId }?.second
                     SongSwipeActions(
-                        song.fromPlaylist(localPlaylistId.takeUnless { isSuggestion }),
-                        onSwipeFeedback,
+                        song.fromPlaylist(queuePlaylist(localPlaylistId, playlist.title).takeUnless { isSuggestion }),
+                        onSongSwipeFeedback,
                         enabled = !playlistReorderMode && !selection.active,
                         onRemoveFromPlaylist =
                             if (!isSuggestion && playlist.canEdit && mapping != null) {
@@ -911,7 +916,7 @@ internal fun MobileSongCollectionScreen(
                         selection.toggle(displayedRows[index].second)
                     } else {
                         order.clickTrack(displayedSongs, index, selecting = false) { _, queue, target ->
-                            playbackController.playQueue(queue.fromPlaylist(localPlaylistId), target)
+                            playbackController.playQueue(queue.fromPlaylist(localPlaylistId, playlist.title), target)
                         }
                     }
                 },
@@ -928,8 +933,8 @@ internal fun MobileSongCollectionScreen(
                         allSelected = selection.allSelected(displayedKeys),
                         onDone = selection::exit,
                         onSelectAll = { selection.toggleAll(displayedKeys) },
-                        onPlayNext = { playbackController.playNext(selectedSongs.fromPlaylist(localPlaylistId)) },
-                        onAddToQueue = { playbackController.addToQueue(selectedSongs.fromPlaylist(localPlaylistId)) },
+                        onPlayNext = { playbackController.playNext(selectedSongs.fromPlaylist(localPlaylistId, playlist.title)) },
+                        onAddToQueue = { playbackController.addToQueue(selectedSongs.fromPlaylist(localPlaylistId, playlist.title)) },
                         onDownload = { onDownload(selectedSongs) },
                         onAddToPlaylist = { onAddToPlaylist(selectedSongs) },
                         onRemove =
@@ -1009,7 +1014,9 @@ internal fun MobileSongCollectionScreen(
                 },
                 onReorderFinished = { playlistReorder.commit { onSwipeFeedback(errorText) } },
                 aboveOrderControls =
-                    if (isStoredCollection && downloadFilter != null) {
+                    if (uploaded) {
+                        { UploadQueuePanel(uploadAction) }
+                    } else if (isStoredCollection && downloadFilter != null) {
                         { DownloadPlaylistFilterBar(downloadFilter, database) }
                     } else {
                         null

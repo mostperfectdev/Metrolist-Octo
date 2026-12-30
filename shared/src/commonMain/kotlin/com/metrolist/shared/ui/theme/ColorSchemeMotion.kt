@@ -5,30 +5,35 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.lerp
+import com.metrolist.shared.settings.Settings
+import kotlin.math.roundToInt
+
+/** Every step recomposes the whole app, so a color change takes at most this many, whatever the display's refresh rate. */
+private const val COLOR_SCHEME_STEPS = 8
 
 @Composable
 fun animateColorScheme(
     colorScheme: ColorScheme,
     motionScheme: MotionScheme,
 ): ColorScheme {
-    val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-    val enabled = scale > 0f && !rememberReducedMotion()
+    val scale = rememberMotionDurationScale()
+    val enabled = scale > 0f && !Settings.shared.reducesMotion
     val progress = remember { Animatable(1f) }
     var start by remember { mutableStateOf(colorScheme) }
     var end by remember { mutableStateOf(colorScheme) }
+    val step by remember { derivedStateOf { (progress.value * COLOR_SCHEME_STEPS).roundToInt() } }
     val displayed =
         interpolateColorScheme(
             start = start,
             end = if (enabled) end else colorScheme,
-            fraction = if (enabled) progress.value else 1f,
+            fraction = if (enabled) step.toFloat() / COLOR_SCHEME_STEPS else 1f,
             enabled = enabled,
         )
     val current by rememberUpdatedState(displayed)
@@ -48,8 +53,11 @@ internal fun interpolateColorScheme(
     fraction: Float,
     enabled: Boolean = true,
 ): ColorScheme =
-    if (!enabled || start === end) {
+    // Both ends keep their identity: a new instance recomposes the whole app.
+    if (!enabled || start === end || fraction >= 1f) {
         end
+    } else if (fraction <= 0f) {
+        start
     } else {
         start.copy(
             primary = lerp(start.primary, end.primary, fraction),
@@ -102,6 +110,3 @@ internal fun interpolateColorScheme(
             onTertiaryFixedVariant = lerp(start.onTertiaryFixedVariant, end.onTertiaryFixedVariant, fraction),
         )
     }
-
-@Composable
-internal expect fun rememberReducedMotion(): Boolean

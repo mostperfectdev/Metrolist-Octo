@@ -6,6 +6,7 @@ import androidx.compose.ui.uikit.LocalUIViewController
 import com.metrolist.shared.backup.requireBackupSize
 import com.metrolist.shared.settings.IOS_FILE_COPY_CHUNK_BYTES
 import com.metrolist.shared.settings.nextIosFileCopyChunkSize
+import com.metrolist.shared.state.SongUpload
 import com.metrolist.shared.ui.theme.IosFontManager
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ByteVarOf
@@ -22,8 +23,11 @@ import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okio.FileSystem
+import okio.Path.Companion.toPath
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.impl.use
@@ -68,13 +72,64 @@ internal object IosNativeFiles {
         documentTypes: List<String>,
         onPicked: (NSURL?) -> Unit,
     ) {
-        val picker = UIDocumentPickerViewController(documentTypes = documentTypes, inMode = UIDocumentPickerModeImport)
+        presentDocumentPicker(
+            presenter,
+            UIDocumentPickerViewController(documentTypes = documentTypes, inMode = UIDocumentPickerModeImport),
+            { urls -> onPicked(urls.firstOrNull()) },
+        )
+    }
+
+    fun pickSongs(
+        presenter: UIViewController,
+        onPicked: (List<SongUpload>) -> Unit,
+    ) {
+        val picker =
+            UIDocumentPickerViewController(documentTypes = listOf("public.audio", "public.data"), inMode = UIDocumentPickerModeImport)
+        picker.allowsMultipleSelection = true
+        presentDocumentPicker(presenter, picker) { urls ->
+            onPicked(
+                urls.map { url ->
+                    // Import mode gives us a temporary copy. Move it before the picker callback returns.
+                    val path = NSTemporaryDirectory() + "metrolist-upload-${NSUUID().UUIDString}"
+                    val staged =
+                        withSecurityScopedAccess(url) {
+                            url.path?.let { NSFileManager.defaultManager.moveItemAtPath(it, toPath = path, error = null) } == true
+                        }
+                    SongUpload(
+                        name = { requireNotNull(url.lastPathComponent) },
+                        size = {
+                            check(staged)
+                            fileSize(path)
+                        },
+                        open = { FileSystem.SYSTEM.source(path.toPath()) },
+                        release = { if (staged) NSFileManager.defaultManager.removeItemAtPath(path, error = null) },
+                    )
+                },
+            )
+        }
+    }
+
+    suspend fun pickDownloads(presenter: UIViewController): List<NSURL> =
+        suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { cancelDocumentPicker() }
+            val picker = UIDocumentPickerViewController(documentTypes = listOf("public.data"), inMode = UIDocumentPickerModeImport)
+            picker.allowsMultipleSelection = true
+            presentDocumentPicker(presenter, picker) { urls ->
+                if (continuation.isActive) continuation.resume(urls)
+            }
+        }
+
+    private fun presentDocumentPicker(
+        presenter: UIViewController,
+        picker: UIDocumentPickerViewController,
+        onPicked: (List<NSURL>) -> Unit,
+    ) {
         documentPicker = picker
         documentPickerDelegate =
-            DocumentPickerDelegate { url ->
+            DocumentPickerDelegate { urls ->
                 documentPickerDelegate = null
                 documentPicker = null
-                onPicked(url)
+                onPicked(urls)
             }
         picker.delegate = documentPickerDelegate
         presenter.presentViewController(picker, animated = true, completion = null)
@@ -173,6 +228,49 @@ internal object IosNativeFiles {
         if (written) shareFile(presenter, path)
     }
 
+    /** Lets the user choose where to save the file. Returns false when they cancel. */
+    @OptIn(BetaInteropApi::class)
+    suspend fun saveTextFile(
+        presenter: UIViewController,
+        fileName: String,
+        text: String,
+    ): Boolean {
+        // The picker suggests the file's own name, so a unique directory keeps exports apart.
+        val directory = NSTemporaryDirectory() + NSUUID().UUIDString
+        val path = "$directory/$fileName"
+        try {
+            withContext(Dispatchers.IO) {
+                check(
+                    NSFileManager.defaultManager.createDirectoryAtPath(
+                        directory,
+                        withIntermediateDirectories = false,
+                        attributes = null,
+                        error = null,
+                    ),
+                ) { "Could not create the export directory" }
+                val bytes = text.encodeToByteArray()
+                bytes.usePinned { pinned ->
+                    check(NSData.create(pinned.addressOf(0), bytes.size.toULong()).writeToFile(path, atomically = true)) {
+                        "Could not write the export file"
+                    }
+                }
+            }
+            return suspendCancellableCoroutine { continuation ->
+                continuation.invokeOnCancellation { cancelDocumentPicker() }
+                presentDocumentPicker(
+                    presenter.topmostPresented(),
+                    UIDocumentPickerViewController(forExportingURLs = listOf(NSURL.fileURLWithPath(path)), asCopy = true),
+                ) { urls ->
+                    if (continuation.isActive) continuation.resume(urls.isNotEmpty())
+                }
+            }
+        } finally {
+            NSFileManager.defaultManager.removeItemAtPath(directory, error = null)
+        }
+    }
+
+    private fun UIViewController.topmostPresented(): UIViewController = generateSequence(this) { it.presentedViewController }.last()
+
     @OptIn(BetaInteropApi::class)
     suspend fun shareImage(
         presenter: UIViewController,
@@ -191,8 +289,7 @@ internal object IosNativeFiles {
                 }
             }
             return suspendCancellableCoroutine { continuation ->
-                val visiblePresenter = generateSequence(presenter) { it.presentedViewController }.last()
-                shareFile(visiblePresenter, path) { shared ->
+                shareFile(presenter.topmostPresented(), path) { shared ->
                     if (continuation.isActive) continuation.resume(shared)
                 }
             }
@@ -275,7 +372,7 @@ internal object IosNativeFiles {
 
     @OptIn(ExperimentalForeignApi::class)
     private class DocumentPickerDelegate(
-        private val onPicked: (NSURL?) -> Unit,
+        private val onPicked: (List<NSURL>) -> Unit,
     ) : NSObject(),
         UIDocumentPickerDelegateProtocol {
         @ObjCSignatureOverride
@@ -283,11 +380,11 @@ internal object IosNativeFiles {
             controller: UIDocumentPickerViewController,
             didPickDocumentsAtURLs: List<*>,
         ) {
-            onPicked(didPickDocumentsAtURLs.firstOrNull() as? NSURL)
+            onPicked(didPickDocumentsAtURLs.filterIsInstance<NSURL>())
         }
 
         override fun documentPickerWasCancelled(controller: UIDocumentPickerViewController) {
-            onPicked(null)
+            onPicked(emptyList())
         }
     }
 }

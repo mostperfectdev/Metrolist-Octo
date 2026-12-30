@@ -20,10 +20,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +51,8 @@ import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.playback.retainPlaybackKeyFocus
+import com.metrolist.shared.ui.theme.resizeMotion
+import com.metrolist.shared.ui.tv.PointerSelectionContainer
 import com.metrolist.shared.utils.highResolutionArtworkUrl
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
@@ -71,6 +73,8 @@ fun PlaylistHeader(
     mediumArtworkSize: Dp = 176.dp,
     titleModifier: Modifier = Modifier,
     actions: @Composable (() -> Unit)? = null,
+    isMixed: Boolean = false,
+    onMixedChange: ((Boolean) -> Unit)? = null,
 ) {
     CollectionHeader(
         isWide = isWide,
@@ -96,6 +100,7 @@ fun PlaylistHeader(
             onAuthorClick,
             titleModifier,
         )
+        if (onMixedChange != null) MixToggle(isMixed, onMixedChange, Modifier.padding(top = 12.dp))
     }
 }
 
@@ -217,7 +222,7 @@ private fun PlaylistTitleAndDescription(
         ) {
             Column {
                 Spacer(Modifier.height(8.dp))
-                SelectionContainer(modifier = Modifier.retainPlaybackKeyFocus()) {
+                PointerSelectionContainer(modifier = Modifier.retainPlaybackKeyFocus()) {
                     Text(
                         description.orEmpty(),
                         style = MaterialTheme.typography.bodyMedium,
@@ -251,7 +256,7 @@ private fun ExpandablePlaylistTitle(
         },
         modifier =
             modifier
-                .animateContentSize()
+                .animateContentSize(resizeMotion())
                 .focusOutline(RoundedCornerShape(8.dp))
                 .then(
                     if (canExpand || isExpanded) {

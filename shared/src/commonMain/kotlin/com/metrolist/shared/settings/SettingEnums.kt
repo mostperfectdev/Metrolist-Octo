@@ -20,6 +20,12 @@ enum class ResumeOnOpenMode {
     ASK,
 }
 
+enum class OfflineMode {
+    OFF,
+    WIFI_ONLY,
+    NO_INTERNET,
+}
+
 enum class KeepScreenOnMode {
     NEVER,
     PLAYER,
@@ -205,6 +211,31 @@ enum class DensityScale(
 
     companion object {
         fun fromValue(value: Float): DensityScale = entries.find { it.value == value } ?: NATIVE
+    }
+}
+
+enum class AnimationPreference {
+    SYSTEM,
+    FASTER,
+
+    /** Fades stay; movement, resizing and looping decoration stop. */
+    REDUCED,
+    OFF,
+}
+
+/** The smallest text size to use. A larger size chosen in the operating system wins, so the two are never multiplied. */
+enum class TextScale(
+    val value: Float,
+) {
+    SYSTEM(1f),
+    LARGE(1.15f),
+    EXTRA_LARGE(1.3f),
+    HUGE(1.5f),
+    MASSIVE(2f),
+    ;
+
+    companion object {
+        fun fromValue(value: Float): TextScale = entries.find { it.value == value } ?: SYSTEM
     }
 }
 

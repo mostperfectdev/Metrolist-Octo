@@ -58,14 +58,11 @@ import com.metrolist.android.utils.SentryManager
 import com.metrolist.android.utils.createAppImageLoader
 import com.metrolist.android.utils.isAndroidCrashReportingAvailable
 import com.metrolist.android.utils.isAndroidTv
-import com.metrolist.android.widget.ExpressiveWidgetReceiver
 import com.metrolist.android.widget.MetrolistWidgetManager
-import com.metrolist.android.widget.MusicWidgetReceiver
-import com.metrolist.android.widget.PlaylistWidgetReceiver
 import com.metrolist.android.widget.RecognizerWidgetReceiver
 import com.metrolist.android.widget.RecognizerWidgets
-import com.metrolist.android.widget.TurntableWidgetReceiver
 import com.metrolist.android.widget.WidgetThemeConfig
+import com.metrolist.android.widget.receiver
 import com.metrolist.shared.api.lastfm.LastFM
 import com.metrolist.shared.api.lastfm.LastFmGalleryBrowser
 import com.metrolist.shared.auth.AuthManager
@@ -76,6 +73,7 @@ import com.metrolist.shared.discord.DiscordTokenStore
 import com.metrolist.shared.discord.observeDiscordInitialization
 import com.metrolist.shared.equalizer.EqualizerProfiles
 import com.metrolist.shared.listentogether.network.isAllowedListenTogetherServerUrl
+import com.metrolist.shared.network.cancelCallsInOfflineMode
 import com.metrolist.shared.playlist.PendingPlaylistAdds
 import com.metrolist.shared.scrobble.ScrobbleSessions
 import com.metrolist.shared.settings.BlockedContent
@@ -85,6 +83,7 @@ import com.metrolist.shared.state.GlobalYouTube
 import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.state.coreModule
+import com.metrolist.shared.widget.WidgetKind
 import com.metrolist.shared.youtube.di.sharedModule
 import com.metrolist.shared.youtube.playback.AndroidContextProvider
 import com.metrolist.shared.youtube.playback.PlaybackEventLevel
@@ -218,6 +217,7 @@ class App :
                     Settings.shared.androidLastStorageAudit = 0L
                     Settings.shared.androidLastTrackedPlaylistSync = 0L
                 }
+                PlaybackNetworkStateStore.setOfflineMode(Settings.shared.offlineMode)
                 prepareSettings()
             }
         CoroutineScope(Dispatchers.Main.immediate).launch(start = CoroutineStart.UNDISPATCHED) {
@@ -226,6 +226,7 @@ class App :
                     restore = { preparation.await() },
                     start = {
                         finishInfrastructure()
+                        get<CoroutineScope>().launch(Dispatchers.IO) { cancelCallsInOfflineMode() }
                         withContext(Dispatchers.IO) {
                             playbackNetworkMonitor.start()
                             AppUpdateManager.ensureNotificationChannel(this@App)
@@ -257,13 +258,7 @@ class App :
 
     private fun refreshWidgetsAfterRestore() {
         val manager = AppWidgetManager.getInstance(this) ?: return
-        listOf(
-            MusicWidgetReceiver::class.java,
-            ExpressiveWidgetReceiver::class.java,
-            PlaylistWidgetReceiver::class.java,
-            TurntableWidgetReceiver::class.java,
-            RecognizerWidgetReceiver::class.java,
-        ).forEach { receiver ->
+        (WidgetKind.entries.map { it.receiver } + RecognizerWidgetReceiver::class.java).forEach { receiver ->
             val component = ComponentName(this, receiver)
             val ids = manager.getAppWidgetIds(component)
             if (ids.isNotEmpty()) {
@@ -280,12 +275,17 @@ class App :
         if (widgetThemeObservationStarted) return
         widgetThemeObservationStarted = true
         get<CoroutineScope>().launch {
-            snapshotFlow { WidgetThemeConfig.fromSettings() }
+            snapshotFlow { WidgetThemeConfig.fromSettings() to Settings.shared.widgetLayouts }
                 .distinctUntilChanged()
                 .collectLatest {
                     refreshInstalledWidgetsTheme()
                 }
         }
+        // Both registrations wait on system services that can be slow while the app starts.
+        get<CoroutineScope>().launch(Dispatchers.IO) { registerSystemThemeListeners() }
+    }
+
+    private fun registerSystemThemeListeners() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             getSystemService(UiModeManager::class.java)?.addContrastChangeListener(mainExecutor) {
                 get<CoroutineScope>().launch { refreshInstalledWidgetsTheme() }
@@ -344,6 +344,7 @@ class App :
             accountEmail
             accountChannelHandle
             accountThumbnail
+            listenTogetherDesktopSession
         }
 
         val koinStart = SystemClock.elapsedRealtime()
@@ -576,8 +577,17 @@ class App :
                 if (Settings.shared.autoDownloadOnLike) get<SongDownloadManager>().download(song)
             }
         }
-        get<CoroutineScope>().launch(Dispatchers.IO) {
-            if (get<SongDownloadManager>().hasRunnableDownloads()) DownloadService.start(this@App)
+        get<CoroutineScope>().launch(Dispatchers.Main.immediate) {
+            val downloads = get<SongDownloadManager>()
+            // Android can deny a background start or end the data sync service at its time limit.
+            ProcessLifecycleOwner
+                .get()
+                .lifecycle.currentStateFlow
+                .map { it.isAtLeast(Lifecycle.State.STARTED) }
+                .distinctUntilChanged()
+                .collect { visible ->
+                    if (visible && downloads.hasRunnableDownloads()) DownloadService.start(this@App)
+                }
         }
     }
 

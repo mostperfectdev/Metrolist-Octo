@@ -22,8 +22,9 @@ Metro Octo is a fork of the [Metrolist](https://github.com/MetrolistGroup/Metrol
 - Material 3 Expressive design
 - Discord Rich Presence and scrobbling through Last.fm and ListenBrainz
 - Listen Together for shared playback online
-- Casting to Google Cast, F-Cast and SONOS devices, and over DLNA (Android and desktop)
+- Casting to Google Cast, F-Cast, SONOS and Sendspin devices and Music Assistant, and over DLNA (Android and desktop)
 - Backup, and playlist imports matched through Octo search
+- Spotify and Apple Music links that open the same music from Octo search
 - Music recognition through Shazam
 - Lyrics with translation and romanization
 - Player, thumbnail, miniplayer and background styles

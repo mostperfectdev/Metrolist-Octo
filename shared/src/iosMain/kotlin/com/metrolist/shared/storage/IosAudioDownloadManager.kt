@@ -14,8 +14,12 @@ import com.metrolist.shared.model.artworkExplicitness
 import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.network.HttpFailureLog
+import com.metrolist.shared.network.OfflineModeGuard
+import com.metrolist.shared.network.awaitOfflineModeAllowsInternet
 import com.metrolist.shared.playback.canReuseCachedAudio
 import com.metrolist.shared.playback.hasSameStoredAudio
+import com.metrolist.shared.playback.opus.OpusMp4Remuxer
+import com.metrolist.shared.playback.opus.readOpusDownload
 import com.metrolist.shared.playback.playbackAudioQuality
 import com.metrolist.shared.playback.resolveIosAudioResource
 import com.metrolist.shared.settings.Settings
@@ -25,6 +29,7 @@ import com.metrolist.shared.utils.Logger
 import com.metrolist.shared.youtube.extraction.models.toContentHints
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
 import com.metrolist.shared.youtube.playback.PlaybackEventLog
+import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import com.metrolist.shared.youtube.playback.toCachedFormatEntity
 import com.metrolist.shared.youtube.playback.withCachedFormat
@@ -64,6 +69,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
+import okio.Buffer
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSCachesDirectory
 import platform.Foundation.NSData
@@ -74,7 +80,9 @@ import platform.Foundation.NSFileSize
 import platform.Foundation.NSFileSystemFreeSize
 import platform.Foundation.NSFileType
 import platform.Foundation.NSFileTypeRegular
+import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSNumber
+import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLIsExcludedFromBackupKey
@@ -85,6 +93,11 @@ import platform.Foundation.create
 import platform.Foundation.fileHandleForUpdatingAtPath
 import platform.Foundation.fileHandleForWritingAtPath
 import platform.Foundation.seekToFileOffset
+import platform.Foundation.writeToFile
+import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationDidBecomeActiveNotification
+import platform.UIKit.UIApplicationState
+import platform.UIKit.UIBackgroundTaskInvalid
 import kotlin.time.Clock
 
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
@@ -113,6 +126,7 @@ class IosAudioDownloadManager(
         }
     private val httpClient =
         HttpClient(Darwin) {
+            install(OfflineModeGuard)
             install(HttpFailureLog)
             expectSuccess = false
             followRedirects = false
@@ -124,7 +138,7 @@ class IosAudioDownloadManager(
     internal val playbackCache = IosPlaybackCache(httpClient, managerScope, onFilesChanged = ::invalidateStorageUsage)
     private val activeTransfers = mutableMapOf<String, Deferred<Unit>>()
     private val ready = CompletableDeferred<Unit>()
-    private var processor: Job? = null
+    private val queueStarts = Channel<Unit>(Channel.CONFLATED)
     private var started = false
     private lateinit var downloadQueue: IosDownloadQueue
     private var queuePersistenceJob: Job? = null
@@ -173,8 +187,9 @@ class IosAudioDownloadManager(
                     downloadQueue = IosDownloadQueue(Settings.shared.downloadQueueJson)
                     persistQueueLocked()
                     ready.complete(Unit)
-                    startProcessorLocked()
+                    queueStarts.trySend(Unit)
                 }
+                managerScope.launch(Dispatchers.Main) { runDownloadQueue() }
                 managerScope.launch {
                     for (request in storageUsageRefreshes) {
                         try {
@@ -237,6 +252,40 @@ class IosAudioDownloadManager(
         httpClient.close()
     }
 
+    internal suspend fun importDownload(bytes: ByteArray): Boolean {
+        ready.await()
+        lateinit var mp4: ByteArray
+        val song = readOpusDownload(Buffer().write(bytes)) { mp4 = OpusMp4Remuxer.remux(it) }
+        currentCoroutineContext().ensureActive()
+        return storageMutex.withLock {
+            ensureDirectories()
+            val previous = database.dao().cachedAudio(song.id)?.let { rebaseEntryIfNeeded(it) }
+            if (previous != null && canUseDownloadedAudio(previous, isValidAudio(previous.filePath, KIND_DOWNLOAD))) return@withLock false
+            val artist = song.artists.joinToString(", ") { it.name }
+            val path = uniqueDownloadPath(readableAudioFileName(artist, song.title, song.id), ".m4a", referencedDownloadNames())
+            val temporary = "$downloadsDirectory/.${song.id}-${NSUUID().UUIDString}.part"
+            try {
+                check(mp4.size >= MINIMUM_AUDIO_BYTES && availableSpace(downloadsDirectory) - STORAGE_RESERVE_BYTES >= mp4.size)
+                mp4.usePinned {
+                    check(NSData.create(it.addressOf(0), mp4.size.toULong()).writeToFile(temporary, atomically = true))
+                }
+                check(fileManager.moveItemAtPath(temporary, toPath = path, error = null))
+                replaceAudioAfterCommit(previous?.filePath, {
+                    try {
+                        database.indexImportedDownload(song, path, "audio/mp4", mp4.size.toLong(), IOS_DOWNLOAD_LOCATION, previous)
+                    } catch (error: Throwable) {
+                        deleteManagedFile(path)
+                        throw error
+                    }
+                    path to Unit
+                }, { deleteManagedFile(it) })
+            } finally {
+                deleteManagedFile(temporary)
+            }
+            true
+        }
+    }
+
     suspend fun download(song: SongItem): Boolean = enqueueAll(listOf(song)) > 0
 
     suspend fun downloadAll(songs: List<SongItem>): Int = enqueueAll(songs)
@@ -290,7 +339,7 @@ class IosAudioDownloadManager(
                     }
                 }
             writeQueue(queue)
-            startProcessorLocked()
+            queueStarts.trySend(Unit)
         }
     }
 
@@ -625,108 +674,138 @@ class IosAudioDownloadManager(
             val enqueued = downloadQueue.enqueue(candidates, downloaded, observed, preserveBlockedRequests, now())
             if (enqueued > 0) {
                 persistQueueLocked()
-                startProcessorLocked()
+                queueStarts.trySend(Unit)
             }
             enqueued
         }
     }
 
-    private fun startProcessorLocked() {
-        if (managerJob.isActive && processor?.isActive != true) processor = managerScope.launch { processQueue() }
-    }
+    private suspend fun runDownloadQueue() {
+        val application = UIApplication.sharedApplication
+        val center = NSNotificationCenter.defaultCenter
+        var expired = false
+        val observer =
+            center.addObserverForName(UIApplicationDidBecomeActiveNotification, null, NSOperationQueue.mainQueue) {
+                queueStarts.trySend(Unit)
+            }
+        var task = UIBackgroundTaskInvalid
 
-    private suspend fun processQueue() {
-        val thisJob = currentCoroutineContext()[Job]
+        fun endTask() {
+            if (task == UIBackgroundTaskInvalid) return
+            application.endBackgroundTask(task)
+            task = UIBackgroundTaskInvalid
+        }
         try {
-            while (true) {
-                val next =
-                    queueMutex.withLock {
-                        val request =
-                            readQueue().filter { it.state == IosDownloadQueueState.QUEUED }.minByOrNull { it.enqueuedAt }
-                                ?: return
-                        updateRequestLocked(
-                            request.song.id,
-                            persistImmediately = false,
-                        ) { it.copy(state = IosDownloadQueueState.RUNNING, updatedAt = now(), lastError = null) }
-                        val transfer = managerScope.async(start = CoroutineStart.LAZY) { downloadWithRefresh(request.song) }
-                        activeTransfers[request.song.id] = transfer
-                        request to transfer
+            for (start in queueStarts) {
+                if (expired && application.applicationState == UIApplicationState.UIApplicationStateBackground) continue
+                if (queueMutex.withLock { downloadQueue.nextQueued() == null }) continue
+                expired = false
+                var active: Deferred<Unit>? = null
+                task =
+                    application.beginBackgroundTaskWithName("MetrolistDownloads") {
+                        expired = true
+                        active?.cancel()
+                        endTask()
                     }
                 try {
-                    next.second.start()
-                    next.second.await()
-                    queueMutex.withLock {
-                        updateRequestLocked(next.first.song.id, persistImmediately = false) {
-                            if (it.state ==
-                                IosDownloadQueueState.RUNNING
-                            ) {
-                                it.copy(state = IosDownloadQueueState.COMPLETED, updatedAt = now())
-                            } else {
-                                it
+                    while (true) {
+                        val (request, transfer) =
+                            queueMutex.withLock {
+                                if (expired) break
+                                if (task == UIBackgroundTaskInvalid &&
+                                    application.applicationState == UIApplicationState.UIApplicationStateBackground
+                                ) {
+                                    break
+                                }
+                                val request = downloadQueue.nextQueued() ?: break
+                                updateRequestLocked(request.song.id, persistImmediately = false) {
+                                    it.copy(state = IosDownloadQueueState.RUNNING, updatedAt = now(), lastError = null)
+                                }
+                                val transfer = managerScope.async(start = CoroutineStart.LAZY) { downloadWithRefresh(request.song) }
+                                activeTransfers[request.song.id] = transfer
+                                active = transfer
+                                request to transfer
                             }
-                        }
+                        processDownload(request, transfer)
+                        active = null
                     }
-                } catch (error: CancellationException) {
-                    currentCoroutineContext().ensureActive()
                     queueMutex.withLock {
-                        updateRequestLocked(next.first.song.id, persistImmediately = false) {
-                            if (it.state ==
-                                IosDownloadQueueState.RUNNING
-                            ) {
-                                it.copy(state = IosDownloadQueueState.QUEUED, updatedAt = now())
-                            } else {
-                                it
-                            }
-                        }
-                    }
-                } catch (error: Exception) {
-                    PlaybackEventLog.error(
-                        PlaybackEventKind.OTHER,
-                        "IosAudioDownloadManager",
-                        "Download queue item failed for ${next.first.song.id}",
-                        error,
-                    )
-                    queueMutex.withLock {
-                        updateRequestLocked(next.first.song.id, persistImmediately = false) {
-                            if (it.state == IosDownloadQueueState.RUNNING) {
-                                it.copy(
-                                    state = IosDownloadQueueState.FAILED,
-                                    updatedAt = now(),
-                                    attemptCount = it.attemptCount + 1,
-                                    lastError = error.message,
-                                )
-                            } else {
-                                it
-                            }
-                        }
+                        if (queuePersistenceJob != null) persistQueueLocked()
                     }
                 } finally {
-                    queueMutex.withLock {
-                        if (activeTransfers[next.first.song.id] == next.second) activeTransfers.remove(next.first.song.id)
-                    }
+                    endTask()
                 }
             }
         } finally {
-            queueMutex.withLock {
-                if (processor === thisJob) {
-                    processor = null
-                    if (readQueue().any { it.state == IosDownloadQueueState.QUEUED }) startProcessorLocked()
+            center.removeObserver(observer)
+        }
+    }
+
+    private suspend fun processDownload(
+        request: IosDownloadQueueRequest,
+        transfer: Deferred<Unit>,
+    ) {
+        val failure =
+            try {
+                transfer.await()
+                null
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (error !is CancellationException) {
+                    PlaybackEventLog.error(
+                        PlaybackEventKind.OTHER,
+                        "IosAudioDownloadManager",
+                        "Download queue item failed for ${request.song.id}",
+                        error,
+                    )
+                }
+                error
+            }
+        queueMutex.withLock {
+            activeTransfers.remove(request.song.id)
+            updateRequestLocked(request.song.id, persistImmediately = false) {
+                when {
+                    it.state != IosDownloadQueueState.RUNNING -> {
+                        it
+                    }
+
+                    failure == null -> {
+                        it.copy(state = IosDownloadQueueState.COMPLETED, updatedAt = now())
+                    }
+
+                    failure is CancellationException -> {
+                        it.copy(state = IosDownloadQueueState.QUEUED, updatedAt = now())
+                    }
+
+                    else -> {
+                        it.copy(
+                            state = IosDownloadQueueState.FAILED,
+                            updatedAt = now(),
+                            attemptCount = it.attemptCount + 1,
+                            lastError = failure.message,
+                        )
+                    }
                 }
             }
         }
     }
 
     private suspend fun downloadWithRefresh(song: SongItem) {
+        if (isDownloaded(song.id)) return
         var lastFailure: Exception? = null
-        repeat(2) { attempt ->
+        var attempt = 0
+        while (attempt < 2) {
+            awaitOfflineModeAllowsInternet()
+            val refresh = attempt++ > 0
             val resource =
                 try {
-                    resolvePlaybackResource(song, refresh = attempt > 0)
+                    resolvePlaybackResource(song, refresh)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
                     lastFailure = error
-                    return@repeat
+                    if (PlaybackNetworkStateStore.blocked.value) attempt = 0
+                    continue
                 }
             try {
                 saveAudio(song, resource, KIND_DOWNLOAD)
@@ -735,6 +814,8 @@ class IosAudioDownloadManager(
                 throw error
             } catch (error: Exception) {
                 lastFailure = error
+                // Offline mode ended the transfer, so it starts over once the internet is allowed again.
+                if (PlaybackNetworkStateStore.blocked.value) attempt = 0
             }
         }
         throw lastFailure ?: IllegalStateException("No direct audio resource available")

@@ -54,6 +54,7 @@ import com.metrolist.shared.generated.resources.fullscreen
 import com.metrolist.shared.generated.resources.more_options
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.navigationPopupSource
+import com.metrolist.shared.ui.theme.spatialMotion
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -71,8 +72,8 @@ fun VideoMiniViewer(
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 2 },
-        exit = fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 2 },
+        enter = fadeIn(tween(220)) + slideInVertically(spatialMotion(tween(260))) { it / 2 },
+        exit = fadeOut(tween(160)) + slideOutVertically(spatialMotion(tween(200))) { it / 2 },
     ) {
         VideoOnlyCard(colorScheme)
     }
@@ -110,18 +111,23 @@ private fun VideoPreview(modifier: Modifier = Modifier) {
     var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
     val density = LocalDensity.current
     val fullscreenLabel = stringResource(Res.string.fullscreen)
-    var windowOrigin by remember { mutableStateOf(Offset.Zero) }
+    val windowOrigin =
+        remember {
+            object {
+                var value: Offset = Offset.Zero
+            }
+        }
 
     Box(
         modifier =
             modifier
                 .onGloballyPositioned { coordinates ->
-                    windowOrigin = coordinates.localToWindow(Offset.Zero)
+                    windowOrigin.value = coordinates.localToWindow(Offset.Zero)
                 }.semantics { contentDescription = fullscreenLabel }
                 .clickable(onClickLabel = fullscreenLabel, role = Role.Button) {
                     UiState.showVideoFullscreen = true
                     PlayerState.enterExpanded()
-                }.pointerInput(density, windowOrigin) {
+                }.pointerInput(density) {
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent()
@@ -131,8 +137,8 @@ private fun VideoPreview(modifier: Modifier = Modifier) {
                                     menuOffset =
                                         with(density) {
                                             DpOffset(
-                                                (windowOrigin.x + change.position.x).toDp(),
-                                                (windowOrigin.y + change.position.y).toDp(),
+                                                (windowOrigin.value.x + change.position.x).toDp(),
+                                                (windowOrigin.value.y + change.position.y).toDp(),
                                             )
                                         }
                                     showContextMenu = true

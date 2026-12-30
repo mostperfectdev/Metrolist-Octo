@@ -71,6 +71,8 @@ on:
         required: false
       SENTRY_AUTH_TOKEN:
         required: false
+      SENTRY_DSN:
+        required: false
       LASTFM_API_KEY:
         required: false
       LASTFM_SECRET:
@@ -105,6 +107,7 @@ jobs:
           APP_VERSION_OVERRIDE: ${{ inputs.app-version }}
           BUILD_VARIANT: ${{ inputs.variant }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_DSN: ${{ inputs.variant != 'foss' && secrets.SENTRY_DSN || '' }}
           UPLOAD_SENTRY: ${{ inputs.upload-sentry }}
         run: |
           set -euo pipefail
@@ -132,6 +135,7 @@ jobs:
 
           if [[ "$UPLOAD_SENTRY" == "true" ]]; then
             test -n "$SENTRY_AUTH_TOKEN" || { echo "SENTRY_AUTH_TOKEN is required when Sentry upload is enabled" >&2; exit 1; }
+            test -n "$SENTRY_DSN" || { echo "SENTRY_DSN is required when Sentry upload is enabled" >&2; exit 1; }
           fi
 
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -182,7 +186,8 @@ jobs:
         env:
           BUILD_VARIANT: ${{ inputs.variant }}
           ASSEMBLE: ${{ inputs.assemble }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_AUTH_TOKEN: ${{ inputs.upload-sentry && secrets.SENTRY_AUTH_TOKEN || '' }}
+          SENTRY_DSN: ${{ inputs.variant != 'foss' && secrets.SENTRY_DSN || '' }}
           # FOSS compiles committed Last.fm constants and must not see CI overrides.
           LASTFM_API_KEY: ${{ inputs.variant != 'foss' && secrets.LASTFM_API_KEY || '' }}
           LASTFM_SECRET: ${{ inputs.variant != 'foss' && secrets.LASTFM_SECRET || '' }}
@@ -254,29 +259,22 @@ jobs:
           python3 scripts/collect_android_apks.py \
             "androidApp/build/outputs/apk/$APK_SUBDIR" dist "$APP_VERSION" "$BUILD_VARIANT"
 
-      - name: Check out a second copy for the FOSS rebuild
+      # F-Droid publishes our signed APK only if its own unsigned build has the same bytes.
+      - name: Rebuild with F-Droid's buildserver and compare
         if: inputs.assemble && inputs.variant == 'foss'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          path: rebuild
-          submodules: recursive
-          persist-credentials: false
-
-      - name: Compare unsigned FOSS APKs
-        if: inputs.assemble && inputs.variant == 'foss'
-        working-directory: rebuild
         shell: bash
         env:
-          GRADLE_USER_HOME: ${{ runner.temp }}/rebuild-gradle
           APP_VERSION: ${{ steps.config.outputs.version }}
         run: |
           set -euo pipefail
-          unset GITHUB_SHA
-          ./gradlew assembleFossRelease --no-daemon --no-build-cache --no-configuration-cache --max-workers="$(nproc)" \
-            "-Dorg.gradle.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -XX:ReservedCodeCacheSize=512m -XX:+UseParallelGC -Dfile.encoding=UTF-8"
-          python3 scripts/collect_android_apks.py androidApp/build/outputs/apk/foss/release dist "$APP_VERSION" foss
-          sha256sum ../dist/Metrolist-foss.apk dist/Metrolist-foss.apk
-          cmp ../dist/Metrolist-foss.apk dist/Metrolist-foss.apk
+          version_code=$(sed -nE 's/^ *versionCode = ([0-9]+)$/\1/p' androidApp/build.gradle.kts)
+          mkdir -p "$RUNNER_TEMP/fdroid"
+          # Use the floating tag because F-Droid always builds with the current image.
+          docker run --rm -v "$PWD/scripts:/scripts:ro" -v "$RUNNER_TEMP/fdroid:/out" \
+            registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie \
+            bash /scripts/fdroid_rebuild.sh "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$(git rev-parse HEAD)" "$APP_VERSION" "$version_code"
+          sha256sum dist/Metrolist-foss.apk "$RUNNER_TEMP/fdroid/Metrolist-foss-unsigned.apk"
+          cmp dist/Metrolist-foss.apk "$RUNNER_TEMP/fdroid/Metrolist-foss-unsigned.apk"
 
       - name: Sign the universal APK
         if: inputs.assemble && inputs.variant != 'debug'
@@ -298,7 +296,8 @@ jobs:
             mv "$RUNNER_TEMP/aligned.apk" "$apk"
           fi
           if [[ -n "$KEYSTORE_PATH" ]]; then
-            "$tools/apksigner" sign --ks "$KEYSTORE_PATH" --ks-key-alias "$KEY_ALIAS" \
+            # Newer apksigner versions otherwise realign entries, and F-Droid cannot copy the signature.
+            "$tools/apksigner" sign --alignment-preserved true --ks "$KEYSTORE_PATH" --ks-key-alias "$KEY_ALIAS" \
               --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --v4-signing-enabled false "$apk"
           fi
           "$tools/zipalign" -c 4 "$apk"
@@ -313,6 +312,14 @@ jobs:
           for apk in dist/*.apk; do
             "${apksigners[-1]}" verify --verbose --print-certs "$apk"
           done
+
+      - name: Check that F-Droid can publish the signature
+        if: inputs.assemble && inputs.variant == 'foss' && steps.signing.outputs.signing_available == 'true'
+        shell: bash
+        run: |
+          docker run --rm -v "$PWD/scripts:/scripts:ro" -v "$PWD/dist:/dist:ro" -v "$RUNNER_TEMP/fdroid:/rebuild:ro" \
+            registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie \
+            bash /scripts/verify_fdroid_signature.sh /dist/Metrolist-foss.apk /rebuild/Metrolist-foss-unsigned.apk
 
       - name: Upload Android artifact
         if: inputs.assemble && inputs.upload-artifact

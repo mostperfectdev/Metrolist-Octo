@@ -186,16 +186,22 @@ import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.AlertDialog
 import com.metrolist.shared.ui.components.HistoryEntryGroupPosition
 import com.metrolist.shared.ui.components.InlineSearchField
+import com.metrolist.shared.ui.components.focusOutline
 import com.metrolist.shared.ui.components.isLikedAsState
 import com.metrolist.shared.ui.components.sliders.rememberWavePhase
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.LocalContentObscured
 import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.LocalRootContentActive
+import com.metrolist.shared.ui.navigation.Navigator
 import com.metrolist.shared.ui.navigation.Screen
 import com.metrolist.shared.ui.theme.ComponentShapes
 import com.metrolist.shared.ui.theme.morphSafe
+import com.metrolist.shared.ui.theme.rememberReducedMotion
+import com.metrolist.shared.ui.theme.resizeMotion
+import com.metrolist.shared.ui.theme.spatialMotion
 import com.metrolist.shared.ui.tv.tvFocusHighlight
+import com.metrolist.shared.ui.tv.tvRowActions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -233,6 +239,7 @@ fun RecognitionScreen(
     val status by MusicRecognitionService.status.collectAsState()
     val isInternalAudio by MusicRecognitionService.isInternalAudio.collectAsState()
     val pendingLaunchStart by MusicRecognitionService.pendingLaunchStart.collectAsState()
+    val pendingScreenStart by MusicRecognitionService.pendingScreenStart.collectAsState()
     val internalAudioEligible by
         remember(context) {
             MusicRecognitionService.observeInternalAudioEligibility(context)
@@ -348,8 +355,15 @@ fun RecognitionScreen(
         )
     }
 
-    LaunchedEffect(Unit) {
-        if (!isTv && canCapture && status is RecognitionStatus.Ready) startRecognition()
+    // Only an explicit request starts listening; a restored or revisited screen stays in its current state.
+    // A finished attempt is retried like "Try again", so reopening the screen after a result still listens.
+    LaunchedEffect(pendingScreenStart) {
+        if (pendingScreenStart) {
+            MusicRecognitionService.consumeScreenStart()
+            if (!isTv && canCapture && status !is RecognitionStatus.Listening && status !is RecognitionStatus.Processing) {
+                startRecognition()
+            }
+        }
     }
 
     BackHandler(enabled = status !is RecognitionStatus.Ready) {
@@ -366,7 +380,8 @@ fun RecognitionScreen(
                 .toDp()
         }
     val chromeAboveContent = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp + 16.dp
-    val topEmptySpace = (screenHeight / 2 - chromeAboveContent - HeroBlobCenterOffset).coerceAtLeast(0.dp)
+    // Centring the hero on a short TV screen would push its message under the mini player, where a remote can't scroll it out.
+    val topEmptySpace = if (isTv) 0.dp else (screenHeight / 2 - chromeAboveContent - HeroBlobCenterOffset).coerceAtLeast(0.dp)
 
     SettingsSubScreen(
         title = stringResource(Res.string.recognition),
@@ -413,10 +428,10 @@ fun RecognitionScreen(
                 transitionSpec = {
                     (
                         fadeIn(tween(220, delayMillis = 60)) +
-                            scaleIn(tween(220, delayMillis = 60), initialScale = 0.94f)
+                            scaleIn(spatialMotion(tween(220, delayMillis = 60)), initialScale = 0.94f)
                     ).togetherWith(
-                        fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.94f),
-                    ).using(SizeTransform(clip = false))
+                        fadeOut(tween(100)) + scaleOut(spatialMotion(tween(120)), targetScale = 0.94f),
+                    ).using(SizeTransform(clip = false) { _, _ -> resizeMotion() })
                 },
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 label = "recognition_status",
@@ -609,7 +624,9 @@ private fun RecognitionHistoryRow(
             Modifier
                 .fillMaxWidth()
                 .padding(vertical = 1.dp)
+                .focusOutline(shape)
                 .clip(shape)
+                .tvRowActions()
                 .clickable(enabled = playable, onClick = onPlay),
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -721,10 +738,11 @@ private fun RecognitionHero(
     if (kind == HeroKind.None) return
     val captureLabel = stringResource(if (isListening) Res.string.cancel else Res.string.recognize)
     val motionActive = recognitionMotionActive()
-    val audioLevel by MusicRecognitionService.audioLevel.collectAsState()
+    val audioLevel =
+        if (kind == HeroKind.Capture && !rememberReducedMotion()) MusicRecognitionService.audioLevel.collectAsState().value else 0f
     val smoothLevel by animateFloatAsState(
-        targetValue = if (kind == HeroKind.Capture) audioLevel else 0f,
-        animationSpec = tween(durationMillis = 120),
+        targetValue = audioLevel,
+        animationSpec = spatialMotion(tween(durationMillis = 120)),
         label = "audio_level",
     )
     var elapsedSeconds by remember { mutableIntStateOf(0) }
@@ -743,7 +761,7 @@ private fun RecognitionHero(
     val phaseB by rememberWavePhase(motionActive, 10_000L)
     val heroHeight by animateDpAsState(
         targetValue = if (kind == HeroKind.None) 0.dp else HeroTotalHeight,
-        animationSpec = if (kind == HeroKind.None) snap() else tween(350),
+        animationSpec = if (kind == HeroKind.None) snap() else spatialMotion(tween(350)),
         label = "hero_height",
     )
     val heroAlpha by animateFloatAsState(
@@ -758,12 +776,12 @@ private fun RecognitionHero(
                 HeroKind.None -> 0.dp
                 else -> 150.dp
             },
-        animationSpec = if (kind == HeroKind.None) snap() else tween(350),
+        animationSpec = if (kind == HeroKind.None) snap() else spatialMotion(tween(350)),
         label = "outer_size",
     )
     val innerSize by animateDpAsState(
         targetValue = if (kind == HeroKind.Capture || kind == HeroKind.Processing) 128.dp else 0.dp,
-        animationSpec = if (kind == HeroKind.None) snap() else tween(350),
+        animationSpec = if (kind == HeroKind.None) snap() else spatialMotion(tween(350)),
         label = "inner_size",
     )
     val outerColor by animateColorAsState(
@@ -853,7 +871,7 @@ private fun RecognitionHero(
                             .then(
                                 if (kind == HeroKind.Capture) {
                                     Modifier
-                                        .tvFocusHighlight(CircleShape)
+                                        .tvFocusHighlight(CircleShape, outlined = true)
                                         .semantics { contentDescription = captureLabel }
                                         .clickable(role = Role.Button, onClickLabel = captureLabel, onClick = onCapture)
                                 } else {
@@ -1540,4 +1558,9 @@ private fun RecognitionNoMatchContent(
         message = message.ifBlank { stringResource(Res.string.recognition_no_match_message) },
         onRetry = onTryAgain,
     )
+}
+
+fun Navigator.openRecognition() {
+    MusicRecognitionService.requestScreenStart()
+    navigate(Screen.Recognition)
 }

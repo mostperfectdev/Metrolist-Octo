@@ -2,6 +2,7 @@ package com.metrolist.shared.storage
 
 import com.metrolist.shared.db.entities.CachedAudioEntity
 import com.metrolist.shared.db.entities.KIND_DOWNLOAD
+import com.metrolist.shared.octo.isOctoStreamUrl
 import com.metrolist.shared.utils.WHITESPACE_REGEX
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
@@ -146,6 +147,9 @@ internal fun isTrustedAudioDownloadUrl(value: String): Boolean {
         ) &&
         url.encodedPath == "/videoplayback"
 }
+
+/** Whether whole files may be fetched from [value]: YouTube's media hosts or the connected Octo server. */
+internal fun isDownloadableAudioUrl(value: String): Boolean = isTrustedAudioDownloadUrl(value) || isOctoStreamUrl(value)
 
 internal fun canFollowAudioDownloadRedirect(
     redirectCount: Int,

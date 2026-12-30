@@ -18,6 +18,7 @@ import com.metrolist.shared.octo.OctoSession
 import com.metrolist.shared.octo.OctoSource
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalInnerTube
+import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.utils.Logger
 import com.metrolist.shared.utils.getCurrentTimeMillis
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
@@ -79,6 +80,9 @@ class ScrobbleManager internal constructor(
     private var songGeneration = 0L
     private var songStartedAtTimestamp = 0L
 
+    // The title and artist last sent as now playing, so an edit during playback is sent again.
+    private var reportedNowPlaying: Pair<String, String>? = null
+
     @Volatile private var reportingEnabled = true
 
     @Volatile private var reportingGeneration = 0L
@@ -117,12 +121,22 @@ class ScrobbleManager internal constructor(
                     }
                 }
             }
+            scope.launch {
+                SongMetadataState.revision.collect {
+                    val song = currentSong ?: return@collect
+                    if (reportingEnabled && lastUpdateMs != null && nowPlayingChanged(song)) {
+                        updatePlayedTime()
+                        updateNowPlaying(song)
+                    }
+                }
+            }
             val settings = Settings.shared
             scope.launch {
                 snapshotFlow {
                     with(settings) {
                         listOf(
                             pendingScrobblesJson,
+                            scrobblingEnabled,
                             lastFmUsername,
                             lastFmSession,
                             listenBrainzUsername,
@@ -394,7 +408,8 @@ class ScrobbleManager internal constructor(
         lastUpdateMs = monotonicClock()
         if (reportingEnabled) {
             // teal.fm statuses carry an absolute expiry, so a pause can outlast the one sent at the start.
-            updateNowPlaying(currentSong ?: song, ScrobbleProvider.TEAL)
+            val resumed = currentSong ?: song
+            updateNowPlaying(resumed, ScrobbleProvider.TEAL.takeUnless { nowPlayingChanged(resumed) })
             startTicker()
         }
     }
@@ -494,19 +509,25 @@ class ScrobbleManager internal constructor(
         launchScrobble(song, timestamp, "$timestamp:${song.id}:${clock()}", accounts)
     }
 
+    private fun SongItem.scrobbleArtist(): String =
+        artists
+            .firstOrNull()
+            ?.name
+            .orEmpty()
+
+    private fun nowPlayingChanged(song: SongItem): Boolean =
+        SongMetadataState.apply(song).let { it.title to it.scrobbleArtist() } != reportedNowPlaying
+
     private fun launchScrobble(
-        song: SongItem,
+        playedSong: SongItem,
         timestamp: Long,
         submissionId: String,
         accounts: List<ScrobbleAccount>,
         onFinished: ((Boolean) -> Unit)? = null,
     ) {
         val reportingGeneration = reportingGeneration
-        val artist =
-            song.artists
-                .firstOrNull()
-                ?.name
-                .orEmpty()
+        val song = SongMetadataState.apply(playedSong)
+        val artist = song.scrobbleArtist()
         val track = song.title
         val album = song.album?.name
         val albumArtist = song.artists.firstOrNull()?.name
@@ -539,7 +560,8 @@ class ScrobbleManager internal constructor(
                     pending.forEach { (account, entry) ->
                         if (!canReport(reportingGeneration)) return@withLock
                         val queued = withContext(persistenceDispatcher) { PendingScrobbleStore.get(entry.id) }
-                        if (queued != entry || isHeldForExpiredSession(account)) return@forEach
+                        // Scrobbling or this service may be switched off while an earlier request runs; the play then stays queued.
+                        if (queued != entry || account !in currentAccounts() || isHeldForExpiredSession(account)) return@forEach
                         Logger.i(REPORTING_TAG, "scrobble attempt provider=${account.provider} generation=$reportingGeneration")
                         val result = submit(account, artist, track, timestamp, album, albumArtist, duration)
                         Logger.i(
@@ -565,14 +587,12 @@ class ScrobbleManager internal constructor(
     private fun canReport(generation: Long): Boolean = reportingEnabled && generation == reportingGeneration
 
     private fun updateNowPlaying(
-        song: SongItem,
+        playedSong: SongItem,
         onlyProvider: ScrobbleProvider? = null,
     ) {
-        val artist =
-            song.artists
-                .firstOrNull()
-                ?.name
-                .orEmpty()
+        val song = SongMetadataState.apply(playedSong)
+        val artist = song.scrobbleArtist()
+        reportedNowPlaying = song.title to artist
         val reportingGeneration = reportingGeneration
         val generation = songGeneration
         val playedSeconds = totalPlayedMs / 1000
@@ -793,6 +813,7 @@ class ScrobbleManager internal constructor(
 
     private fun currentAccounts(nowPlaying: Boolean = false): List<ScrobbleAccount> =
         accountsOverride?.invoke(nowPlaying) ?: buildList {
+            if (!Settings.shared.scrobblingEnabled) return@buildList
             if (Settings.shared.lastFmEnabled &&
                 Settings.shared.lastFmActivityEnabled &&
                 (!nowPlaying || (Settings.shared.lastFmUseNowPlaying && !Settings.shared.lastFmSessionExpired))

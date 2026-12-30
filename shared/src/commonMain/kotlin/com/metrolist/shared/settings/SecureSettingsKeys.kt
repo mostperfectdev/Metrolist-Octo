@@ -9,6 +9,7 @@ import com.metrolist.shared.constants.MusicAssistantTokenKey
 import com.metrolist.shared.constants.OctoSaltKey
 import com.metrolist.shared.constants.OctoTokenKey
 import com.metrolist.shared.constants.RemoteApiClientsKey
+import com.metrolist.shared.constants.SendspinCredentialsKey
 import com.metrolist.shared.constants.SonosphereTokenKey
 import com.metrolist.shared.constants.TealAppPasswordKey
 
@@ -47,4 +48,5 @@ internal val secureSettingsKeys =
         OctoTokenKey,
         OctoSaltKey,
         MusicAssistantTokenKey,
+        SendspinCredentialsKey,
     )

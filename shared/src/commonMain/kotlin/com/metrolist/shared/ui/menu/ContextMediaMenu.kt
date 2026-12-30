@@ -13,7 +13,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,11 +58,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.isSecondaryPressed
@@ -79,6 +76,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -97,6 +96,7 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.more_options
 import com.metrolist.shared.ui.components.AutoPlaylistThumbnail
 import com.metrolist.shared.ui.components.DropdownMenu
+import com.metrolist.shared.ui.components.ExpressiveSwitch
 import com.metrolist.shared.ui.components.PlayerMenuAction
 import com.metrolist.shared.ui.components.PlayerMenuActionIcon
 import com.metrolist.shared.ui.components.Popup
@@ -105,6 +105,7 @@ import com.metrolist.shared.ui.components.isAutoPlaylistIcon
 import com.metrolist.shared.ui.components.playbackMarquee
 import com.metrolist.shared.ui.navigation.navigationPopupSource
 import com.metrolist.shared.ui.theme.ComponentShapes
+import com.metrolist.shared.ui.theme.spatialMotion
 import com.metrolist.shared.ui.utils.verticalScrollWithDrag
 import com.metrolist.shared.utils.isDesktop
 import org.jetbrains.compose.resources.stringResource
@@ -268,16 +269,6 @@ private class SecondaryClickNode(
     }
 }
 
-internal suspend fun AwaitPointerEventScope.awaitSecondaryDown(): PointerInputChange {
-    // Compose's awaitFirstDown accepts only the primary mouse button on desktop.
-    while (true) {
-        val event = awaitPointerEvent(PointerEventPass.Initial)
-        if (event.buttons.isSecondaryPressed) {
-            event.changes.firstOrNull { it.changedToDown() }?.let { return it }
-        }
-    }
-}
-
 @Composable
 fun CursorDropdownMenu(
     expanded: Boolean,
@@ -346,12 +337,18 @@ fun CursorDropdownMenu(
             visible = { it },
             enter =
                 fadeIn(animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f)) +
-                    scaleIn(initialScale = 0.85f, animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f)) +
-                    expandVertically(expandFrom = Alignment.Top, animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f)),
+                    scaleIn(initialScale = 0.85f, animationSpec = spatialMotion(spring(dampingRatio = 0.7f, stiffness = 500f))) +
+                    expandVertically(
+                        expandFrom = Alignment.Top,
+                        animationSpec = spatialMotion(spring(dampingRatio = 0.7f, stiffness = 500f)),
+                    ),
             exit =
                 fadeOut(animationSpec = spring(dampingRatio = 0.8f, stiffness = 600f)) +
-                    scaleOut(targetScale = 0.85f, animationSpec = spring(dampingRatio = 0.8f, stiffness = 600f)) +
-                    shrinkVertically(shrinkTowards = Alignment.Top, animationSpec = spring(dampingRatio = 0.8f, stiffness = 600f)),
+                    scaleOut(targetScale = 0.85f, animationSpec = spatialMotion(spring(dampingRatio = 0.8f, stiffness = 600f))) +
+                    shrinkVertically(
+                        shrinkTowards = Alignment.Top,
+                        animationSpec = spatialMotion(spring(dampingRatio = 0.8f, stiffness = 600f)),
+                    ),
         ) {
             Surface(
                 shape = ComponentShapes.MenuExteriorShape,
@@ -449,9 +446,16 @@ fun MediaContextMenu(
         thumbnailAspectRatio = model.thumbnailAspectRatio,
         isExplicit = model.isExplicit,
         primaryActions = if (topActions.size <= 3) topActions else model.primaryActions,
-        actionGroups = if (topActions.size <= 3) model.actionGroups else listOf(model.headerActions) + model.actionGroups,
+        actionGroups = model.contextGroups(topActions.size),
         subtitleLinks = model.subtitleLinks,
     )
+}
+
+private fun MediaMenuModel.contextGroups(topActionCount: Int): List<List<PlayerMenuAction>> {
+    if (topActionCount <= 3) return actionGroups
+    // Header toggles already change their icon and label (Like / Unlike) when shown as rows.
+    val rows = headerActions.map { if (it.selected == null) it else it.copy(selected = null) }
+    return listOf(rows) + actionGroups
 }
 
 @Composable
@@ -464,16 +468,7 @@ fun MediaContextMenu(
     CursorDropdownMenu(expanded, offset, onDismiss) {
         val menu = model()
         val topActions = menu.headerActions + menu.primaryActions
-        val groups =
-            (
-                if (topActions.size <=
-                    3
-                ) {
-                    menu.actionGroups
-                } else {
-                    listOf(menu.headerActions) + menu.actionGroups
-                }
-            ).filter { it.isNotEmpty() }
+        val groups = menu.contextGroups(topActions.size).filter { it.isNotEmpty() }
         Column(Modifier.width(360.dp).padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             MediaContextMenuHeader(
                 menu.title,
@@ -666,7 +661,15 @@ fun ExpressiveMenuActionGroup(
         actions.forEachIndexed { index, action ->
             DropdownMenuItem(
                 onClick = action.onClick,
-                modifier = Modifier.fillMaxWidth().navigationPopupSource(),
+                modifier =
+                    Modifier.fillMaxWidth().navigationPopupSource().then(
+                        action.selected?.let {
+                            Modifier.semantics {
+                                role = Role.Switch
+                                toggleableState = ToggleableState(it)
+                            }
+                        } ?: Modifier,
+                    ),
                 text = {
                     Text(action.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
@@ -689,6 +692,10 @@ fun ExpressiveMenuActionGroup(
                 leadingIcon = {
                     PlayerMenuActionIcon(action, Modifier.size(22.dp))
                 },
+                trailingContent =
+                    action.selected?.let { selected ->
+                        { ExpressiveSwitch(checked = selected, onCheckedChange = null, enabled = action.enabled) }
+                    },
                 enabled = action.enabled,
             )
         }

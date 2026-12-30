@@ -30,18 +30,30 @@ suspend fun MusicDatabase.importForeignBackup(
     input: InputStream,
     stagingDirectory: File,
     driver: SQLiteDriver,
-): ForeignImportSummary {
-    val importStaging = createImportStagingDirectory(stagingDirectory)
-    try {
+): ForeignImportSummary =
+    withImportStagingDirectory(stagingDirectory) { directory ->
         val buffered = input.source().buffer()
-        buffered.readBitChordBackupOrNull()?.let { return importForeignLibrary(it) }
+        buffered.readBitChordBackupOrNull()?.let { return@withImportStagingDirectory importForeignLibrary(it) }
+        val metadata = mutableMapOf<String, String>()
+        val databases = stageForeignDatabases(buffered.inputStream(), directory, metadata)
+        val isMetrolist = isReadableMetrolistBackup(metadata[BACKUP_MANIFEST_ENTRY])
         val library =
-            stageForeignDatabases(buffered.inputStream(), importStaging.directory).firstNotNullOfOrNull { candidate ->
+            databases.firstNotNullOfOrNull { candidate ->
                 driver.open(candidate.path).use { connection ->
                     connection.readForeignLibraryOrNull()
                 }
             } ?: throw UnsupportedForeignLibraryException()
-        return importForeignLibrary(library.withPrismArchive(importStaging.directory))
+        val settings = metadata[BACKUP_SETTINGS_ENTRY].takeIf { isMetrolist }
+        importForeignLibrary(library.withMetrolistLikes(settings).withPrismArchive(directory))
+    }
+
+internal suspend fun <T> withImportStagingDirectory(
+    stagingDirectory: File,
+    block: suspend (File) -> T,
+): T {
+    val importStaging = createImportStagingDirectory(stagingDirectory)
+    return try {
+        block(importStaging.directory)
     } finally {
         importStaging.close()
         importStaging.directory.deleteRecursively()
@@ -139,9 +151,11 @@ private fun cleanupStaleLegacyStagingDirectories(
     }
 }
 
+/** Extracts the databases to [directory]. Metrolist's settings contain credentials, so they only go to [metadata] in memory. */
 internal fun stageForeignDatabases(
     input: InputStream,
     directory: File,
+    metadata: MutableMap<String, String> = mutableMapOf(),
 ): List<File> {
     val buffered = BufferedInputStream(input)
     buffered.mark(SQLITE_HEADER.size)
@@ -159,6 +173,13 @@ internal fun stageForeignDatabases(
         while (true) {
             val entry = zip.nextEntry ?: break
             check(++entries <= MAX_FOREIGN_ARCHIVE_ENTRIES) { "Backup contains too many entries" }
+            if (entry.name in METROLIST_MERGE_ENTRIES) {
+                val bytes = zip.readLimited(BackupArchiveLimits.SETTINGS_BYTES)
+                if (metadata.put(entry.name, bytes.decodeToString()) != null) throw UnsupportedForeignLibraryException()
+                total += bytes.size
+                check(total <= BackupArchiveLimits.TOTAL_UNCOMPRESSED_BYTES) { "Backup is too large" }
+                continue
+            }
             val prismFile = prismArchiveFile(directory, entry.name)
             if (!entry.isDirectory && prismFile != null) {
                 if (prismFile.exists()) throw UnsupportedForeignLibraryException()

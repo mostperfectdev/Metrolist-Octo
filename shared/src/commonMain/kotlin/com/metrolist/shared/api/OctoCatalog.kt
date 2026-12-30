@@ -8,6 +8,7 @@ package com.metrolist.shared.api
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.db.OfflineSongAvailability
+import com.metrolist.shared.db.cachedRemotePlaylistSections
 import com.metrolist.shared.db.loadOfflineAlbum
 import com.metrolist.shared.db.loadOfflinePlaylist
 import com.metrolist.shared.db.storeAlbumPage
@@ -134,6 +135,7 @@ internal class OctoCatalog(
         playlistId: String,
         applyContentFilters: Boolean,
         session: InnerTube.SessionSnapshot,
+        useLocalCache: Boolean = false,
     ): PlaylistPage {
         suspend fun offlinePage(): PlaylistPage? =
             databaseProvider()
@@ -149,6 +151,16 @@ internal class OctoCatalog(
                 }
 
         if (!connected) offlinePage()?.let { return it }
+        if (useLocalCache && connected) {
+            databaseProvider()?.cachedRemotePlaylistSections(playlistId)?.let { sections ->
+                return PlaylistPage(
+                    if (applyContentFilters) BlockedContent.filterItemSections(sections) else sections,
+                    emptyList(),
+                    emptySet(),
+                    session,
+                )
+            }
+        }
         val content =
             try {
                 if (playlistId == "LM" || playlistId == "VLLM") {
@@ -167,6 +179,7 @@ internal class OctoCatalog(
             listOfNotNull(content.stationContinuation?.let { ContinuationBranch(it, OCTO_PLAYLIST_TRACKS) }),
             emptySet(),
             session,
+            hasPlaylistHeader = content.sections["header"].orEmpty().isNotEmpty(),
         )
     }
 
@@ -374,9 +387,19 @@ internal class OctoCatalog(
             octo.radio(videoId)
         }
 
-    suspend fun songsMetadata(videoIds: List<String>): List<SongItem> {
-        if (!connected) return offlineSongMetadata(videoIds)
-        return octoResult { octo.songs(videoIds) }.getOrNull() ?: offlineSongMetadata(videoIds)
+    /** With [throwOnFailure], a song the server could not be asked about fails instead of being left out. */
+    suspend fun songsMetadata(
+        videoIds: List<String>,
+        throwOnFailure: Boolean = false,
+    ): List<SongItem> {
+        val online = if (connected) octoResult { octo.songs(videoIds) } else null
+        online?.getOrNull()?.let { return it }
+        val offline = offlineSongMetadata(videoIds)
+        if (throwOnFailure && offline.size != videoIds.size) {
+            online?.getOrThrow()
+            error("Network unavailable for track resolution")
+        }
+        return offline
     }
 
     suspend fun songAlbum(song: SongItem): AlbumTiny? {
