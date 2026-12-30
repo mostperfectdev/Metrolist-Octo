@@ -53,6 +53,7 @@ import com.metrolist.shared.model.RepeatMode
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.theme.spatialMotion
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import org.jetbrains.compose.resources.stringResource
 
@@ -103,19 +104,21 @@ fun VintagePlayerControls(
             if (scale.value != 1f) {
                 scale.animateTo(
                     targetValue = 1.2f,
-                    animationSpec = tween(durationMillis = 100, easing = FastOutSlowInEasing),
+                    animationSpec = spatialMotion(tween(durationMillis = 100, easing = FastOutSlowInEasing)),
                 )
                 scale.animateTo(
                     targetValue = 1f,
                     animationSpec =
-                        spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessLow,
+                        spatialMotion(
+                            spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessLow,
+                            ),
                         ),
                 )
             }
         } else {
-            scale.animateTo(0.95f)
+            scale.animateTo(0.95f, spatialMotion(spring()))
         }
     }
 
@@ -137,7 +140,7 @@ fun VintagePlayerControls(
                 Modifier
                     .then(if (hasSecondaryControls) Modifier.widthIn(max = 600.dp).fillMaxWidth() else Modifier)
                     .padding(horizontal = 8.dp),
-            horizontalArrangement = if (hasSecondaryControls) Arrangement.SpaceBetween else Arrangement.spacedBy(spacing),
+            horizontalArrangement = if (hasSecondaryControls) Arrangement.Absolute.SpaceBetween else Arrangement.Absolute.spacedBy(spacing),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val primaryButtonModifier = if (hasSecondaryControls) Modifier.weight(1f, fill = false) else Modifier

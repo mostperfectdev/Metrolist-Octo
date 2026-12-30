@@ -8,7 +8,16 @@ enum class CastProtocol {
     GOOGLE_CAST,
     DLNA,
     SONOS,
+
+    /** A Sendspin speaker, which this device plays to as its server. */
+    SENDSPIN,
+
+    /** A Sendspin server such as Music Assistant, which takes this device as an input. */
+    SENDSPIN_SERVER,
 }
+
+val CastProtocol.isSendspin: Boolean
+    get() = this == CastProtocol.SENDSPIN || this == CastProtocol.SENDSPIN_SERVER
 
 data class CastDevice(
     val id: String,
@@ -40,11 +49,12 @@ enum class CastError {
     UNSUPPORTED_STREAM,
     CONNECTION_FAILED,
     PLAYBACK_FAILED,
-    TAKEN_OVER,
     STREAM_PORT_UNAVAILABLE,
     STREAM_UNREACHABLE,
     BACKGROUND_EXPIRED,
     LISTEN_TOGETHER_ACTIVE,
+    SONOS_UPNP_DISABLED,
+    RECEIVER_TAKEN_OVER,
 }
 
 data class CastState(

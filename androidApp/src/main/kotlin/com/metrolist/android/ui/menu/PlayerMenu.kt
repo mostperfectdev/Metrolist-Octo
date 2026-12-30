@@ -61,6 +61,7 @@ import com.metrolist.android.listentogether.AndroidListenTogetherManager
 import com.metrolist.android.playback.AudioCacheManager
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.playback.SongDownloadManager
+import com.metrolist.android.playback.decodableVideoHeight
 import com.metrolist.android.playback.launchSystemEqualizer
 import com.metrolist.android.ui.component.rememberMetroEqProfilePicker
 import com.metrolist.android.ui.download.rememberDownloadPermissionGate
@@ -660,9 +661,10 @@ private fun VideoResolutionPage(
 ) {
     val selectableQualities =
         MusicVideoQuality.entries.filter { quality ->
-            quality.targetHeight == null ||
-                quality.targetHeight in availableHeights ||
-                quality.targetHeight == currentHeight
+            val height = quality.targetHeight
+            height == null ||
+                (height in availableHeights && height == decodableVideoHeight(height)) ||
+                height == currentHeight
         }
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
@@ -687,18 +689,13 @@ private fun VideoResolutionPage(
             PlayerMenuActionGroup(
                 actions =
                     selectableQualities.map { quality ->
+                        val isCurrent =
+                            quality == selectedQuality ||
+                                (quality.targetHeight != null && quality.targetHeight == currentHeight)
                         PlayerMenuAction(
-                            icon = MetrolistIcons.Outlined.Tune,
+                            icon = if (quality == selectedQuality) MetrolistIcons.Outlined.CheckCircle else MetrolistIcons.Filled.Movie,
                             title = quality.displayName(),
-                            description =
-                                if (
-                                    quality == selectedQuality ||
-                                    (quality.targetHeight != null && quality.targetHeight == currentHeight)
-                                ) {
-                                    stringResource(Res.string.music_video_resolution_current)
-                                } else {
-                                    null
-                                },
+                            description = if (isCurrent) stringResource(Res.string.music_video_resolution_current) else null,
                             onClick = { onSelect(quality) },
                         )
                     },

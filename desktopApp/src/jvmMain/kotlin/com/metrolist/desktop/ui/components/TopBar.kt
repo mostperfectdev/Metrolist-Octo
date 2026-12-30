@@ -76,6 +76,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -139,6 +140,7 @@ import com.metrolist.desktop.storage.DownloadManager
 import com.metrolist.desktop.storage.DownloadState
 import com.metrolist.desktop.storage.downloadQueueSummary
 import com.metrolist.desktop.ui.layouts.AccountMenu
+import com.metrolist.desktop.ui.layouts.LayoutUtils
 import com.metrolist.desktop.utils.WindowDragHandle
 import com.metrolist.desktop.window.DesktopWindowScope
 import com.metrolist.desktop.window.asComposeWindowScope
@@ -174,9 +176,11 @@ import com.metrolist.shared.generated.resources.play
 import com.metrolist.shared.generated.resources.previous
 import com.metrolist.shared.generated.resources.queue
 import com.metrolist.shared.generated.resources.queued
+import com.metrolist.shared.generated.resources.refresh
 import com.metrolist.shared.generated.resources.remove_from_search_history
 import com.metrolist.shared.generated.resources.repeat
 import com.metrolist.shared.generated.resources.retry
+import com.metrolist.shared.generated.resources.retry_all
 import com.metrolist.shared.generated.resources.search
 import com.metrolist.shared.generated.resources.search_history_keyboard_hint
 import com.metrolist.shared.generated.resources.search_music
@@ -192,7 +196,10 @@ import com.metrolist.shared.ui.components.PlayerControlColors
 import com.metrolist.shared.ui.components.playbackMarquee
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.AdaptiveWidthBreakpoint
+import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.navigationPopupSource
+import com.metrolist.shared.ui.theme.dimmed
+import com.metrolist.shared.ui.theme.spatialMotion
 import com.metrolist.shared.ui.utils.DragScrollableColumn
 import com.metrolist.shared.ui.utils.verticalScrollWithDrag
 import com.metrolist.shared.utils.OsUtil
@@ -203,16 +210,13 @@ internal val DesktopTitleBarHeight = 48.dp
 
 @Composable
 fun DesktopWindowScope.CustomTitleBar(
-    title: String,
     colorScheme: ColorScheme,
     searchText: String,
     onSearchChange: (String) -> Unit,
     onSearchFocusChange: (Boolean) -> Unit,
     onMaximize: () -> Unit,
     requestBackgroundFocus: () -> Unit,
-    selectedNavIndex: Int = 0,
     hideSearch: Boolean = false,
-    showAccountButton: Boolean,
     canGoBack: Boolean,
     canGoForward: Boolean,
     onBack: () -> Unit,
@@ -268,7 +272,7 @@ fun DesktopWindowScope.CustomTitleBar(
                     PlaylistImportProgressIndicator()
                 }
                 ExpressiveDownloadIndicatorPill(colorScheme)
-                if (showAccountButton) AccountMenuButton()
+                AccountMenuButton()
             },
         )
     }
@@ -290,13 +294,9 @@ fun DesktopWindowScope.CustomTitleBar(
 @Composable
 fun DesktopWindowScope.TopBarWithPlayer(
     colorScheme: ColorScheme,
-    searchText: String,
-    onSearchChange: (String) -> Unit,
-    onSearchFocusChange: (Boolean) -> Unit,
     onMaximized: () -> Unit,
     toggleWindowFullscreen: () -> Unit,
     showSearchInTopBar: Boolean = true,
-    showAccountButton: Boolean,
     canGoBack: Boolean,
     canGoForward: Boolean,
     onBack: () -> Unit,
@@ -366,7 +366,7 @@ fun DesktopWindowScope.TopBarWithPlayer(
                             Row(
                                 modifier = Modifier.width(if (isWindowTight) 128.dp else 280.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
+                                horizontalArrangement = Arrangement.Absolute.Center,
                             ) {
                                 if (!isWindowTight) {
                                     IconButton(
@@ -569,7 +569,7 @@ fun DesktopWindowScope.TopBarWithPlayer(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
-                                                color = colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
+                                                color = colorScheme.onPrimaryContainer.dimmed(0.7f),
                                                 modifier =
                                                     Modifier.playbackMarquee(
                                                         iterations = if (UiState.videoFullscreenObscuresPlayer) 0 else 1,
@@ -690,7 +690,7 @@ fun DesktopWindowScope.TopBarWithPlayer(
                     PlaylistImportProgressIndicator()
                 }
                 ExpressiveDownloadIndicatorPill(colorScheme)
-                if (showAccountButton) AccountMenuButton()
+                AccountMenuButton()
             },
         )
     }
@@ -725,62 +725,67 @@ private fun TitleBarLayout(
     val captionInsets = LocalCaptionBarInsets.current
     val trafficLightInset =
         if (OsUtil.isMac && !Settings.shared.enableSystemWindowFrame && !UiState.isNativeFullscreen) 78.dp else 0.dp
-    Layout(
-        contents =
-            listOf(
-                {
-                    Row(
-                        modifier = Modifier.fillMaxHeight(),
-                        horizontalArrangement = Arrangement.spacedBy(startSpacing),
-                        verticalAlignment = Alignment.CenterVertically,
-                        content = start,
-                    )
-                },
-                { Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) { center() } },
-                {
-                    Row(
-                        modifier = Modifier.fillMaxHeight(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        content = end,
-                    )
-                },
-            ),
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .height(DesktopTitleBarHeight)
-                .background(background),
-    ) { (startMeasurables, centerMeasurables, endMeasurables), constraints ->
-        val width = constraints.maxWidth
-        val height = constraints.maxHeight
-        val edgePadding = 8.dp.roundToPx()
-        val leftInset = trafficLightInset.roundToPx() + edgePadding
-        val rightInset = captionInsets.getRight(this, layoutDirection) + edgePadding
-        val usableWidth = (width - leftInset - rightInset).coerceAtLeast(0)
-        // Same budget as the old 1:2:1 weights: half the usable width for the center, a quarter per side.
-        val centerPlaceable =
-            centerMeasurables.first().measure(
-                Constraints(maxWidth = usableWidth / 2, minHeight = height, maxHeight = height),
-            )
-        val sideConstraints =
-            Constraints(maxWidth = (usableWidth - centerPlaceable.width) / 2, minHeight = height, maxHeight = height)
-        val startPlaceable = startMeasurables.first().measure(sideConstraints)
-        val endPlaceable = endMeasurables.first().measure(sideConstraints)
-        // Window insets are physical, so place in physical coordinates and swap the groups for RTL.
-        val isRtl = layoutDirection == LayoutDirection.Rtl
-        val leftPlaceable = if (isRtl) endPlaceable else startPlaceable
-        val rightPlaceable = if (isRtl) startPlaceable else endPlaceable
-        val leftEdge = leftInset + leftPlaceable.width
-        val rightEdge = width - rightInset - rightPlaceable.width
-        val centerX =
-            ((width - centerPlaceable.width) / 2)
-                .coerceAtMost(rightEdge - centerPlaceable.width)
-                .coerceAtLeast(leftEdge)
+    // The title bar draws its own background, so provide the content color a Material surface would.
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+        Layout(
+            contents =
+                listOf(
+                    {
+                        Row(
+                            modifier = Modifier.fillMaxHeight(),
+                            horizontalArrangement = Arrangement.spacedBy(startSpacing),
+                            verticalAlignment = Alignment.CenterVertically,
+                            content = start,
+                        )
+                    },
+                    { Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) { center() } },
+                    {
+                        Row(
+                            modifier = Modifier.fillMaxHeight(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            content = end,
+                        )
+                    },
+                ),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(DesktopTitleBarHeight)
+                    .background(background),
+        ) { (startMeasurables, centerMeasurables, endMeasurables), constraints ->
+            val width = constraints.maxWidth
+            val height = constraints.maxHeight
+            val edgePadding = 8.dp.roundToPx()
+            val leftInset = trafficLightInset.roundToPx() + edgePadding
+            val rightInset = captionInsets.getRight(this, layoutDirection) + edgePadding
+            val usableWidth = (width - leftInset - rightInset).coerceAtLeast(0)
+            // The start buttons cannot shrink, so in a narrow window the center gives up space to them. The end
+            // group keeps up to a quarter of the width and also gets whatever the center leaves unused.
+            val startPlaceable =
+                startMeasurables.first().measure(Constraints(maxWidth = usableWidth / 2, minHeight = height, maxHeight = height))
+            val endReserve = endMeasurables.first().maxIntrinsicWidth(height).coerceAtMost(usableWidth / 4)
+            val centerMaxWidth = (usableWidth - startPlaceable.width - endReserve).coerceAtMost(usableWidth / 2)
+            val centerPlaceable =
+                centerMeasurables.first().measure(Constraints(maxWidth = centerMaxWidth, minHeight = height, maxHeight = height))
+            val endMaxWidth = usableWidth - startPlaceable.width - centerPlaceable.width
+            val endPlaceable =
+                endMeasurables.first().measure(Constraints(maxWidth = endMaxWidth, minHeight = height, maxHeight = height))
+            // Window insets are physical, so place in physical coordinates and swap the groups for RTL.
+            val isRtl = layoutDirection == LayoutDirection.Rtl
+            val leftPlaceable = if (isRtl) endPlaceable else startPlaceable
+            val rightPlaceable = if (isRtl) startPlaceable else endPlaceable
+            val leftEdge = leftInset + leftPlaceable.width
+            val rightEdge = width - rightInset - rightPlaceable.width
+            val centerX =
+                ((width - centerPlaceable.width) / 2)
+                    .coerceAtMost(rightEdge - centerPlaceable.width)
+                    .coerceAtLeast(leftEdge)
 
-        layout(width, height) {
-            leftPlaceable.place(leftInset, 0)
-            rightPlaceable.place(rightEdge, 0)
-            centerPlaceable.place(centerX, 0)
+            layout(width, height) {
+                leftPlaceable.place(leftInset, 0)
+                rightPlaceable.place(rightEdge, 0)
+                centerPlaceable.place(centerX, 0)
+            }
         }
     }
 }
@@ -804,6 +809,15 @@ private fun TopBarNavigationButtons(
         enabled = canGoForward,
         onClick = onForward,
     )
+    val route = LocalNavigator.current.state.currentRoute
+    val refresh = LayoutUtils.refreshAction(route)
+    TopBarNavigationButton(
+        icon = MetrolistIcons.Outlined.Refresh,
+        contentDescription = stringResource(Res.string.refresh),
+        enabled = refresh != null,
+        isLoading = refresh != null && LayoutUtils.isPageLoading(route),
+        onClick = { refresh?.invoke() },
+    )
 }
 
 @Composable
@@ -812,6 +826,7 @@ private fun TopBarNavigationButton(
     contentDescription: String,
     enabled: Boolean,
     onClick: () -> Unit,
+    isLoading: Boolean = false,
 ) {
     IconButton(
         onClick = onClick,
@@ -819,6 +834,13 @@ private fun TopBarNavigationButton(
         modifier = Modifier.size(40.dp),
         shapes = IconButtonDefaults.shapes(),
     ) {
+        if (isLoading) {
+            LoadingIndicator(
+                modifier = Modifier.size(24.dp).semantics { this.contentDescription = contentDescription },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return@IconButton
+        }
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
@@ -856,30 +878,26 @@ private fun DevtoolsButton(colorScheme: ColorScheme) {
 }
 
 @Composable
-internal fun AccountMenuButton(
-    modifier: Modifier = Modifier,
-    size: Dp = 40.dp,
-    avatarSize: Dp = 28.dp,
-) {
+private fun AccountMenuButton() {
     var showAccountMenu by remember { mutableStateOf(false) }
     val description = stringResource(Res.string.cd_account_menu)
-    Box(modifier) {
+    Box {
         IconButton(
             onClick = { showAccountMenu = !showAccountMenu },
-            modifier = Modifier.size(size).navigationPopupSource().semantics { contentDescription = description },
+            modifier = Modifier.size(40.dp).navigationPopupSource().semantics { contentDescription = description },
             shapes = IconButtonDefaults.shapes(),
         ) {
             val profilePicUrl = AuthState.profilePicUrl
             if (AuthState.isSignedIn && !profilePicUrl.isNullOrBlank()) {
                 AsyncImage(
                     url = profilePicUrl,
-                    modifier = Modifier.size(avatarSize).clip(CircleShape),
+                    modifier = Modifier.size(28.dp).clip(CircleShape),
                 )
             } else {
                 Icon(
                     MetrolistIcons.Outlined.AccountCircle,
                     contentDescription = null,
-                    modifier = Modifier.size(avatarSize - 4.dp),
+                    modifier = Modifier.size(24.dp),
                     tint = with(MaterialTheme.colorScheme) { if (showAccountMenu) primary else onSurfaceVariant },
                 )
             }
@@ -965,7 +983,8 @@ fun M3ExpressiveSearchBar(
     LaunchedEffect(searchText, submittedQuery) {
         selectedIndex = -1
         if (searchText == submittedQuery) return@LaunchedEffect
-        SearchState.onQueryChange(searchText)
+        // A query the search already has, such as the title found for a pasted link, must stay submitted.
+        if (searchText != SearchState.currentSearchQuery) SearchState.onQueryChange(searchText)
         if (searchText.isEmpty()) SearchState.reset()
     }
 
@@ -979,7 +998,7 @@ fun M3ExpressiveSearchBar(
 
     val animatedWidth by animateDpAsState(
         targetValue = if (isSearchFocused) searchWidth + 36.dp else searchWidth,
-        animationSpec = spring(dampingRatio = 0.75f, stiffness = 350f),
+        animationSpec = spatialMotion(spring(dampingRatio = 0.75f, stiffness = 350f)),
     )
 
     val shortcutBadgeText = if (OsUtil.isMac) "⌘K" else "Ctrl+K"
@@ -1118,7 +1137,7 @@ fun M3ExpressiveSearchBar(
                             if (searchText.isEmpty()) {
                                 Text(
                                     stringResource(Res.string.search_placeholder),
-                                    color = colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    color = colorScheme.onSurfaceVariant.dimmed(0.7f),
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                             }
@@ -1149,7 +1168,7 @@ fun M3ExpressiveSearchBar(
                                 Text(
                                     text = shortcutBadgeText,
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium, fontSize = 11.sp),
-                                    color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                    color = colorScheme.onSurfaceVariant.dimmed(0.75f),
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 )
                             }
@@ -1234,7 +1253,7 @@ fun M3ExpressiveSearchBar(
                                     MetrolistIcons.Default.Close,
                                     stringResource(Res.string.remove_from_search_history, query),
                                     modifier = Modifier.size(16.dp),
-                                    tint = iconColor.copy(alpha = 0.7f),
+                                    tint = iconColor.dimmed(0.7f),
                                 )
                             }
                         }
@@ -1251,19 +1270,11 @@ fun ExpressiveDownloadIndicatorPill(
     modifier: Modifier = Modifier,
 ) {
     val states = LibraryState.downloadStates
-    val progresses = LibraryState.downloadProgress
     val pendingDownloads =
         remember(states) {
             states.filter { it.value == DownloadState.DOWNLOADING || it.value == DownloadState.QUEUED || it.value == DownloadState.FAILED }
         }
-    val pendingDownloadEntries = remember(pendingDownloads) { pendingDownloads.entries.toList() }
     val isVisible = pendingDownloads.isNotEmpty()
-    val summary = downloadQueueSummary(pendingDownloads, progresses, LibraryState.sessionCompletedCount)
-
-    val animatedProgress by animateFloatAsState(
-        targetValue = summary.progress,
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
-    )
 
     var showMenu by remember { mutableStateOf(false) }
 
@@ -1274,30 +1285,41 @@ fun ExpressiveDownloadIndicatorPill(
                 expandHorizontally(
                     expandFrom = Alignment.End,
                     animationSpec =
-                        spring(
-                            dampingRatio = Spring.DampingRatioLowBouncy,
-                            stiffness = Spring.StiffnessMediumLow,
+                        spatialMotion(
+                            spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
                         ),
                 ) +
                 scaleIn(
                     initialScale = 0.8f,
                     animationSpec =
-                        spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMediumLow,
+                        spatialMotion(
+                            spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
                         ),
                 ),
         exit =
             fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
                 shrinkHorizontally(
                     shrinkTowards = Alignment.End,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    animationSpec = spatialMotion(spring(stiffness = Spring.StiffnessMediumLow)),
                 ) +
                 scaleOut(
                     targetScale = 0.8f,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    animationSpec = spatialMotion(spring(stiffness = Spring.StiffnessMediumLow)),
                 ),
     ) {
+        val progresses = LibraryState.downloadProgress
+        val pendingDownloadEntries = remember(pendingDownloads) { pendingDownloads.entries.toList() }
+        val summary = downloadQueueSummary(pendingDownloads, progresses, LibraryState.sessionCompletedCount)
+        val animatedProgress by animateFloatAsState(
+            targetValue = summary.progress,
+            animationSpec = spring(stiffness = Spring.StiffnessLow),
+        )
         Box(modifier = modifier) {
             Surface(
                 onClick = { showMenu = !showMenu },
@@ -1337,7 +1359,7 @@ fun ExpressiveDownloadIndicatorPill(
                 modifier =
                     Modifier
                         .width(300.dp)
-                        .heightIn(max = 320.dp)
+                        .heightIn(max = 440.dp)
                         .background(colorScheme.surfaceContainerHigh, RoundedCornerShape(16.dp))
                         .border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
                         .padding(12.dp),
@@ -1380,6 +1402,46 @@ fun ExpressiveDownloadIndicatorPill(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(stringResource(label), style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant)
                             Text(count.toString(), style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant)
+                        }
+                    }
+
+                    if (summary.active > 0) {
+                        Surface(
+                            onClick = {
+                                DownloadManager.stopActiveDownloads()
+                                showMenu = false
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = colorScheme.errorContainer.copy(alpha = 0.85f),
+                            modifier = Modifier.fillMaxWidth().height(34.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    MetrolistIcons.Default.Close,
+                                    contentDescription = null,
+                                    tint = colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    stringResource(Res.string.stop_downloading),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = colorScheme.onErrorContainer,
+                                )
+                            }
+                        }
+                    }
+
+                    if (summary.failed > 0) {
+                        TextButton(
+                            onClick = { DownloadManager.retryAllFailedDownloads() },
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Text(stringResource(Res.string.retry_all))
                         }
                     }
 
@@ -1463,37 +1525,6 @@ fun ExpressiveDownloadIndicatorPill(
                             }
                         }
                     }
-
-                    if (summary.active > 0) {
-                        Surface(
-                            onClick = {
-                                DownloadManager.stopActiveDownloads()
-                                showMenu = false
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            color = colorScheme.errorContainer.copy(alpha = 0.85f),
-                            modifier = Modifier.fillMaxWidth().height(34.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxSize(),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    MetrolistIcons.Default.Close,
-                                    contentDescription = null,
-                                    tint = colorScheme.onErrorContainer,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    stringResource(Res.string.stop_downloading),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = colorScheme.onErrorContainer,
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -1513,7 +1544,6 @@ private fun TopBarPlaybackProgress(color: Color) {
         drawRect(color.copy(alpha = 0.2f))
         drawRect(
             color,
-            topLeft = Offset(if (layoutDirection == LayoutDirection.Rtl) size.width * (1f - progress) else 0f, 0f),
             size = Size(size.width * progress, size.height),
         )
     }

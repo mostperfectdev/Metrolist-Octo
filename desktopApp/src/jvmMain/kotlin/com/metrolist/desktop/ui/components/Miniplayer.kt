@@ -72,7 +72,6 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -144,6 +143,7 @@ import com.metrolist.shared.ui.components.lyrics.rememberLyricsLineSyncState
 import com.metrolist.shared.ui.components.playbackMarquee
 import com.metrolist.shared.ui.components.sliders.MetroProgressTransitionState
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.theme.spatialMotion
 import com.metrolist.shared.ui.utils.ArtworkBlurStyle
 import com.metrolist.shared.ui.utils.DragScrollableColumn
 import com.metrolist.shared.utils.OsUtil
@@ -247,12 +247,9 @@ fun MiniplayerWindow() {
                 WindowVisibility(this@DesktopWindow, windowState) {
                     val composeFrameScope = asComposeFrameWindowScope()
                     if (OsUtil.isWindows && composeFrameScope != null) {
-                        val areWeInDarkMode = remember { mutableStateOf(false) }
                         composeFrameScope.WindowsMiniPlayerWindowFrame(
-                            onCloseRequest = { PlayerState.showMiniplayer = false },
                             content = {
                                 val colorScheme = MaterialTheme.colorScheme
-                                areWeInDarkMode.value = !MaterialTheme.colorScheme.background.isLight()
                                 composeFrameScope.WindowDraggableArea {
                                     if (isFocusMode) {
                                         FocusModeMiniplayer(colorScheme, isNightMode, transparentWindow)
@@ -262,7 +259,6 @@ fun MiniplayerWindow() {
                                 }
                             },
                             state = windowState,
-                            darkTheme = areWeInDarkMode.value,
                         )
                     } else {
                         val colorScheme = MaterialTheme.colorScheme
@@ -383,12 +379,13 @@ private fun StandardMiniplayer(
             val showLyrics = Settings.shared.showLyricsOnPlayer && (!OsUtil.isLinux || maxHeight >= 210.dp)
 
             if (!OsUtil.isLinux) {
-                if (Settings.shared.playerBackgroundStyle == PlayerBackgroundStyle.BLURRED_ARTWORK) {
+                if (Settings.shared.displayedPlayerBackgroundStyle == PlayerBackgroundStyle.BLURRED_ARTWORK) {
                     AsyncImage(
                         url = PlayerState.currentArtworkUrl ?: "",
                         artworkPreview = PlayerState.artworkPreview,
                         modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(if (OsUtil.isWindows) 6.dp else 16.dp)),
                         contentScale = ContentScale.Crop,
+                        maxDecodeWidth = 256,
                         blur =
                             ArtworkBlurStyle(
                                 radius = 60.dp,
@@ -701,12 +698,15 @@ private fun FocusModeMiniplayer(
             AsyncImage(
                 url = PlayerState.currentArtworkUrl ?: "",
                 artworkPreview = PlayerState.artworkPreview,
-                modifier =
-                    Modifier.fillMaxSize().then(
-                        if (!OsUtil.isLinux && showControls) Modifier.blur(16.dp) else Modifier,
-                    ),
+                modifier = Modifier.fillMaxSize(),
                 shape = RoundedCornerShape(0.dp),
                 contentScale = ContentScale.Crop,
+                blur =
+                    if (!OsUtil.isLinux && showControls && !Settings.shared.removesBlur) {
+                        ArtworkBlurStyle(radius = 16.dp, backgroundColor = Color.Black)
+                    } else {
+                        null
+                    },
             )
 
             if (showControls) {
@@ -805,7 +805,7 @@ private fun FocusModeMiniplayer(
 
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                                horizontalArrangement = Arrangement.Absolute.spacedBy(20.dp),
                             ) {
                                 IconButton(
                                     onClick = { PlayerState.skipPrevious() },
@@ -931,7 +931,7 @@ private fun PlaybackControls(colorScheme: ColorScheme) {
             } else {
                 1.3f
             },
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
+        animationSpec = spatialMotion(spring(dampingRatio = 0.6f, stiffness = 500f)),
     )
     val backButtonWeight by animateFloatAsState(
         targetValue =
@@ -942,7 +942,7 @@ private fun PlaybackControls(colorScheme: ColorScheme) {
             } else {
                 0.45f
             },
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
+        animationSpec = spatialMotion(spring(dampingRatio = 0.6f, stiffness = 500f)),
     )
     val nextButtonWeight by animateFloatAsState(
         targetValue =
@@ -953,11 +953,12 @@ private fun PlaybackControls(colorScheme: ColorScheme) {
             } else {
                 0.45f
             },
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
+        animationSpec = spatialMotion(spring(dampingRatio = 0.6f, stiffness = 500f)),
     )
 
     Row(
         modifier = Modifier.width(180.dp).height(40.dp),
+        horizontalArrangement = Arrangement.Absolute.Left,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FilledIconButton(

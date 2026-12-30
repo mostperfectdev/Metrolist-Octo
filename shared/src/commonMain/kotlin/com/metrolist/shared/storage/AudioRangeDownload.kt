@@ -28,7 +28,8 @@ internal suspend fun downloadAudioWithRanges(
     maxBytes: Long,
     write: (offset: Long, bytes: ByteArray, length: Int) -> Unit,
 ): Pair<String?, Long> {
-    require(resource.isDirectFile && isTrustedAudioDownloadUrl(resource.url)) { "Audio resource is not a trusted media file" }
+    require(resource.isDirectFile && isDownloadableAudioUrl(resource.url)) { "Audio resource is not a trusted media file" }
+    val offlineResource = resource.copy(headers = resource.offlineRequestHeaders)
     val chunkSize = resource.rangeChunkSizeBytes.coerceIn(1L, AUDIO_RANGE_BYTES)
     val writerMutex = Mutex()
 
@@ -36,7 +37,7 @@ internal suspend fun downloadAudioWithRanges(
         start: Long,
         totalBytes: Long?,
     ): AudioRangeResult =
-        fetchAudioRange(client, resource, start, totalBytes, maxBytes) { offset, bytes, length ->
+        fetchAudioRange(client, offlineResource, start, totalBytes, maxBytes) { offset, bytes, length ->
             writerMutex.withLock { write(offset, bytes, length) }
         }
 
@@ -76,7 +77,7 @@ internal suspend fun fetchAudioRange(
     onResponse: suspend (String?, Long?, Boolean) -> Unit = { _, _, _ -> },
     write: suspend (Long, ByteArray, Int) -> Unit,
 ): AudioRangeResult {
-    require(resource.isDirectFile && isTrustedAudioDownloadUrl(resource.url)) { "Audio resource is not a trusted media file" }
+    require(resource.isDirectFile && isDownloadableAudioUrl(resource.url)) { "Audio resource is not a trusted media file" }
     val chunkSize = resource.rangeChunkSizeBytes.coerceIn(1L, AUDIO_RANGE_BYTES)
     val end = start + minOf(chunkSize, (totalBytes ?: Long.MAX_VALUE) - start) - 1L
     var url = resource.url

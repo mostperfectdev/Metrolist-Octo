@@ -21,6 +21,13 @@ sealed class YTItem {
     open val isUnavailable: Boolean get() = false
 }
 
+/** The playlist a song was queued from. [id] is null for the built-in playlists and artist radios, which have only a name. */
+@Immutable
+data class QueuePlaylist(
+    val id: String?,
+    val title: String?,
+)
+
 @Immutable
 @Serializable
 data class SongItem(
@@ -67,7 +74,7 @@ data class SongItem(
     override val isUnavailable: Boolean = false,
     val downloadedAt: Long? = null,
     // Only the local queue snapshot persists playback origin. It stays out of shared song payloads.
-    @Transient val queuePlaylistId: String? = null,
+    @Transient val queuePlaylist: QueuePlaylist? = null,
 ) : YTItem()
 
 val SongItem.artworkExplicitness: Boolean?
@@ -500,7 +507,13 @@ data class SearchResultPage(
 data class SearchSuggestions(
     val queries: List<String>,
     val recommendedItems: List<YTItem>,
-)
+) {
+    /** YouTube returns the typed text as a suggestion, usually the first one. */
+    fun queriesOtherThan(typedText: String): List<String> {
+        val typedQuery = typedText.trim()
+        return queries.filterNot { it.trim().equals(typedQuery, ignoreCase = true) }
+    }
+}
 
 const val MUSIC_VIDEO_TYPE_OMV = "MUSIC_VIDEO_TYPE_OMV"
 const val MUSIC_VIDEO_TYPE_UNSPECIFIED_VIDEO = "MUSIC_VIDEO_TYPE_UNSPECIFIED_VIDEO"

@@ -73,6 +73,7 @@ import com.metrolist.shared.generated.resources.spotify_import_selected_count
 import com.metrolist.shared.generated.resources.spotify_playlist_count
 import com.metrolist.shared.generated.resources.spotify_playlist_track_count
 import com.metrolist.shared.generated.resources.spotify_preview_summary
+import com.metrolist.shared.playlistimport.ImportRunningNotice
 import com.metrolist.shared.playlistimport.PlaylistImportManager.Destination
 import com.metrolist.shared.spotifyimport.SpotifyImportManager
 import com.metrolist.shared.ui.components.ImportDestinationNote
@@ -282,6 +283,7 @@ internal fun SpotifyPlaylistPreviewDialog(
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        ImportRunningNotice()
                     }
                     HorizontalDivider()
                     Row(modifier = Modifier.fillMaxWidth().weight(1f)) {

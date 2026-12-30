@@ -20,13 +20,18 @@ import kotlinx.serialization.json.jsonPrimitive
 // fallbacks so a server that is a release or two behind still lists its players.
 
 /**
- * Whether every room of a discovered Sonos room or group is also a Music Assistant player in [players], so pickers list
- * it once, through Music Assistant.
+ * Whether a discovered device can also be played to through the Music Assistant players in [players], so pickers list it
+ * once: a Sonos group whose every room is a player, a Sendspin speaker, or the Music Assistant server itself. Players take
+ * over the queue, while the server's Sendspin input streams from this device and stops with the app.
  */
-fun CastDevice.isMusicAssistantRoom(players: List<MusicAssistantPlayer>): Boolean {
-    if (protocol != CastProtocol.SONOS) return false
+fun CastDevice.isOfferedByMusicAssistant(players: List<MusicAssistantPlayer>): Boolean {
     val rooms = players.mapTo(mutableSetOf()) { it.name.lowercase() }
-    return name.split(" + ").all { it.lowercase() in rooms }
+    return when (protocol) {
+        CastProtocol.SONOS -> name.split(" + ").all { it.lowercase() in rooms }
+        CastProtocol.SENDSPIN -> name.lowercase() in rooms
+        CastProtocol.SENDSPIN_SERVER -> players.isNotEmpty()
+        else -> false
+    }
 }
 
 /** A Music Assistant player that can play a queue: a speaker, a speaker group or a synced group led by one speaker. */

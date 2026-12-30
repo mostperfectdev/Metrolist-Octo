@@ -3,6 +3,10 @@ package com.metrolist.shared.db
 import androidx.room3.RoomRawQuery
 import com.metrolist.shared.api.YouTubeHistoryEntry
 import com.metrolist.shared.api.YouTubeRepository
+import com.metrolist.shared.api.YouTubeRepository.PlaybackTrackingSession
+import com.metrolist.shared.auth.isDelegationInstallationOf
+import com.metrolist.shared.auth.isVisitorPublicationOf
+import com.metrolist.shared.auth.requestDelegatedSessionResolution
 import com.metrolist.shared.db.daos.HistoryRow
 import com.metrolist.shared.db.entities.Event
 import com.metrolist.shared.db.entities.HistoryProvenance
@@ -12,13 +16,15 @@ import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.atStartOfDayIn
-import kotlinx.datetime.offsetAt
 import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
@@ -73,21 +79,18 @@ private fun Long.historyTimestamp() = Instant.fromEpochMilliseconds(this).toLoca
 
 /** The device's current UTC offset at [epochMs], stored with a local play so statistics keep its local hour and day. */
 fun localUtcOffsetMinutes(epochMs: Long): Int =
-    TimeZone
-        .currentSystemDefault()
+    TimeZoneContext.System
+        .currentTimeZone()
         .offsetAt(Instant.fromEpochMilliseconds(epochMs))
         .totalSeconds / 60
 
 private val historySyncMutex = Mutex()
 private var lastHistorySyncMs = 0L
-private var lastHistorySyncSession: YouTubeRepository.PlaybackTrackingSession? = null
+private var lastHistorySyncSession: PlaybackTrackingSession? = null
 private var lastHistorySyncDatabase: MusicDatabase? = null
 
-private fun Long.historyDay(): LocalDate = Instant.fromEpochMilliseconds(this).toLocalDateTime(TimeZone.currentSystemDefault()).date
-
-const val HISTORY_SNAPSHOT_ARTIST_MATCH_SQL =
-    "((blocked_snapshot.artistNamesJson IS NOT NULL AND instr(lower(blocked_snapshot.artistNamesJson), lower(?)) > 0) " +
-        "OR (blocked_snapshot.artistNamesJson IS NULL AND lower(trim(blocked_snapshot.artists)) = lower(trim(?))))"
+private fun Long.historyDay(): LocalDate =
+    Instant.fromEpochMilliseconds(this).toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date
 
 data class HistorySyncRow(
     val id: Long,
@@ -222,8 +225,8 @@ internal suspend fun MusicDatabase.historySyncIndex(
                 read(
                     "e.source = 'YOUTUBE' AND e.timestamp >= ? AND e.timestamp < ? AND e.songId IN (${ids.joinToString { "?" }})",
                     listOf(
-                        day.atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds(),
-                        day.plus(DatePeriod(days = 1)).atStartOfDayIn(TimeZone.currentSystemDefault()).toEpochMilliseconds(),
+                        day.atStartOfDayIn(TimeZoneContext.System.currentTimeZone()).toEpochMilliseconds(),
+                        day.plus(DatePeriod(days = 1)).atStartOfDayIn(TimeZoneContext.System.currentTimeZone()).toEpochMilliseconds(),
                     ) + ids,
                 )
             }
@@ -262,19 +265,40 @@ internal suspend fun MusicDatabase.syncYouTubeHistory(
     parseDate: (String, Long, String) -> RemoteHistoryDate? = ::parseYouTubeHistoryDate,
 ): Boolean = refreshYouTubeHistory(repository, parseDate) == HistorySyncOutcome.UPDATED
 
+private suspend inline fun YouTubeRepository.withHistorySession(
+    block: (PlaybackTrackingSession) -> HistorySyncOutcome,
+): HistorySyncOutcome =
+    historySyncMutex.withLock {
+        val session = playbackTrackingSession()
+        try {
+            block(session)
+        } catch (error: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            val current = playbackTrackingSession()
+            if (!current.snapshot.isDelegationInstallationOf(session.snapshot) &&
+                !current.snapshot.isVisitorPublicationOf(session.snapshot)
+            ) {
+                throw error
+            }
+            block(current)
+        }
+    }
+
 private suspend fun MusicDatabase.refreshYouTubeHistory(
     repository: YouTubeRepository,
     parseDate: (String, Long, String) -> RemoteHistoryDate?,
 ): HistorySyncOutcome =
-    historySyncMutex.withLock {
-        if (!repository.isHistorySyncEnabled()) return@withLock HistorySyncOutcome.SKIPPED
-        val session = repository.playbackTrackingSession()
-        val accountKey = repository.playbackReportingAccountKey(session) ?: return@withLock HistorySyncOutcome.SKIPPED
+    repository.withHistorySession { session ->
+        if (!repository.isHistorySyncEnabled()) return@withHistorySession HistorySyncOutcome.SKIPPED
+        if (session.snapshot.delegatedSessionId == null && repository === GlobalYouTubeRepository.instance) {
+            requestDelegatedSessionResolution()
+        }
+        val accountKey = repository.playbackReportingAccountKey(session) ?: return@withHistorySession HistorySyncOutcome.SKIPPED
         val now = Clock.System.now().toEpochMilliseconds()
         if (lastHistorySyncDatabase === this && lastHistorySyncSession?.snapshot == session.snapshot &&
             now - lastHistorySyncMs < 5 * 60_000L
         ) {
-            return@withLock HistorySyncOutcome.SKIPPED
+            return@withHistorySession HistorySyncOutcome.SKIPPED
         }
 
         fun requireCurrentAccount() {
@@ -285,7 +309,7 @@ private suspend fun MusicDatabase.refreshYouTubeHistory(
         val result = repository.getHistoryResult()
         requireCurrentAccount()
         // Unseen occurrences on a failed continuation can still own the tokens or bucket matches.
-        if (!result.complete) return@withLock HistorySyncOutcome.FAILED
+        if (!result.complete) return@withHistorySession HistorySyncOutcome.FAILED
         val dates = mutableMapOf<String, RemoteHistoryDate?>()
         val entries =
             result.entries.map { entry ->
@@ -477,7 +501,7 @@ suspend fun MusicDatabase.recordHistoryPlay(
                     remoteAccountKey = remoteAccountKey,
                     remoteOrder = remoteOrder,
                     utcOffsetMinutes = utcOffsetMinutes,
-                    playlistId = song.queuePlaylistId.takeIf { source == "LOCAL" },
+                    playlistId = song.queuePlaylist?.id.takeIf { source == "LOCAL" },
                 ),
             )
         if (id > 0) {

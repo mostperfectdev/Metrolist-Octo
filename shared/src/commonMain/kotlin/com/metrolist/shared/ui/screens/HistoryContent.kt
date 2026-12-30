@@ -55,7 +55,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.metrolist.shared.generated.resources.Res
@@ -104,6 +103,7 @@ import com.metrolist.shared.model.SortDirection
 import com.metrolist.shared.model.groupHistory
 import com.metrolist.shared.model.historyEntryTimeText
 import com.metrolist.shared.model.toggleDisplayedHistorySelection
+import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.AlertDialog
 import com.metrolist.shared.ui.components.CollapsingTopAppBar
 import com.metrolist.shared.ui.components.ContainedLoadingIndicator
@@ -111,6 +111,7 @@ import com.metrolist.shared.ui.components.HistoryEntryGroupPosition
 import com.metrolist.shared.ui.components.HistoryEntryRow
 import com.metrolist.shared.ui.components.HistoryFilterBar
 import com.metrolist.shared.ui.components.HistoryFilterBarText
+import com.metrolist.shared.ui.components.LazyListScrollbar
 import com.metrolist.shared.ui.components.LocalVisualWorkActive
 import com.metrolist.shared.ui.components.PopupContent
 import com.metrolist.shared.ui.components.PopupVisibility
@@ -127,12 +128,13 @@ import com.metrolist.shared.ui.theme.MdSpacing
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.ui.utils.DragScrollableColumn
 import com.metrolist.shared.ui.utils.desktopArrowScroll
+import com.metrolist.shared.utils.isDesktop
 import com.metrolist.shared.utils.isPullToRefreshSupported
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -166,7 +168,6 @@ fun HistoryContent(
     onNavigateBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    selectionBottomPadding: Dp = contentPadding.calculateBottomPadding(),
     canRefresh: Boolean = true,
     onSongMenu: ((HistoryEntryUi) -> Unit)? = null,
     showInlineEntryMenu: Boolean = true,
@@ -214,7 +215,7 @@ fun HistoryContent(
             HistoryDateBucket.THIS_WEEK to stringResource(Res.string.this_week),
             HistoryDateBucket.LAST_WEEK to stringResource(Res.string.last_week),
         )
-    val timeZone = TimeZone.currentSystemDefault()
+    val timeZone = TimeZoneContext.System.currentTimeZone()
     val day = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(timeZone).date
     val grouped =
         remember(displayedEntries, sortMode, day, timeZone, bucketLabels, formatMonth, LocalLocale.current) {
@@ -314,6 +315,7 @@ fun HistoryContent(
                         val listState = rememberLazyListState()
                         val listModifier = if (isWide) Modifier.widthIn(max = 840.dp) else Modifier.fillMaxWidth()
                         DragScrollableColumn(
+                            desktopScrollbar = true,
                             state = listState,
                             modifier = listModifier.desktopArrowScroll(listState),
                             contentPadding =
@@ -363,7 +365,7 @@ fun HistoryContent(
                             }
                             grouped.forEach { (header, sectionEntries) ->
                                 if (header.isNotEmpty()) {
-                                    item(key = "header_$header") {
+                                    item(key = "header_$header", contentType = "header") {
                                         Text(
                                             header,
                                             style = MaterialTheme.typography.labelLarge,
@@ -373,7 +375,11 @@ fun HistoryContent(
                                         )
                                     }
                                 }
-                                itemsIndexed(sectionEntries, key = { _, entry -> entry.id }) { index, entry ->
+                                itemsIndexed(
+                                    sectionEntries,
+                                    key = { _, entry -> entry.id },
+                                    contentType = { _, _ -> "history_entry" },
+                                ) { index, entry ->
                                     val groupPosition =
                                         when {
                                             sectionEntries.size == 1 -> HistoryEntryGroupPosition.SINGLE
@@ -414,7 +420,7 @@ fun HistoryContent(
                                 }
                             }
                             if (onLoadMore != null) {
-                                item(key = "history_load_more") {
+                                item(key = "history_load_more", contentType = "load_more") {
                                     LaunchedEffect(displayedEntries.size) { onLoadMore() }
                                     Box(Modifier.fillMaxWidth().padding(MdSpacing.sm), contentAlignment = Alignment.Center) {
                                         ContainedLoadingIndicator()
@@ -422,12 +428,24 @@ fun HistoryContent(
                                 }
                             }
                         }
+                        if (!isDesktop && !LocalIsTv.current) {
+                            Box(listModifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                                LazyListScrollbar(
+                                    state = listState,
+                                    modifier =
+                                        Modifier.padding(
+                                            top = MdSpacing.xs,
+                                            bottom = contentPadding.calculateBottomPadding(),
+                                        ),
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
 
-        if (isPullToRefreshSupported && canRefresh) {
+        if (isPullToRefreshSupported && canRefresh && !LocalIsTv.current) {
             var userRefreshing by remember { mutableStateOf(false) }
             val isLoadingNow by rememberUpdatedState(isLoading)
             LaunchedEffect(userRefreshing) {

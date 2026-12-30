@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -77,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.metrolist.shared.constants.AlbumFilter
+import com.metrolist.shared.constants.ArtistFilter
 import com.metrolist.shared.constants.GridRowSpacing
 import com.metrolist.shared.constants.GridScreenPadding
 import com.metrolist.shared.constants.GridTileSpacing
@@ -87,9 +89,11 @@ import com.metrolist.shared.generated.resources.display_density
 import com.metrolist.shared.generated.resources.filter_downloaded
 import com.metrolist.shared.generated.resources.filter_library
 import com.metrolist.shared.generated.resources.library_albums_liked_empty
+import com.metrolist.shared.generated.resources.library_artists_subscribed_empty
 import com.metrolist.shared.generated.resources.library_load_failed
 import com.metrolist.shared.generated.resources.liked
 import com.metrolist.shared.generated.resources.song_count
+import com.metrolist.shared.generated.resources.subscribed
 import com.metrolist.shared.generated.resources.try_again
 import com.metrolist.shared.generated.resources.you
 import com.metrolist.shared.model.AlbumItem
@@ -155,6 +159,7 @@ import com.metrolist.shared.ui.navigation.blockInput
 import com.metrolist.shared.ui.navigation.widthBreakpoint
 import com.metrolist.shared.ui.player.staticConnectedLeadingButtonShapes
 import com.metrolist.shared.ui.player.staticConnectedTrailingButtonShapes
+import com.metrolist.shared.ui.theme.slideMotion
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.ui.utils.DragScrollableGrid
 import com.metrolist.shared.ui.utils.desktopArrowScroll
@@ -164,6 +169,7 @@ import com.metrolist.shared.utils.normalizeForSearch
 import com.metrolist.shared.viewmodels.LibraryPresentation
 import com.metrolist.shared.viewmodels.LibraryPresentationInput
 import kotlinx.coroutines.flow.distinctUntilChanged
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.DragGestureDetector
@@ -282,9 +288,9 @@ fun LibraryContent(
     contentSearchHasMore: Boolean = false,
     onLoadMoreContentMatches: () -> Unit = {},
     onSearchDescendingChange: (Boolean) -> Unit = {},
-    onPlayAlbum: ((AlbumItem) -> Unit)? = null,
     presentation: LibraryPresentation = remember { LibraryPresentation() },
     albumItems: List<AlbumItem>? = null,
+    artistItems: List<ArtistItem>? = null,
     downloadedItems: List<SongItem> = emptyList(),
     downloadedAlbums: List<AlbumItem> = emptyList(),
     downloadedCollectionSongIds: Map<String, List<String>> = emptyMap(),
@@ -303,11 +309,14 @@ fun LibraryContent(
     val contentFilterVersion by BlockedContent.version.collectAsStateWithLifecycle()
     val effectiveFilter = selectedFilter.takeUnless { it == LibraryFilter.PODCASTS && Settings.shared.hidePodcasts }
     val effectiveSortType = sortType.takeIf { it.isAvailableFor(effectiveFilter) } ?: LibrarySortType.RECENTLY_ADDED
-    val likedSongs by SongLikeState.likedSongsFlow.collectAsStateWithLifecycle()
     val storedContentItems =
         when (effectiveFilter) {
             LibraryFilter.ALBUMS -> {
                 albumItems ?: items
+            }
+
+            LibraryFilter.ARTISTS -> {
+                artistItems ?: items
             }
 
             LibraryFilter.DOWNLOADED -> {
@@ -321,6 +330,7 @@ fun LibraryContent(
             }
 
             LibraryFilter.LIKED -> {
+                val likedSongs by SongLikeState.likedSongsFlow.collectAsStateWithLifecycle()
                 remember(items, likedSongs, downloadedItems) {
                     val storedSongs = (items.filterIsInstance<SongItem>() + downloadedItems).associateBy(SongItem::id)
                     likedSongs.map { storedSongs[it.id] ?: it }
@@ -346,6 +356,7 @@ fun LibraryContent(
         }
     val searchMatches = contentMatchedSongs.takeIf { effectiveFilter == null || effectiveFilter == LibraryFilter.TRACKS }.orEmpty()
     val showsLikedAlbums = effectiveFilter == LibraryFilter.ALBUMS && Settings.shared.albumFilter == AlbumFilter.LIKED
+    val showsSubscribedArtists = effectiveFilter == LibraryFilter.ARTISTS && Settings.shared.artistFilter == ArtistFilter.LIKED
     val orderableItems =
         remember(items, contentItems, effectiveSortType) {
             if (effectiveSortType == LibrarySortType.MANUAL) {
@@ -371,7 +382,9 @@ fun LibraryContent(
     }
     val reorderEnabled = effectiveSortType == LibrarySortType.MANUAL && searchQuery.isBlank()
     val artistAliases =
-        if (effectiveSortType == LibrarySortType.NAME && (effectiveFilter == null || effectiveFilter == LibraryFilter.ARTISTS)) {
+        if ((effectiveSortType == LibrarySortType.NAME || searchQuery.isNotBlank()) &&
+            (effectiveFilter == null || effectiveFilter == LibraryFilter.ARTISTS)
+        ) {
             ArtistNameAliases.aliases
         } else {
             emptyMap()
@@ -530,17 +543,22 @@ fun LibraryContent(
         val retainedScrollState = scrollState
         val motionScheme = MaterialTheme.motionScheme
         val artworkBounds = remember(motionScheme) { BoundsTransform { _, _ -> motionScheme.defaultSpatialSpec<Rect>() } }
+        val layoutTransition = updateTransition(currentLayout, label = "libraryLayout")
+        val isLayoutTransitioning = layoutTransition.currentState != layoutTransition.targetState
         // The pinch sits outside the transition so a gesture survives the grid it started on being replaced.
         SharedTransitionLayout(Modifier.fillMaxSize().libraryGridPinch(isGridView && !useDesktopUi, useGridItemSize)) {
-            AnimatedContent(
-                targetState = currentLayout,
+            layoutTransition.AnimatedContent(
                 transitionSpec = { fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.fastEffectsSpec()) },
-                label = "libraryLayout",
             ) { layout ->
                 val isGridView = layout.isGrid
                 // Covers move to their new cell on the spatial spring while the rest of each item crossfades.
+                // Skip shared-element registration during normal scrolling so LazyVerticalGrid avoids per-item lookahead overhead.
                 val sharedArtwork: @Composable (String) -> Modifier = { key ->
-                    Modifier.sharedElement(rememberSharedContentState(key), this@AnimatedContent, boundsTransform = artworkBounds)
+                    if (isLayoutTransitioning) {
+                        Modifier.sharedElement(rememberSharedContentState(key), this@AnimatedContent, boundsTransform = artworkBounds)
+                    } else {
+                        Modifier
+                    }
                 }
                 val scrollState =
                     if (layout == currentLayout) {
@@ -571,6 +589,7 @@ fun LibraryContent(
                     val reorderScrollConnection =
                         remember(reorderState) { LibraryReorderScrollConnection { reorderState.isAnyItemDragging } }
                     DragScrollableGrid(
+                        desktopScrollbar = true,
                         columns = layout.columns,
                         state = scrollState,
                         modifier =
@@ -647,7 +666,7 @@ fun LibraryContent(
                             span = { GridItemSpan(if (isGridView) 1 else maxLineSpan) },
                         ) { index ->
                             val playlist = searchedAutoPlaylists[index]
-                            Box(Modifier.animateItem()) {
+                            Box(Modifier.animateItem(placementSpec = slideMotion())) {
                                 itemContainer(
                                     HiddenLibraryItem(
                                         HiddenLibraryItemType.AUTO,
@@ -683,6 +702,10 @@ fun LibraryContent(
 
                                                 showsLikedAlbums -> {
                                                     stringResource(Res.string.library_albums_liked_empty)
+                                                }
+
+                                                showsSubscribedArtists -> {
+                                                    stringResource(Res.string.library_artists_subscribed_empty)
                                                 }
 
                                                 else -> {
@@ -733,10 +756,6 @@ fun LibraryContent(
                                             artworkModifier = sharedArtwork(item.libraryReorderKey),
                                             isCurrent = item is SongItem && playback.isCurrent,
                                             isPlaying = playback.isPlaying,
-                                            onAlbumPlay =
-                                                (item as? AlbumItem)?.let { album ->
-                                                    onPlayAlbum?.let { play -> { play(album) } }
-                                                },
                                             reorderHandle =
                                                 if (reorderEnabled && searchedItems.size > 1) {
                                                     { modifier ->
@@ -817,8 +836,8 @@ private fun LibraryHeader(
     val sorting = Settings.shared.librarySorting(sortingFilter)
     val filterOptions =
         when {
-            selectedFilter == LibraryFilter.ALBUMS -> {
-                listOf(LibraryFilter.ALBUMS)
+            selectedFilter == LibraryFilter.ALBUMS || selectedFilter == LibraryFilter.ARTISTS -> {
+                listOf(selectedFilter)
             }
 
             selectedFilter == LibraryFilter.PODCASTS && !Settings.shared.hidePodcasts -> {
@@ -850,22 +869,27 @@ private fun LibraryHeader(
             trailingContent = {
                 if (selectedFilter == LibraryFilter.ALBUMS) {
                     AlbumFilter.entries.forEach { filter ->
-                        ExpressiveFilterChip(
+                        LibrarySourceChip(
+                            label =
+                                when (filter) {
+                                    AlbumFilter.LIKED -> Res.string.liked
+                                    AlbumFilter.LIBRARY -> Res.string.filter_library
+                                },
                             selected = Settings.shared.albumFilter == filter,
                             onClick = { Settings.shared.albumFilter = filter },
-                            label = {
-                                Text(
-                                    text =
-                                        stringResource(
-                                            when (filter) {
-                                                AlbumFilter.LIKED -> Res.string.liked
-                                                AlbumFilter.LIBRARY -> Res.string.filter_library
-                                            },
-                                        ),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1,
-                                )
-                            },
+                        )
+                    }
+                }
+                if (selectedFilter == LibraryFilter.ARTISTS) {
+                    ArtistFilter.entries.forEach { filter ->
+                        LibrarySourceChip(
+                            label =
+                                when (filter) {
+                                    ArtistFilter.LIKED -> Res.string.subscribed
+                                    ArtistFilter.LIBRARY -> Res.string.filter_library
+                                },
+                            selected = Settings.shared.artistFilter == filter,
+                            onClick = { Settings.shared.artistFilter = filter },
                         )
                     }
                 }
@@ -981,6 +1005,19 @@ private fun LibraryHeader(
     }
 }
 
+@Composable
+private fun LibrarySourceChip(
+    label: StringResource,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    ExpressiveFilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(stringResource(label), style = MaterialTheme.typography.labelLarge, maxLines = 1) },
+    )
+}
+
 private fun LibrarySortType.isAvailableFor(filter: LibraryFilter?): Boolean =
     when (this) {
         LibrarySortType.DOWNLOADED -> {
@@ -1083,7 +1120,6 @@ private fun LibraryItem(
     isGridView: Boolean,
     artworkModifier: Modifier,
     reorderHandle: (@Composable (Modifier) -> Unit)? = null,
-    onAlbumPlay: (() -> Unit)? = null,
     isCurrent: Boolean,
     isPlaying: Boolean,
 ) {
@@ -1387,7 +1423,7 @@ internal fun prepareLibraryItems(
         if (query.isBlank()) {
             visibleItems
         } else {
-            visibleItems.filterForLibrarySearch(query) + contentMatchedSongs.filterForLibrary(filter, hiddenItemKeys)
+            visibleItems.filterForLibrarySearch(query, artistAliases) + contentMatchedSongs.filterForLibrary(filter, hiddenItemKeys)
         }
     val groupedMatches =
         if (filter == LibraryFilter.DOWNLOADED) {

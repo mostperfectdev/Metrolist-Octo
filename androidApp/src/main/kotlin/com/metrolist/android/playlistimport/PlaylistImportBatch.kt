@@ -17,10 +17,7 @@ internal fun preparePlaylistBatch(
     playlists.map { playlist ->
         ImportedPlaylistData(
             title = playlist.name,
-            tracks =
-                playlist.tracks.map {
-                    PlaylistImportManager.CsvTrack(it.title, it.artist, null, album = it.album, durationSeconds = it.durationSeconds)
-                },
+            tracks = playlist.tracks.map(SpotifyImportManager.ImportTrack::toCsvTrack),
             source = source,
             provider = provider,
             coverUrl = playlist.image,
@@ -54,16 +51,30 @@ internal suspend fun executePlaylistBatch(
     val completed = mutableListOf<ImportProgressState.Completed>()
     val failures = mutableListOf<Pair<String, Throwable>>()
     var importedTracks = 0
+    var processed = 0
+    val total = playlists.sumOf { it.tracks.size }
     for (playlist in playlists) {
+        var checked = 0
         try {
             currentCoroutineContext().ensureActive()
             val result =
                 importPlaylist(playlist) { state ->
                     // Keep the service request running until every playlist has been attempted.
-                    if (state !is ImportProgressState.Completed && state !is ImportProgressState.Failed &&
-                        state !is ImportProgressState.Cancelled
-                    ) {
-                        onStateUpdate(state)
+                    when (state) {
+                        is ImportProgressState.Importing -> {
+                            checked = state.checked
+                            onStateUpdate(
+                                state.copy(checked = processed + state.checked, total = total, saved = importedTracks + state.saved),
+                            )
+                        }
+
+                        is ImportProgressState.Completed, is ImportProgressState.Failed, is ImportProgressState.Cancelled -> {
+                            Unit
+                        }
+
+                        else -> {
+                            onStateUpdate(state)
+                        }
                     }
                 }.getOrThrow()
             completed += result
@@ -76,6 +87,7 @@ internal suspend fun executePlaylistBatch(
             importedTracks += (error as? PlaylistImportManager.IncompleteImportException)?.importedSongCount ?: 0
             failures += playlist.title to error
         }
+        processed += checked
     }
     return PlaylistImportBatchResult(completed, failures, importedTracks)
 }

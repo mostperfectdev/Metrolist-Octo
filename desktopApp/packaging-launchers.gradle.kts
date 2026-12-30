@@ -6,6 +6,8 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 val appVersion = providers.gradleProperty("appVersion").get()
+val linuxAppId = extra["linuxAppId"] as String
+val linuxAppName = if (linuxAppId.endsWith(".nightly")) "Metrolist (nightly)" else "Metrolist"
 
 // Metrolist Manager installs a portable ZIP only when this matches its own architecture.
 val windowsManifestArchitecture =
@@ -49,16 +51,16 @@ tasks.register("createAppImageLocal") {
 
         // Compose desktop files can omit the AudioVideo category.
         // AppStream validation requires the desktop file and metainfo to be named after the component ID.
-        val desktopFile = file("${appDir.absolutePath}/usr/share/applications/com.metrolist.desktop.desktop")
+        val desktopFile = file("${appDir.absolutePath}/usr/share/applications/$linuxAppId.desktop")
         desktopFile.parentFile.mkdirs()
         desktopFile.writeText(
             """
 [Desktop Entry]
 Type=Application
-Name=Metrolist
+Name=$linuxAppName
 Exec=Metrolist %u
 Icon=Metrolist
-StartupWMClass=Metrolist
+StartupWMClass=$linuxAppId
 Comment=Metrolist music client
 Categories=AudioVideo;Player;
 Terminal=false
@@ -66,15 +68,17 @@ MimeType=x-scheme-handler/metrolist;x-scheme-handler/metrolist-auth;
             """.trimIndent(),
         )
         Files.createSymbolicLink(
-            file("${appDir.absolutePath}/com.metrolist.desktop.desktop").toPath(),
-            File("usr/share/applications/com.metrolist.desktop.desktop").toPath(),
+            file("${appDir.absolutePath}/$linuxAppId.desktop").toPath(),
+            File("usr/share/applications/$linuxAppId.desktop").toPath(),
         )
-        val metainfoFile = file("${appDir.absolutePath}/usr/share/metainfo/com.metrolist.desktop.metainfo.xml")
+        val metainfoFile = file("${appDir.absolutePath}/usr/share/metainfo/$linuxAppId.metainfo.xml")
         metainfoFile.parentFile.mkdirs()
         metainfoFile.writeText(
             rootProject
                 .file("flatpak/com.metrolist.desktop.metainfo.xml")
                 .readText()
+                .replace("com.metrolist.desktop", linuxAppId)
+                .replace("<name>Metrolist</name>", "<name>$linuxAppName</name>")
                 .replace("@VERSION@", appVersion)
                 .replace("@DATE@", LocalDate.now(ZoneOffset.UTC).toString()),
         )
@@ -358,6 +362,28 @@ if [ "$has_wayland" = "1" ] && [ "${METROLIST_USE_WAYLAND:-}" != "0" ] &&
         exec "$DIR/Metrolist.bin" "$@"
     fi
     exit "$status"
+fi
+# Without X11 nothing can replace Wayland, so a helper shows a message if the app dies while opening its window.
+# The app keeps this process ID, because Flatpak permissions name its tray item by PID.
+if [ "$has_wayland" = "1" ] && [ "${METROLIST_USE_WAYLAND:-}" != "0" ] && [ "${METROLIST_USE_WAKEFIELD:-}" != "0" ]; then
+    status_pipe="$(mktemp -u "${TMPDIR:-/tmp}/metrolist-window.XXXXXX")"
+    if mkfifo -m 600 "$status_pipe" 2>/dev/null; then
+        export METROLIST_WAYLAND_STATUS_PIPE="$status_pipe"
+        exec 9<>"$status_pipe"
+        (
+            exec 8<"$status_pipe" 9>&-
+            state=
+            while IFS= read -r line <&8; do
+                state="$line"
+                [ "$state" = opening ] || break
+            done
+            rm -f -- "$status_pipe"
+            [ "$state" = opening ] || exit 0
+            unset METROLIST_WAYLAND_STATUS_PIPE
+            export GDK_BACKEND=wayland
+            exec "$DIR/Metrolist.bin" --wayland-failed </dev/null 8<&-
+        ) &
+    fi
 fi
 exec "$DIR/Metrolist.bin" "$@"
                 """.trimIndent(),

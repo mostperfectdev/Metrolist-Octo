@@ -116,6 +116,10 @@ group = "com.metrolist"
 val appVersion = providers.gradleProperty("appVersion").get()
 version = appVersion
 
+// Nightly versions carry their commit as build metadata. scripts/desktop-native-image/package.py applies the same rule.
+val linuxAppId = if (Regex("""\+[0-9a-f]{7,}$""").containsMatchIn(appVersion)) "com.metrolist.desktop.nightly" else "com.metrolist.desktop"
+extra["linuxAppId"] = linuxAppId
+
 val desktopMemoryJvmArgs =
     listOf(
         "-XX:MaxDirectMemorySize=64m",
@@ -392,62 +396,45 @@ kotlin {
     }
 }
 
-val sidecarChecksumResourcesDir = layout.buildDirectory.dir("sidecar-checksum-resources")
+val loginHelperChecksumDir = layout.buildDirectory.dir("login-helper-checksum")
 val nativeResourcesDir = layout.buildDirectory.dir("native-resources")
 
 // buildSrc outputs are ephemeral on CI and invalidate the configuration cache.
-val generateSidecarChecksums =
-    tasks.register("generateSidecarChecksums") {
-        val sidecars =
-            listOf(
-                Triple("linux/bgutil-ytdlp-pot-provider-rs", "linux", "bgutil-ytdlp-pot-provider-rs.sha256"),
-                Triple("macos/bgutil-ytdlp-pot-provider-rs", "macos", "bgutil-ytdlp-pot-provider-rs.sha256"),
-                Triple("windows/bgutil-ytdlp-pot-provider-rs.exe", "windows", "bgutil-ytdlp-pot-provider-rs.exe.sha256"),
-                Triple("windows/metro-wv2-helper.exe", "windows", "metro-wv2-helper.exe.sha256"),
-            )
-        val resourcesDirectory = layout.projectDirectory.dir("src/desktopMain/resources")
-        inputs
-            .files(
-                project.fileTree(resourcesDirectory) {
-                    include(sidecars.map { (source, _, _) -> source })
-                },
-            ).withPropertyName("sidecarFiles")
-            .withPathSensitivity(PathSensitivity.RELATIVE)
-        outputs.dir(sidecarChecksumResourcesDir).withPropertyName("outputDirectory")
+val generateLoginHelperChecksum =
+    tasks.register("generateLoginHelperChecksum") {
+        // A file collection, because the helper is built separately and is absent outside Windows packaging.
+        val helper = files("src/desktopMain/resources/windows/metro-wv2-helper.exe")
+        inputs.files(helper).withPropertyName("loginHelper").withPathSensitivity(PathSensitivity.RELATIVE)
+        val outputDir = loginHelperChecksumDir
+        outputs.dir(outputDir).withPropertyName("outputDirectory")
 
-        val externalDir = resourcesDirectory.asFile
-        val outputDir = sidecarChecksumResourcesDir
         doLast {
             val output = outputDir.get().asFile
             output.deleteRecursively()
             output.mkdirs()
-            sidecars.forEach { (sourceName, platform, checksumName) ->
-                val source = File(externalDir, sourceName)
-                if (!source.isFile) return@forEach
-                val digest = MessageDigest.getInstance("SHA-256")
-                DigestInputStream(source.inputStream(), digest).use { it.transferTo(OutputStream.nullOutputStream()) }
-                val checksum = digest.digest().joinToString("") { "%02x".format(it) }
-                File(output, "$platform/$checksumName").also {
-                    it.parentFile.mkdirs()
-                    it.writeText(checksum)
-                }
+            val source = helper.singleFile.takeIf(File::isFile) ?: return@doLast
+            val digest = MessageDigest.getInstance("SHA-256")
+            DigestInputStream(source.inputStream(), digest).use { it.transferTo(OutputStream.nullOutputStream()) }
+            File(output, "windows/${source.name}.sha256").also {
+                it.parentFile.mkdirs()
+                it.writeText(digest.digest().joinToString("") { byte -> "%02x".format(byte) })
             }
         }
     }
 
 val syncExternalResources =
     tasks.register<Sync>("syncExternalResources") {
-        dependsOn(generateSidecarChecksums)
+        dependsOn(generateLoginHelperChecksum)
         into(nativeResourcesDir)
 
         from(project.file("src/desktopMain/resources")) {
-            include("windows/*.dll", "windows/*.exe", "linux/*.so", "linux/bgutil*", "macos/*.dylib", "macos/bgutil*")
+            include("windows/*.dll", "windows/metro-wv2-helper.exe", "linux/*.so", "macos/*.dylib")
         }
 
         if (platform == "win") {
             from(project.file("src/desktopMain/resources/logo.png")) { into("windows") }
         }
-        from(sidecarChecksumResourcesDir)
+        from(loginHelperChecksumDir)
     }
 
 val desktopJavaLauncher =
@@ -695,13 +682,14 @@ val generateSentryDebugMetaProperties =
 
 tasks.named<ProcessResources>("jvmProcessResources") {
     dependsOn(generateSentryDebugMetaProperties)
+    val appId = linuxAppId
+    inputs.property("linuxAppId", appId)
+    filesMatching("nucleus/nucleus-app.properties") { filter { it.replace("@LINUX_APP_ID@", appId) } }
     from(sentryDebugMetaProperties)
     from(layout.projectDirectory.dir("src/desktopMain/resources")) {
         include(
             buildList {
-                add("logo.svg")
                 add("logo.png")
-                add("logo_dark.png")
                 add("nucleus/nucleus-app.properties")
                 if (platform == "mac") add("logo.icns")
                 if (platform == "win") add("logo.ico")
@@ -930,6 +918,8 @@ compose.desktop {
                         <array>
                             <string>_fcast._tcp</string>
                             <string>_googlecast._tcp</string>
+                            <string>_sendspin._tcp</string>
+                            <string>_sendspin-server._tcp</string>
                         </array>
                         <key>CFBundleURLTypes</key>
                         <array>

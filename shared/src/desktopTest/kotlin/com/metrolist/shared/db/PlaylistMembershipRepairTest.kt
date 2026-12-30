@@ -1,12 +1,16 @@
 package com.metrolist.shared.db
 
 import com.metrolist.innertubex.InnerTube
+import com.metrolist.shared.api.PlaylistNotFoundException
 import com.metrolist.shared.api.YouTubeRepository
+import com.metrolist.shared.auth.YouTubeSyncState
 import com.metrolist.shared.db.entities.PlaylistEntity
 import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.playlist.LibraryDeletionTracker
+import com.metrolist.shared.playlist.appendPlaylistSongs
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.storage.DownloadedPlaylists
 import com.metrolist.shared.youtube.playback.PlaybackNetworkState
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import com.russhwolf.settings.MapSettings
@@ -22,6 +26,7 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDateTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -44,11 +49,14 @@ class PlaylistMembershipRepairTest {
     private lateinit var previousNetwork: PlaybackNetworkState
     private val requests = mutableListOf<String>()
     private var failContinuation = false
+    private var missingHeaders = emptySet<String>()
+    private var notFound = emptySet<String>()
     private var beforeResponse: suspend (String) -> Unit = {}
 
     @BeforeTest
     fun setUp() {
         Settings.replaceSharedForTest(Settings(MapSettings()))
+        YouTubeSyncState.clear()
         LibraryDeletionTracker.clear()
         previousNetwork = PlaybackNetworkStateStore.current
         PlaybackNetworkStateStore.publish(previousNetwork.copy(connected = true))
@@ -64,7 +72,9 @@ class PlaylistMembershipRepairTest {
                     requests += key
                     beforeResponse(key)
                     val body =
-                        if (continuation == null) {
+                        if (key in missingHeaders) {
+                            "{}"
+                        } else if (continuation == null) {
                             """{"header":{"musicDetailHeaderRenderer":{"title":{"simpleText":"Playlist"}}},"contents":{"sectionListRenderer":{"contents":[{"musicPlaylistShelfRenderer":{"contents":[${row(
                                 "first",
                             )}],"continuations":[{"nextContinuationData":{"continuation":"next"}}]}}]}}}"""
@@ -73,7 +83,11 @@ class PlaylistMembershipRepairTest {
                         }
                     respond(
                         body,
-                        if (continuation != null && failContinuation) HttpStatusCode.BadRequest else HttpStatusCode.OK,
+                        when {
+                            key in notFound -> HttpStatusCode.NotFound
+                            continuation != null && failContinuation -> HttpStatusCode.BadRequest
+                            else -> HttpStatusCode.OK
+                        },
                         headersOf(HttpHeaders.ContentType, "application/json"),
                     )
                 },
@@ -88,6 +102,7 @@ class PlaylistMembershipRepairTest {
         Files.deleteIfExists(path)
         LibraryDeletionTracker.clear()
         PlaybackNetworkStateStore.publish(previousNetwork)
+        YouTubeSyncState.clear()
         Settings.replaceSharedForTest(null)
     }
 

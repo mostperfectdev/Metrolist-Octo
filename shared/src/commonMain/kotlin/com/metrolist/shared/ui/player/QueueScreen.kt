@@ -8,7 +8,6 @@
 package com.metrolist.shared.ui.player
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -34,12 +33,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -78,15 +75,14 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -108,6 +104,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -169,6 +167,7 @@ import com.metrolist.shared.ui.components.ContainedLoadingIndicator
 import com.metrolist.shared.ui.components.LocalPlayerAppColorScheme
 import com.metrolist.shared.ui.components.PlayerMenuAction
 import com.metrolist.shared.ui.components.ReorderMenu
+import com.metrolist.shared.ui.components.SwipeActionBackground
 import com.metrolist.shared.ui.components.aiLabeledIds
 import com.metrolist.shared.ui.components.animateCurrentSongColors
 import com.metrolist.shared.ui.components.animatedCurrentSongArtworkShape
@@ -186,11 +185,16 @@ import com.metrolist.shared.ui.menu.cursorContextMenu
 import com.metrolist.shared.ui.menu.rememberCursorContextMenuState
 import com.metrolist.shared.ui.navigation.NavigationBackHandler
 import com.metrolist.shared.ui.navigation.navigationPopupSource
+import com.metrolist.shared.ui.theme.rememberMotionDurationScale
 import com.metrolist.shared.ui.theme.rememberReducedMotion
+import com.metrolist.shared.ui.theme.spatialMotion
 import com.metrolist.shared.ui.tv.TvReorderScrollTarget
 import com.metrolist.shared.ui.tv.tvFocusHighlight
+import com.metrolist.shared.ui.tv.tvRowActions
 import com.metrolist.shared.ui.utils.DragScrollableColumn
+import com.metrolist.shared.ui.utils.derivedInset
 import com.metrolist.shared.ui.utils.queueVerticalBlur
+import com.metrolist.shared.ui.utils.turn
 import com.metrolist.shared.utils.Logger
 import com.metrolist.shared.utils.formatQueueDuration
 import com.metrolist.shared.viewmodels.PlayerViewModel
@@ -368,8 +372,6 @@ internal fun reconcileReorderedTracks(
     return current.mapIndexed { index, track -> incomingByKey.getValue(track.uniqueKey).copy(queueIndex = index) }
 }
 
-private const val SCROLL_BARS_THRESHOLD = 2f
-
 data class PlaylistInfo(
     val name: String,
     val trackCount: Int,
@@ -392,6 +394,12 @@ data class QueueScreenState(
     val currentDuration: Long? = null,
 )
 
+/** A lower bound for the scrolled distance, because a lazy list does not measure the rows above the viewport. */
+private fun LazyListState.minDistanceFromTop(headingCount: Int): Int {
+    val smallestRow = layoutInfo.visibleItemsInfo.minOfOrNull { it.size } ?: return 0
+    return (firstVisibleItemIndex - headingCount).coerceAtLeast(0) * smallestRow + firstVisibleItemScrollOffset
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun QueueScreen(
@@ -407,6 +415,7 @@ fun QueueScreen(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     session: QueueSession? = null,
     isDesktopPanel: Boolean = false,
+    hideBarsOnScroll: Boolean = false,
     headerActions: @Composable RowScope.() -> Unit = {},
 ) {
     // Suggested tracks are a feed, so labeled songs leave them. Queued songs stay and show a badge.
@@ -455,14 +464,15 @@ fun QueueScreen(
     }
     val canControlPlayback = state.canControlPlayback && !isListenTogetherGuest
     val showReorderHandleSpace = !isTv && isUnlocked && canControlPlayback
-    val navigationBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val systemBars = playerSystemBars()
+    val navigationBarBottomPadding = derivedInset(systemBars) { systemBars.getBottom(this).toDp() }
     val allTracks = remember(state.tracks, state.suggestedTracks) { state.tracks + state.suggestedTracks }
     val queueSelectionActions =
         if (hasSelection) {
             listOfNotNull(
                 state.tracks
                     .firstOrNull { it.entryKey in state.selectedEntryKeys }
-                    ?.takeIf { canControlPlayback }
+                    ?.takeIf { canControlPlayback && state.selectedEntryKeys.size == 1 }
                     ?.let { track ->
                         PlayerMenuAction(MetrolistIcons.Rounded.PlayArrow, stringResource(Res.string.play)) {
                             onEvent(QueueEvent.PlayTrack(track.entryKey))
@@ -541,43 +551,40 @@ fun QueueScreen(
         }
     }
 
-    // Hide the header and the bottom toolbar while the user scrolls down the list, and bring them back on scroll up.
-    val chipShelfScrollState = rememberScrollState()
+    val barsHideOnScroll = hideBarsOnScroll && !isTv
+    val chipScrollState = rememberScrollState()
+    val barsScrollThresholdPx = with(LocalDensity.current) { 32.dp.toPx() }
+    var headerHeightPx by remember { mutableIntStateOf(0) }
     var scrolledDown by remember { mutableStateOf(false) }
-    var accumulatedScrollDelta by remember { mutableStateOf(0f) }
-    val onListScrollDelta: (Float) -> Unit =
-        remember {
-            { scrollDelta ->
-                if (scrollDelta != 0f) {
-                    if ((accumulatedScrollDelta > 0f && scrollDelta < 0f) ||
-                        (accumulatedScrollDelta < 0f && scrollDelta > 0f)
-                    ) {
-                        accumulatedScrollDelta = 0f
-                    }
-                    accumulatedScrollDelta += scrollDelta
-                    if (accumulatedScrollDelta > SCROLL_BARS_THRESHOLD) {
-                        scrolledDown = true
-                        accumulatedScrollDelta = 0f
-                    } else if (accumulatedScrollDelta < -SCROLL_BARS_THRESHOLD) {
-                        scrolledDown = false
-                        accumulatedScrollDelta = 0f
-                    }
-                }
-            }
-        }
     val isAtListTop by remember(lazyListState) {
         derivedStateOf { !lazyListState.canScrollBackward }
     }
-    val barsVisible = !scrolledDown || isAtListTop || hasSelection || state.toolbarExpanded || isTv
+    // Flings and shrinking queues reach the top without a drag that would clear this.
+    LaunchedEffect(isAtListTop, scrolledDown) {
+        if (isAtListTop) scrolledDown = false
+    }
+    val barsVisible = !barsHideOnScroll || !scrolledDown || hasSelection
     val barsScrollConnection =
-        remember {
+        remember(lazyListState, barsScrollThresholdPx, queueHeadingCount) {
             object : NestedScrollConnection {
+                private var accumulatedDelta = 0f
+
                 override fun onPreScroll(
                     available: Offset,
                     source: NestedScrollSource,
                 ): Offset {
-                    if (source == NestedScrollSource.UserInput) {
-                        onListScrollDelta(-available.y)
+                    if (source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
+                    val delta = -available.y
+                    if (accumulatedDelta * delta < 0f) accumulatedDelta = 0f
+                    accumulatedDelta += delta
+                    if (accumulatedDelta < -barsScrollThresholdPx) {
+                        scrolledDown = false
+                    } else if (
+                        accumulatedDelta > barsScrollThresholdPx &&
+                        // The list grows by the header height, so a shorter distance could snap it to the top and bring the bars back.
+                        lazyListState.minDistanceFromTop(queueHeadingCount) > headerHeightPx
+                    ) {
+                        scrolledDown = true
                     }
                     return Offset.Zero
                 }
@@ -606,10 +613,10 @@ fun QueueScreen(
             ) {
                 AnimatedVisibility(
                     visible = barsVisible,
-                    enter = expandVertically(tween(220)) + fadeIn(tween(220)),
-                    exit = shrinkVertically(tween(220)) + fadeOut(tween(160)),
+                    enter = expandVertically(spatialMotion(tween(220))) + fadeIn(tween(220)),
+                    exit = shrinkVertically(spatialMotion(tween(220))) + fadeOut(tween(160)),
                 ) {
-                    Column {
+                    Column(Modifier.onSizeChanged { headerHeightPx = it.height }) {
                         Spacer(modifier = Modifier.height(4.dp))
 
                         PlaylistHeader(
@@ -661,35 +668,25 @@ fun QueueScreen(
                             )
                         }
 
-                        if (state.chips.isNotEmpty()) {
+                        if (state.chips.isOctoDiscovery()) {
+                            OctoRadioDiscoverySlider(
+                                chips = state.chips,
+                                onSelectChip = { onEvent(QueueEvent.SelectChip(it)) },
+                            )
+                        } else if (state.chips.isNotEmpty()) {
                             ChipShelf(
                                 options = state.chips,
                                 selectedOption = state.chips.firstOrNull(RadioQueueChip::isSelected),
                                 onSelectionChange = { chip -> chip?.let { onEvent(QueueEvent.SelectChip(it.id)) } },
                                 label = { chip -> chip.title },
                                 selectionRequired = true,
-                                scrollState = chipShelfScrollState,
+                                scrollState = chipScrollState,
                             )
                         }
+
+                        Spacer(modifier = Modifier.height(queueItemGap))
                     }
                 }
-
-                if (state.chips.isOctoDiscovery()) {
-                    OctoRadioDiscoverySlider(
-                        chips = state.chips,
-                        onSelectChip = { onEvent(QueueEvent.SelectChip(it)) },
-                    )
-                } else if (state.chips.isNotEmpty()) {
-                    ChipShelf(
-                        options = state.chips,
-                        selectedOption = state.chips.firstOrNull(RadioQueueChip::isSelected),
-                        onSelectionChange = { chip -> chip?.let { onEvent(QueueEvent.SelectChip(it.id)) } },
-                        label = { chip -> chip.title },
-                        selectionRequired = true,
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(if (barsVisible) queueItemGap else 4.dp))
 
                 val reorderableState =
                     rememberReorderableLazyListState(lazyListState) { from, to ->
@@ -734,20 +731,25 @@ fun QueueScreen(
                             .clip(queueItemShape),
                 ) {
                     val baseListModifier =
-                        if (nestedScrollConnection != null) {
-                            Modifier.fillMaxSize().nestedScroll(barsScrollConnection).nestedScroll(nestedScrollConnection)
-                        } else {
+                        // Scrolling to a focused row reaches the sheet as a drag, so on TV moving down could close the queue.
+                        if (nestedScrollConnection != null && !isTv) {
+                            Modifier
+                                .fillMaxSize()
+                                .then(if (barsHideOnScroll) Modifier.nestedScroll(barsScrollConnection) else Modifier)
+                                .nestedScroll(nestedScrollConnection)
+                        } else if (barsHideOnScroll) {
                             Modifier.fillMaxSize().nestedScroll(barsScrollConnection)
+                        } else {
+                            Modifier.fillMaxSize()
                         }
                     val listModifier =
                         baseListModifier.queueVerticalBlur(
                             blurHeight = 95.dp + navigationBarBottomPadding,
-                            enabled = !isTv && !hasSelection && barsVisible,
+                            enabled = !isTv && !hasSelection && barsVisible && !Settings.shared.removesBlur,
                         )
 
                     DragScrollableColumn(
                         state = lazyListState,
-                        onUserScroll = onListScrollDelta,
                         modifier =
                             listModifier
                                 .focusRequester(queueFocusRequester)
@@ -1013,8 +1015,8 @@ fun QueueScreen(
         if (!isTv && (hasSelection || canControlPlayback)) {
             AnimatedVisibility(
                 visible = barsVisible,
-                enter = slideInVertically(tween(220)) { it } + fadeIn(tween(220)),
-                exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(160)),
+                enter = slideInVertically(spatialMotion(tween(220))) { it } + fadeIn(tween(220)),
+                exit = slideOutVertically(spatialMotion(tween(220))) { it } + fadeOut(tween(160)),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
                 QueueBottomToolbar(
@@ -1358,63 +1360,29 @@ private fun QueueTrackSwipeToDismissBox(
         }
     }
 
-    val backgroundColor by animateColorAsState(
-        targetValue =
-            if (isThresholdReached) {
-                MaterialTheme.colorScheme.errorContainer
-            } else {
-                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
-            },
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-        label = "swipeBackgroundColor",
-    )
-    val iconColor by animateColorAsState(
-        targetValue =
-            if (isThresholdReached) {
-                MaterialTheme.colorScheme.onErrorContainer
-            } else {
-                MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.7f)
-            },
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-        label = "swipeIconColor",
-    )
-    val iconScale by animateFloatAsState(
-        targetValue = if (isThresholdReached) 1.2f else 0.9f,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-        label = "swipeIconScale",
-    )
-
     SwipeToDismissBox(
         state = dismissState,
         modifier = modifier.clip(queueItemShape),
         backgroundContent = {
             val direction = dismissState.dismissDirection
-            val alignment =
-                when (direction) {
-                    SwipeToDismissBoxValue.StartToEnd -> Alignment.CenterStart
-                    SwipeToDismissBoxValue.EndToStart -> Alignment.CenterEnd
-                    SwipeToDismissBoxValue.Settled -> Alignment.Center
-                }
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .background(if (direction == SwipeToDismissBoxValue.Settled) Color.Transparent else backgroundColor)
-                        .padding(horizontal = 20.dp),
-                contentAlignment = alignment,
-            ) {
-                if (direction != SwipeToDismissBoxValue.Settled) {
-                    Icon(
-                        imageVector = MetrolistIcons.Outlined.Delete,
-                        contentDescription = stringResource(Res.string.delete),
-                        tint = iconColor,
-                        modifier =
-                            Modifier.graphicsLayer {
-                                scaleX = iconScale
-                                scaleY = iconScale
-                            },
-                    )
-                }
+            if (direction == SwipeToDismissBoxValue.Settled) {
+                Box(Modifier.fillMaxSize())
+            } else {
+                val alignment =
+                    when (direction) {
+                        SwipeToDismissBoxValue.StartToEnd -> Alignment.CenterStart
+                        SwipeToDismissBoxValue.EndToStart -> Alignment.CenterEnd
+                        SwipeToDismissBoxValue.Settled -> Alignment.Center
+                    }
+                SwipeActionBackground(
+                    icon = MetrolistIcons.Outlined.Delete,
+                    contentDescription = stringResource(Res.string.delete),
+                    alignment = alignment,
+                    isThresholdReached = isThresholdReached,
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         },
         enableDismissFromStartToEnd = enableStartToEnd,
@@ -1454,14 +1422,14 @@ private fun TrackItem(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val isHovered by interactionSource.collectIsHoveredAsState()
-    val highlightProgress =
+    val highlightProgressState =
         animateFloatAsState(
             targetValue = if (isActive) 1f else 0f,
             animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
             label = "queueCurrentShape",
-        ).value.coerceIn(0f, 1f)
+        )
     val shape =
-        remember(highlightProgress) {
+        remember(highlightProgressState) {
             RoundedCornerShape(
                 object : CornerSize {
                     override fun toPx(
@@ -1471,13 +1439,13 @@ private fun TrackItem(
                         lerp(
                             queueItemShape.topStart.toPx(shapeSize, density),
                             CircleShape.topStart.toPx(shapeSize, density),
-                            highlightProgress,
+                            highlightProgressState.value.coerceIn(0f, 1f),
                         )
                 },
             )
         }
     val artworkShape = animatedCurrentSongArtworkShape(isActive, RoundedCornerShape(6.dp))
-    val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+    val motionScale = rememberMotionDurationScale()
     val motionEnabled = isActive && motionScale > 0f && !rememberReducedMotion()
     val artworkRotation = rememberArtworkShapeRotation(spinning = isPlaying, motionEnabled = motionEnabled)
     val contextMenu = rememberCursorContextMenuState()
@@ -1527,9 +1495,10 @@ private fun TrackItem(
             modifier
                 .fillMaxWidth()
                 .heightIn(min = 60.dp)
-                .tvFocusHighlight(shape)
+                .tvFocusHighlight(shape, outlined = true)
                 .currentSongSemantics(isActive, isPlaying)
                 .cursorContextMenu(contextMenu)
+                .tvRowActions()
                 .combinedClickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -1576,7 +1545,7 @@ private fun TrackItem(
                 modifier =
                     Modifier
                         .squareArtworkSlot(44.dp, if (isActive) 1f else track.thumbnailAspectRatio)
-                        .graphicsLayer { rotationZ = artworkRotation.value }
+                        .turn { artworkRotation.value }
                         .clip(artworkShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 contentAlignment = Alignment.Center,
@@ -1783,6 +1752,7 @@ fun QueueScreen(
     nestedScrollConnection: NestedScrollConnection? = null,
     backHandlerEnabled: Boolean = true,
     handleDismissalBack: Boolean = true,
+    hideBarsOnScroll: Boolean = false,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var selectedEntryKeys by session::selectedEntryKeys
@@ -2070,6 +2040,7 @@ fun QueueScreen(
         nestedScrollConnection = nestedScrollConnection,
         backHandlerEnabled = backHandlerEnabled,
         handleDismissalBack = handleDismissalBack,
+        hideBarsOnScroll = hideBarsOnScroll,
         reorderEnabled = !awaitingReorder,
         snackbarHostState = snackbarHostState,
     )
