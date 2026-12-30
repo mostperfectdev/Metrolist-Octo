@@ -131,7 +131,11 @@ data class OctoConnectDevice(
     val localTrackOffsets: List<Int>? = null,
     val queueTracks: List<OctoQueueRow>? = null,
     val capabilities: OctoConnectCapabilities = OctoConnectCapabilities(),
-)
+) {
+    /** Whether it plays a song other devices can show, rather than one only it holds or one whose queue has yet to come. */
+    val playsSharedSong: Boolean
+        get() = playing && current?.trackId?.let { it in queueTrackIds.orEmpty() } == true
+}
 
 /** The `snapshot` and `devices` events, and `octoConnectDevices`' answer. */
 @Serializable

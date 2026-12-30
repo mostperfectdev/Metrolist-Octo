@@ -1,5 +1,6 @@
 package com.metrolist.shared.deviceconnect
 
+import com.metrolist.shared.octo.connect.isOctoConnectPeer
 import com.metrolist.shared.playback.MusicQueueEntry
 import com.metrolist.shared.playback.MusicQueueSnapshot
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
@@ -260,11 +261,13 @@ class DeviceConnectRemote(
         }
     }
 
-    fun discoverPlayback() {
+    /** Asks the peers, or only those in [among], whether they play, to follow one that does while nothing plays here. */
+    fun discoverPlayback(among: Set<String>? = null) {
         enqueue {
             if (isFollowing || transferBlocked()) return@enqueue
             // A paused target asks its controllers too. Real followers stay silent, and one that plays by itself answers with STATE.
-            val candidates = (if (isActive) controllers else peers) - ignoredIdleStatePeers
+            val known = (if (isActive) controllers else peers) - ignoredIdleStatePeers
+            val candidates = if (among == null) known else known intersect among
             if (candidates.isEmpty() || port?.snapshot()?.playing != false) return@enqueue
             candidates.forEach { val _ = send(it, DcSyncMessage(DcSyncMessageType.ATTACH, auto = true)) }
         }
@@ -275,7 +278,8 @@ class DeviceConnectRemote(
 
     /**
      * Carries out [command] from outside Device Connect, such as another Octo Connect device, as if it were pressed
-     * here. [done] hears whether it was carried out: it is not while this device follows another one.
+     * here. [done] hears whether it was carried out. While this device follows another one, only a new queue is, and
+     * only if it follows an Octo device: playing it here ends the following.
      */
     fun applyExternal(
         command: DcPlaybackCommand,
@@ -284,7 +288,15 @@ class DeviceConnectRemote(
         val accepted =
             enqueue {
                 val playback = port
-                if (playback == null || isFollowing) return@enqueue done(false)
+                if (playback == null) return@enqueue done(false)
+                if (isFollowing) {
+                    val target = state.value.targetId
+                    if (command.action != DcPlaybackAction.REPLACE_QUEUE || target == null || !isOctoConnectPeer(target)) {
+                        return@enqueue done(false)
+                    }
+                    notifyPeersOfStop()
+                    endSession(pause = true)
+                }
                 val current = canonical
                 if (isActive && current != null) {
                     handleCommand(localDeviceId(), command, current.queueRevision)

@@ -124,12 +124,21 @@ class OctoConnectTargets(
         private var handingOver: String? = null
         private var handOverStartedMs = 0L
 
+        // Whether this device started following by itself, without the person picking the device.
+        private var followedUnasked = false
+
         suspend fun onDevice(device: OctoConnectDevice) {
             this.device = device
             val expected = handingOver
             if (expected != null) {
                 if (device.current?.trackId != expected && mirror.clockMs() - handOverStartedMs < HAND_OVER_WAIT_MS) return
                 handingOver = null
+            }
+            if (followedUnasked && mirror.attached && device.current?.trackId == null) {
+                // It has nothing left to show, as when it follows another device itself.
+                val session = mirror.sessionId
+                end()
+                return deliver(octoConnectPeerId(deviceId), DcSyncMessage(DcSyncMessageType.RELEASE, sessionId = session))
             }
             publish()
         }
@@ -171,11 +180,19 @@ class OctoConnectTargets(
         fun end() {
             mirror.end()
             handingOver = null
+            followedUnasked = false
         }
 
         private suspend fun attach(auto: Boolean) {
-            // Opening the app never takes over another device's music by itself; the person picks the device.
-            if (auto) return
+            if (auto) {
+                if (!connect.followsPlayingDevices) return
+                // The request can overtake the report that caused it.
+                device =
+                    connect.view.value.devices
+                        .firstOrNull { it.deviceId == deviceId }
+                if (device?.playsSharedSong != true) return
+                followedUnasked = true
+            }
             val current = device ?: return mirror.error(DcSyncError.UNAVAILABLE, sessionId = null)
             mirror.attach()
             publish(forceState = true, observed = mirrored(current))
@@ -205,6 +222,7 @@ class OctoConnectTargets(
             if (!playback.playing) connect.command(deviceId, action("pause"))
             handingOver = items[index].id
             handOverStartedMs = mirror.clockMs()
+            followedUnasked = false
             mirror.accept(
                 snapshot,
                 playback.copy(
