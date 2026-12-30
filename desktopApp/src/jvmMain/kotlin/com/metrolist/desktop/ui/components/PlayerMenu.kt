@@ -118,6 +118,7 @@ import com.metrolist.shared.ui.menu.CursorDropdownMenu
 import com.metrolist.shared.ui.menu.LyricsProviderDialog
 import com.metrolist.shared.ui.menu.LyricsSearchDialog
 import com.metrolist.shared.ui.menu.MediaContextMenu
+import com.metrolist.shared.ui.menu.SongMetadataEditorDialog
 import com.metrolist.shared.ui.menu.albumNavigationMenuAction
 import com.metrolist.shared.ui.menu.artistLinksText
 import com.metrolist.shared.ui.menu.artistNavigationMenuAction
@@ -160,6 +161,7 @@ fun LyricsActionsMenuCard(
                     showEditDialog = false
                     onDismiss()
                 },
+                rememberFilePicker = { onPicked -> rememberLyricsFilePicker(onPicked) },
             )
         }
     }
@@ -527,6 +529,7 @@ fun PlayerMenuPanel(
     isLyricsActive: Boolean = false,
     onToggleFullscreen: (() -> Unit)? = null,
     isFullscreen: Boolean = false,
+    overflowActions: List<PlayerMenuAction> = emptyList(),
 ) {
     val currentTrack = PlayerState.currentTrack
     val playback = LocalPlaybackController.current
@@ -534,6 +537,7 @@ fun PlayerMenuPanel(
     editingSong?.let { song ->
         SongMetadataEditorDialog(
             song = song,
+            database = remember { GlobalContext.get().get<MusicDatabase>() },
             onSaved = {
                 editingSong = null
                 onDismiss()
@@ -751,6 +755,7 @@ fun PlayerMenuPanel(
                         }
                     },
                 ),
+                overflowActions,
             ),
     )
 }

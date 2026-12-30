@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.ui.components.focusOutline
+import com.metrolist.shared.ui.theme.spatialMotion
 
 val LocalFloatingNavBar = compositionLocalOf { false }
 
@@ -181,15 +182,15 @@ private fun <T> FloatingNavigationItem(
                     onClick = onClick,
                     role = Role.Tab,
                     interactionSource = remember { MutableInteractionSource() },
-                    indication = ripple(),
+                    indication = ripple(enableFocusIndication = false),
                 ).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         AnimatedVisibility(
             visible = selected,
-            enter = fadeIn() + expandHorizontally(spring(dampingRatio = 0.9f, stiffness = 700f)),
-            exit = fadeOut() + shrinkHorizontally(spring(dampingRatio = 0.9f, stiffness = 700f)),
+            enter = fadeIn() + expandHorizontally(spatialMotion(spring(dampingRatio = 0.9f, stiffness = 700f))),
+            exit = fadeOut() + shrinkHorizontally(spatialMotion(spring(dampingRatio = 0.9f, stiffness = 700f))),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(imageVector = item.selectedIcon, contentDescription = null, tint = contentColor)

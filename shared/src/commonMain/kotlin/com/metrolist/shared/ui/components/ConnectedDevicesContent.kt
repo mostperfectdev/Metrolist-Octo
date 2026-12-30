@@ -82,7 +82,7 @@ import com.metrolist.shared.generated.resources.sonos_group_speakers
 import com.metrolist.shared.generated.resources.sonos_speaker_volume
 import com.metrolist.shared.musicassistant.MusicAssistant
 import com.metrolist.shared.musicassistant.MusicAssistantPlayer
-import com.metrolist.shared.musicassistant.isMusicAssistantRoom
+import com.metrolist.shared.musicassistant.isOfferedByMusicAssistant
 import com.metrolist.shared.musicassistant.musicAssistantPeerId
 import com.metrolist.shared.octo.connect.octoConnectPeerId
 import com.metrolist.shared.settings.Settings
@@ -136,7 +136,7 @@ fun ConnectedDevicesContent(
     val allSpeakers = musicAssistant.players.takeIf { speakers.isNotEmpty() }.orEmpty()
     val availableCast =
         devices.filter { device ->
-            Settings.shared.castEnabled && device.id != activeCast?.id && !device.isMusicAssistantRoom(allSpeakers)
+            Settings.shared.castEnabled && device.id != activeCast?.id && !device.isOfferedByMusicAssistant(allSpeakers)
         }
     val activeSpeaker = speakers.firstOrNull { musicAssistantPeerId(it.id) == syncState.targetId }
     val availableSpeakers = speakers.filterNot { it.id == activeSpeaker?.id }

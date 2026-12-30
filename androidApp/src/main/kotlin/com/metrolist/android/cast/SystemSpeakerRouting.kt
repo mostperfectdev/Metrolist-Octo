@@ -17,7 +17,7 @@ import com.metrolist.shared.cast.CastConnectionStatus
 import com.metrolist.shared.cast.CastDevice
 import com.metrolist.shared.cast.JvmCastManager
 import com.metrolist.shared.musicassistant.MusicAssistant
-import com.metrolist.shared.musicassistant.isMusicAssistantRoom
+import com.metrolist.shared.musicassistant.isOfferedByMusicAssistant
 import com.metrolist.shared.musicassistant.musicAssistantPeerId
 import com.metrolist.shared.octo.connect.OctoConnectDevice
 import com.metrolist.shared.octo.connect.octoConnectPeerId
@@ -78,7 +78,7 @@ internal class SystemSpeakerRouting(
                 // The speaker being cast to stays listed even when it is also a Music Assistant room, so Android
                 // shows it as selected and sends it the volume keys.
                 val castDevices =
-                    (listOfNotNull(active) + devices.filter { castEnabled && !it.isMusicAssistantRoom(allSpeakers) })
+                    (listOfNotNull(active) + devices.filter { castEnabled && !it.isOfferedByMusicAssistant(allSpeakers) })
                         .distinctBy { it.id }
                 speakers.map { SystemSpeaker(musicAssistantPeerId(it.id), it.name, speakerType(it.isGroup)) } +
                     deviceState.octoDevices.map { SystemSpeaker(octoConnectPeerId(it.deviceId), it.name, it.routeDeviceType) } +

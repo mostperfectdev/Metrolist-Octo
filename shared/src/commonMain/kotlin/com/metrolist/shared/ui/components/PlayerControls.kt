@@ -122,6 +122,7 @@ import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.navigationPopupSource
+import com.metrolist.shared.ui.theme.spatialMotion
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -138,6 +139,7 @@ data class PlayerControlAction(
     val text: String? = null,
     val wide: Boolean = false,
     val trailingText: String? = null,
+    val shortcut: String? = null,
 )
 
 @Composable
@@ -155,7 +157,7 @@ internal fun playerInactiveControlContainerColor(): Color {
 }
 
 internal fun usesSolidMonochromePlayerControls(): Boolean =
-    Settings.shared.monochromePlayerControls && Settings.shared.playerBackgroundStyle == PlayerBackgroundStyle.SOLID
+    Settings.shared.monochromePlayerControls && Settings.shared.displayedPlayerBackgroundStyle == PlayerBackgroundStyle.SOLID
 
 internal val LocalPlayerDarkBackdrop = staticCompositionLocalOf { false }
 
@@ -222,7 +224,7 @@ internal fun classicPlayerControlContainerColor(): Color =
             adaptivePlayerControlContainerColor()
         }
 
-        Settings.shared.monochromePlayerControls && Settings.shared.playerBackgroundStyle == PlayerBackgroundStyle.SOLID -> {
+        Settings.shared.monochromePlayerControls && Settings.shared.displayedPlayerBackgroundStyle == PlayerBackgroundStyle.SOLID -> {
             playerInactiveControlContainerColor()
         }
 
@@ -249,7 +251,7 @@ internal fun classicPlayerControlContentColor(): Color =
     if (usesAdaptiveMonochromePlayerControls()) {
         adaptivePlayerControlContentColor()
     } else if (Settings.shared.monochromePlayerControls) {
-        if (Settings.shared.playerBackgroundStyle == PlayerBackgroundStyle.SOLID) {
+        if (Settings.shared.displayedPlayerBackgroundStyle == PlayerBackgroundStyle.SOLID) {
             if (isLightPlayerAppTheme()) Color.Black else Color.White
         } else if (isLightPlayerAppTheme()) {
             Color.White
@@ -316,15 +318,28 @@ internal fun isLightPlayerAppTheme(): Boolean {
 
 val LocalPlayerControlBlendMode = compositionLocalOf<BlendMode?> { null }
 
+/** Draw-phase alpha for player controls, avoiding an ancestor offscreen layer that breaks [BlendMode.Screen]. */
+val LocalPlayerControlAlpha = staticCompositionLocalOf<(() -> Float)?> { null }
+
+@Composable
+fun Modifier.playerControlAlpha(): Modifier {
+    val alphaProvider = LocalPlayerControlAlpha.current ?: return this
+    return graphicsLayer { alpha = alphaProvider() }
+}
+
 @Composable
 fun Modifier.playerControlBlend(): Modifier {
-    val playerBackground = Settings.shared.playerBackgroundStyle
+    val playerBackground = Settings.shared.displayedPlayerBackgroundStyle
     val darkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val blendMode = LocalPlayerControlBlendMode.current
+    val alphaProvider = LocalPlayerControlAlpha.current
     return graphicsLayer {
-        this.blendMode =
+        if (alphaProvider != null) alpha = alphaProvider()
+        val effectiveBlendMode =
             blendMode ?: if (playerBackground != PlayerBackgroundStyle.SOLID && darkTheme) BlendMode.Screen else BlendMode.SrcOver
-        compositingStrategy = CompositingStrategy.Offscreen
+        this.blendMode = effectiveBlendMode
+        compositingStrategy =
+            if (effectiveBlendMode != BlendMode.SrcOver) CompositingStrategy.Offscreen else CompositingStrategy.Auto
     }
 }
 
@@ -376,7 +391,7 @@ fun PlayerPrimaryControls(
                     isPrevPressed || isNextPressed -> 1.3f * compactFactor
                     else -> restingPlayWeight
                 },
-            animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
+            animationSpec = spatialMotion(spring(dampingRatio = 0.6f, stiffness = 500f)),
             label = "playPauseWeight",
         )
     val backButtonWeight =
@@ -391,7 +406,7 @@ fun PlayerPrimaryControls(
                 } else {
                     restingSideWeight
                 },
-            animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
+            animationSpec = spatialMotion(spring(dampingRatio = 0.6f, stiffness = 500f)),
             label = "backButtonWeight",
         )
     val nextButtonWeight =
@@ -406,7 +421,7 @@ fun PlayerPrimaryControls(
                 } else {
                     restingSideWeight
                 },
-            animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
+            animationSpec = spatialMotion(spring(dampingRatio = 0.6f, stiffness = 500f)),
             label = "nextButtonWeight",
         )
 
@@ -498,6 +513,7 @@ fun PlayerPrimaryControls(
                     Modifier
                         .height(buttonHeight)
                         .pointerHoverIcon(PointerIcon.Hand)
+                        .playerControlAlpha()
                         .tvFocusHighlight(playShape, scale = 1f, color = centerButtonContentColor)
                         .then(
                             if (playPauseFocusRequester != null) {
@@ -602,7 +618,8 @@ fun PlayerPrimaryControls(
             layout(space + spacing * 2, height) {
                 var x = 0
                 placeables.forEach {
-                    it.placeRelative(x, (height - it.height) / 2)
+                    // Transport buttons keep their left-to-right order in RTL languages.
+                    it.place(x, (height - it.height) / 2)
                     x += it.width + spacing
                 }
             }

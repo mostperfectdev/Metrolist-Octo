@@ -43,7 +43,7 @@ internal fun validatedIosGoogleVideoUrl(value: String): Url =
 
 internal class IosCastProxy(
     private val scope: CoroutineScope,
-    private val receiver: String,
+    receiver: String,
     private val protocol: CastProtocol,
     private val onFailure: () -> Unit,
 ) {
@@ -56,6 +56,7 @@ internal class IosCastProxy(
         var refreshCount = 0
     }
 
+    private val receivers = atomic(setOf(receiver))
     private val current = atomic<Stream?>(null)
     private val lock = SynchronizedObject()
     private val clients = mutableMapOf<CastSocket, Job>()
@@ -68,12 +69,12 @@ internal class IosCastProxy(
 
     suspend fun start() {
         val network = checkNotNull(IosCastNetwork.provider)
-        local = withContext(Dispatchers.IO) { network.localAddress(receiver) }
+        local = withContext(Dispatchers.IO) { network.localAddress(receivers.value.first()) }
         require(local?.let(::isIosCastAddress) == true)
         listener =
             network.listen(0, { native, peer ->
                 val socket = IosCastSocket(native)
-                if (peer != receiver || closed.value) {
+                if (peer !in receivers.value || closed.value) {
                     socket.close()
                 } else {
                     synchronized(lock) {
@@ -106,6 +107,14 @@ internal class IosCastProxy(
         }
         port = (withTimeoutOrNull(8_000L) { ready.await() } ?: error("Cast stream port unavailable")).also { require(it in 1..65535) }
     }
+
+    /** Any speaker of a Sonos group can take over as its coordinator, which then fetches the stream itself. */
+    fun allowReceivers(hosts: Set<String>) {
+        if (hosts.isNotEmpty()) receivers.value = hosts
+    }
+
+    /** Sendspin gets decoded audio, so this device reads its own proxy. */
+    fun allowThisDevice() = allowReceivers(setOfNotNull(local))
 
     fun replace(media: CastMedia): String {
         val stream = Stream(NSUUID.UUID().UUIDString, media)

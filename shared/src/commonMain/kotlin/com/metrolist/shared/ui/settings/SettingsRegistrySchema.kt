@@ -11,8 +11,15 @@
 
 package com.metrolist.shared.ui.settings
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -21,6 +28,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.metrolist.shared.playback.AudioOutputDevice
+import com.metrolist.shared.ui.LocalIsTv
+import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.utils.isCrashReportingAvailable
 
 enum class SettingsPlatform {
@@ -29,11 +39,21 @@ enum class SettingsPlatform {
     IOS,
 }
 
+internal val SettingsPreviewMaxHeight = 300.dp
+
 enum class SettingsPageId {
     APPEARANCE,
     APPEARANCE_NAVIGATION,
+    ACCESSIBILITY,
+    WIDGETS,
+    WIDGET_MUSIC,
+    WIDGET_MINI_PLAYER,
+    WIDGET_EXPRESSIVE,
+    WIDGET_TURNTABLE,
+    WIDGET_PLAYLISTS,
     PLAYER,
     PLAYER_QUEUE,
+    PLAYER_MIX,
     CONTENT,
     CONTENT_HOME,
     CONTENT_OCTO_IMPORTS,
@@ -113,6 +133,7 @@ data class SharedSettingsHost(
     val bottomContentPadding: Dp = 0.dp,
     val storageSummary: String? = null,
     val updateSummary: String? = null,
+    val updateAvailable: Boolean = false,
     val availablePages: Set<SettingsPageId> = emptySet(),
     val externalPages: Set<SettingsPageId> = emptySet(),
     val initialPage: SettingsPageId? = null,
@@ -130,6 +151,11 @@ data class SharedSettingsHost(
     val editSidebarEnabled: Boolean = true,
     val onSeedColorSelected: (Long) -> Unit = {},
     val lyricsPreview: @Composable (Modifier) -> Unit = { LyricsSettingsPreview(it) },
+    val miniPlayerPreview: @Composable () -> Unit = { SharedMiniPlayerPreview() },
+    // Whether the Vintage mini player is the wide bar with its own button row.
+    val usesWideMiniPlayer: Boolean = false,
+    val widgetPreviews: WidgetPreviews? = null,
+    val audioOutputDevices: List<AudioOutputDevice> = emptyList(),
     val playbackSpeedEnabled: Boolean = true,
     val isAudioProcessingAvailable: Boolean = true,
     val playbackSpeedOverride: Float? = null,
@@ -224,6 +250,8 @@ data class SettingsPageRegistration(
     val groups: List<SettingsGroupRegistration>,
     val custom: Boolean = false,
     val searchTerms: List<String> = emptyList(),
+    val preview: (@Composable (Modifier) -> Unit)? = null,
+    val previewMaxHeight: Dp = SettingsPreviewMaxHeight,
 )
 
 data class SettingsRootGroupRegistration(
@@ -459,6 +487,24 @@ class SettingsGroupRegistryBuilder internal constructor(
             )
     }
 
+    /** Text to read, without a control. */
+    fun info(
+        id: String,
+        title: String,
+        description: String,
+    ) = custom(id, title, description) {
+        // A remote scrolls only by moving focus, so on TV the text needs to take it.
+        val focus = if (LocalIsTv.current) Modifier.tvFocusHighlight(MaterialTheme.shapes.medium, outlined = true).focusable() else Modifier
+        Column(Modifier.fillMaxWidth().then(focus).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
     fun custom(
         id: String,
         title: String,
@@ -496,13 +542,26 @@ internal class SettingsUiRegistryBuilder {
         icon: ImageVector,
         tone: SettingsTone,
         searchTerms: List<String> = emptyList(),
+        preview: (@Composable (Modifier) -> Unit)? = null,
+        previewMaxHeight: Dp = SettingsPreviewMaxHeight,
         content: @Composable SettingsPageRegistryBuilder.() -> Unit,
     ) {
         val builder = SettingsPageRegistryBuilder()
         builder.content()
         val groups = builder.build()
         val orderedGroups = remember(id, groups) { groups.prioritized(id) }
-        pages += SettingsPageRegistration(id, title, subtitle, icon, tone, orderedGroups, searchTerms = searchTerms)
+        pages +=
+            SettingsPageRegistration(
+                id,
+                title,
+                subtitle,
+                icon,
+                tone,
+                orderedGroups,
+                searchTerms = searchTerms,
+                preview = preview,
+                previewMaxHeight = previewMaxHeight,
+            )
     }
 
     fun customPage(

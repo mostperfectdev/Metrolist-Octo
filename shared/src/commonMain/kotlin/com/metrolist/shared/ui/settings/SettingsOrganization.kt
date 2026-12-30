@@ -9,10 +9,12 @@ import com.metrolist.shared.generated.resources.octo_imports_title
 import com.metrolist.shared.generated.resources.queue
 import com.metrolist.shared.generated.resources.settings_home_library
 import com.metrolist.shared.generated.resources.settings_home_library_description
+import com.metrolist.shared.generated.resources.settings_mix_description
 import com.metrolist.shared.generated.resources.settings_more_options
 import com.metrolist.shared.generated.resources.settings_navigation_gestures
 import com.metrolist.shared.generated.resources.settings_navigation_gestures_description
 import com.metrolist.shared.generated.resources.settings_queue_description
+import com.metrolist.shared.ui.components.mixingTitle
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -33,6 +35,13 @@ internal fun organizeSettingsRegistry(registry: SettingsUiRegistry): SettingsUiR
             stringResource(Res.string.settings_queue_description),
             moreSettings,
             groupIds = setOf("queue"),
+        ).withSubpage(
+            SettingsPageId.PLAYER,
+            SettingsPageId.PLAYER_MIX,
+            mixingTitle(),
+            stringResource(Res.string.settings_mix_description),
+            moreSettings,
+            groupIds = setOf("mix"),
         ).withSubpage(
             SettingsPageId.CONTENT,
             SettingsPageId.CONTENT_HOME,

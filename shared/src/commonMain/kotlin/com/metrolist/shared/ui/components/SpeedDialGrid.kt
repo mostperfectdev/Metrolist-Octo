@@ -10,7 +10,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
@@ -47,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -54,13 +54,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
@@ -123,6 +121,8 @@ import com.metrolist.shared.ui.menu.onSecondaryClick
 import com.metrolist.shared.ui.navigation.LocalRootContentActive
 import com.metrolist.shared.ui.navigation.navigationPopupSource
 import com.metrolist.shared.ui.playback.LocalPlaybackController
+import com.metrolist.shared.ui.theme.dimmed
+import com.metrolist.shared.ui.theme.rememberMotionDurationScale
 import com.metrolist.shared.ui.utils.artistArtworkShape
 import com.metrolist.shared.ui.utils.carouselScroll
 import com.metrolist.shared.utils.isDesktop
@@ -174,7 +174,7 @@ fun SpeedDialGrid(
     val currentIsItemEnabled by rememberUpdatedState(isItemEnabled)
     val currentOnItemClick by rememberUpdatedState(onItemClick)
     val scheme = MaterialTheme.motionScheme
-    val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+    val motionScale = rememberMotionDurationScale()
     val motion = remember(scheme, motionScale) { SpeedDialRollMotion(scheme, motionScale > 0f) }
     val rollProgress = remember { Animatable(0f) }
     val resultHighlight = remember { Animatable(0f) }
@@ -183,6 +183,13 @@ fun SpeedDialGrid(
     var highlightedItemKey by remember { mutableStateOf<String?>(null) }
     var diceFace by remember { mutableStateOf(5) }
     val playbackController = LocalPlaybackController.current
+
+    // Fresh shortcuts replace the cached ones after launch. An untouched grid stays at the start instead of following
+    // its old first item.
+    DisposableEffect(items) {
+        if (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) gridState.requestScrollToItem(0)
+        onDispose { }
+    }
 
     LaunchedEffect(rootActive, isLandscape, pendingRoll) {
         val request = pendingRoll ?: return@LaunchedEffect
@@ -201,7 +208,7 @@ fun SpeedDialGrid(
             val seed =
                 (currentItem as? PlaylistItem)?.let { playlist ->
                     GlobalYouTubeRepository.instance
-                        .getPlaylist(playlist.id)
+                        .getPlaylist(playlist.id, useLocalCache = true)
                         .values
                         .flatten()
                         .filterIsInstance<SongItem>()
@@ -266,8 +273,6 @@ fun SpeedDialGrid(
                 onShowMenu = onShowSpeedDialMenu?.takeIf { enabled }?.let { menu -> { menu(item) } },
                 onShowSecondaryMenu =
                     onShowSpeedDialSecondaryMenu?.takeIf { enabled }?.let { menu -> { menu(item) } },
-                isCurrent = playback.isCurrent,
-                isPlaying = playback.isPlaying,
                 enabled = enabled,
                 rollHighlight = if (canonicalHomeItemId(item) == highlightedItemKey) resultHighlight.value else 0f,
             )
@@ -296,7 +301,6 @@ fun SpeedDialGrid(
                         .fillMaxWidth()
                         .height(gridHeight)
                         .clipToBounds()
-                        .focusGroup()
                         .carouselScroll(gridState, flingBehavior),
                 contentPadding = contentPadding,
                 horizontalArrangement = Arrangement.spacedBy(itemGap),
@@ -354,7 +358,7 @@ fun SpeedDialGrid(
                     key = { page -> contentKey(page * itemsPerPage, surpriseIndex) },
                     pageSpacing = 16.dp,
                     flingBehavior = flingBehavior,
-                    modifier = Modifier.clipToBounds().focusGroup().carouselScroll(pagerState, flingBehavior),
+                    modifier = Modifier.clipToBounds().carouselScroll(pagerState, flingBehavior),
                 ) { page ->
                     Column(
                         modifier =
@@ -435,7 +439,7 @@ private fun SpeedDialPageIndicator(pagerState: PagerState) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val pageCount = pagerState.pageCount
-        val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+        val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.dimmed(0.5f)
         val activeColor = MaterialTheme.colorScheme.primary
         Canvas(Modifier.size(width = 12.dp * pageCount - 6.dp, height = 6.dp)) {
             val dot = size.height
@@ -466,8 +470,6 @@ fun SpeedDialGridItem(
     modifier: Modifier = Modifier,
     onShowMenu: (() -> Unit)? = null,
     onShowSecondaryMenu: (() -> Unit)? = null,
-    isCurrent: Boolean = false,
-    isPlaying: Boolean = false,
     enabled: Boolean = true,
     rollHighlight: Float = 0f,
 ) {
@@ -555,8 +557,8 @@ fun SpeedDialGridItem(
         ) {
             if (item is SongItem) {
                 SongStatusBadges(item)
-            } else if (item is AlbumItem && item.isExplicit) {
-                ExplicitBadge()
+            } else if (item is AlbumItem) {
+                AlbumStatusBadges(item)
             }
             Text(
                 text = (item as? SongItem)?.let { SongMetadataState.displayed(it) }?.title ?: displayItem.title,

@@ -72,14 +72,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.metrolist.shared.ui.navigation.NavigationBackHandler
 import com.metrolist.shared.ui.player.LocalPlayerArtworkHandoff
 import com.metrolist.shared.ui.player.PlayerArtworkHandoff
+import com.metrolist.shared.ui.utils.CONTENT_BACKDROP_TINT_ALPHA
+import com.metrolist.shared.ui.utils.drawContentBackdrop
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.pow
+
+private const val BACKDROP_MAX_PROGRESS = 0.2f
 
 private object HiddenSheetContentShape : Shape {
     override fun createOutline(
@@ -221,7 +226,7 @@ fun BottomSheet(
     val fadeStrategy = CompositingStrategy.Auto
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    val mandatoryGestureBottom by rememberUpdatedState(WindowInsets.mandatorySystemGestures.getBottom(density))
+    val mandatoryGestures = WindowInsets.mandatorySystemGestures
     val currentHeaderHeight by rememberUpdatedState(collapsedHeaderHeight)
     val currentPrepareDismissal by rememberUpdatedState(prepareDismissal)
 
@@ -251,7 +256,7 @@ fun BottomSheet(
                     val headerHeightPx = with(density) { currentHeaderHeight.toPx() }
                     if (state.isCollapsed && down.position.y > headerHeightPx) return@awaitEachGesture
                     val translationY = with(density) { (state.expandedBound - state.value).toPx().coerceAtLeast(0f) }
-                    val dragAccepted = down.position.y + translationY < size.height - mandatoryGestureBottom
+                    val dragAccepted = down.position.y + translationY < size.height - mandatoryGestures.getBottom(density)
                     if (!dragAccepted) return@awaitEachGesture
 
                     val onDismiss = currentPrepareDismissal?.invoke()
@@ -311,6 +316,46 @@ fun BottomSheet(
                 }.fillMaxSize(),
         content = background,
     )
+    val currentShape =
+        remember {
+            object : Shape {
+                var progress: Float = 0f
+                var cornerRadius: Float = 0f
+                var collapsedHeaderHeightPx: Float = 0f
+                private var cachedShape: BottomSheetClipShape? = null
+
+                fun configure(
+                    progress: Float,
+                    cornerRadius: Float,
+                    collapsedHeaderHeightPx: Float,
+                ): Shape {
+                    if (cachedShape == null ||
+                        this.progress != progress ||
+                        this.cornerRadius != cornerRadius ||
+                        this.collapsedHeaderHeightPx != collapsedHeaderHeightPx
+                    ) {
+                        this.progress = progress
+                        this.cornerRadius = cornerRadius
+                        this.collapsedHeaderHeightPx = collapsedHeaderHeightPx
+                        cachedShape = BottomSheetClipShape(progress, cornerRadius, collapsedHeaderHeightPx)
+                    }
+                    return cachedShape!!
+                }
+
+                override fun createOutline(
+                    size: Size,
+                    layoutDirection: LayoutDirection,
+                    density: Density,
+                ): Outline =
+                    (
+                        cachedShape ?: BottomSheetClipShape(
+                            progress,
+                            cornerRadius,
+                            collapsedHeaderHeightPx,
+                        )
+                    ).createOutline(size, layoutDirection, density)
+            }
+        }
     Box(
         modifier =
             modifier
@@ -323,18 +368,18 @@ fun BottomSheet(
                     translationY = y
                     val bounds = container?.bounds
                     val style = container?.style
+                    val clampedProgress = state.progress.coerceIn(0f, 1f)
                     shape =
                         if (bounds != null && style != null) {
-                            outlineCache.shape(bounds, style, state.progress.coerceIn(0f, 1f))
+                            outlineCache.shape(bounds, style, clampedProgress)
                         } else {
-                            BottomSheetClipShape(
+                            currentShape.configure(
                                 progress = state.progress,
                                 cornerRadius =
                                     if (state.isSettledExpanded) {
                                         0f
                                     } else {
-                                        16.dp.toPx() *
-                                            (1f - state.progress.coerceIn(0f, 1f))
+                                        16.dp.toPx() * (1f - clampedProgress)
                                     },
                                 collapsedHeaderHeightPx = collapsedHeaderHeight.toPx(),
                             )
@@ -350,15 +395,26 @@ fun BottomSheet(
                         if (bounds != null && style != null) {
                             outlineCache.shape(bounds, style, progress).createOutline(size, layoutDirection, this)
                         } else {
-                            BottomSheetClipShape(
-                                progress,
-                                if (state.isSettledExpanded) 0f else 16.dp.toPx() * (1f - progress),
-                                collapsedHeaderHeight.toPx(),
-                            ).createOutline(size, layoutDirection, this)
+                            currentShape
+                                .configure(
+                                    progress = progress,
+                                    cornerRadius = if (state.isSettledExpanded) 0f else 16.dp.toPx() * (1f - progress),
+                                    collapsedHeaderHeightPx = collapsedHeaderHeight.toPx(),
+                                ).createOutline(size, layoutDirection, this)
                         }
                     if (morphCollapsedContainer) {
                         val color = if (style != null) lerp(style.color.copy(alpha = 1f), expandedColor, progress) else expandedColor
+                        val backdrop = style?.backdrop
                         drawOutline(outline, color)
+                        // Turn opaque early in the expansion, so the blur never has to cover a large part of the screen.
+                        if (backdrop != null && bounds != null && progress < BACKDROP_MAX_PROGRESS) {
+                            drawContentBackdrop(backdrop, container.coordinates, playerSheetBounds(bounds, size, progress))
+                            drawOutline(
+                                outline,
+                                color,
+                                alpha = lerp(CONTENT_BACKDROP_TINT_ALPHA, 1f, progress / BACKDROP_MAX_PROGRESS),
+                            )
+                        }
                     }
                     // The graphicsLayer above already clips to this outline; clipping again doubles the path mask cost.
                     drawContent()
@@ -388,9 +444,10 @@ fun BottomSheet(
                             onExit = { if (state.isExpanded) cancelFocusChange() }
                         }.focusGroup()
                         .graphicsLayer {
+                            val currentAlpha = expandedAlpha(state.progress).coerceIn(0f, 1f)
                             compositingStrategy =
-                                if (state.progress > 0f && state.progress < 1f) CompositingStrategy.Offscreen else fadeStrategy
-                            alpha = expandedAlpha(state.progress).coerceIn(0f, 1f)
+                                if (currentAlpha > 0f && currentAlpha < 1f) CompositingStrategy.Offscreen else fadeStrategy
+                            alpha = currentAlpha
                             if (backProgress != null) {
                                 applySheetBackTransform(backProgress.value, (state.expandedBound - state.value).toPx().coerceAtLeast(0f))
                             }

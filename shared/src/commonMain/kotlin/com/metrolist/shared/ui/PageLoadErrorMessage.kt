@@ -8,6 +8,7 @@ import com.metrolist.shared.generated.resources.octo_not_configured
 import com.metrolist.shared.generated.resources.page_load_failed_with_error
 import com.metrolist.shared.generated.resources.youtube_request_failed
 import com.metrolist.shared.generated.resources.youtube_request_failed_http
+import com.metrolist.shared.generated.resources.youtube_request_refused_http
 import com.metrolist.shared.model.YouTubeRequestError
 import com.metrolist.shared.octo.OctoNotConfiguredException
 import com.metrolist.shared.octo.octoProblem
@@ -36,13 +37,17 @@ internal fun Throwable.toYouTubeRequestError(): YouTubeRequestError =
         else -> octoProblem()?.let(YouTubeRequestError::Octo) ?: YouTubeRequestError.Unknown
     }
 
+// Google blocks a network address with 403 or 429, but a 403 can also have other causes, so the message only suggests a block.
+private val YouTubeRequestError.Http.messageResource: StringResource
+    get() = if (status == 403 || status == 429) Res.string.youtube_request_refused_http else Res.string.youtube_request_failed_http
+
 /** Pass the composition's [environment], because the system one ignores the app language chosen on iOS. */
 suspend fun YouTubeRequestError.requestErrorMessage(
     networkError: StringResource,
     environment: ResourceEnvironment,
 ): String =
     when (this) {
-        is YouTubeRequestError.Http -> getString(environment, Res.string.youtube_request_failed_http, status)
+        is YouTubeRequestError.Http -> getString(environment, messageResource, status)
         YouTubeRequestError.Network -> getString(environment, networkError)
         YouTubeRequestError.Unknown -> getString(environment, Res.string.youtube_request_failed)
         YouTubeRequestError.NotConfigured -> getString(environment, Res.string.octo_not_configured)
@@ -52,7 +57,7 @@ suspend fun YouTubeRequestError.requestErrorMessage(
 @Composable
 fun YouTubeRequestError.localizedYouTubeRequestError(networkError: StringResource): String =
     when (this) {
-        is YouTubeRequestError.Http -> stringResource(Res.string.youtube_request_failed_http, status)
+        is YouTubeRequestError.Http -> stringResource(messageResource, status)
         YouTubeRequestError.Network -> stringResource(networkError)
         YouTubeRequestError.Unknown -> stringResource(Res.string.youtube_request_failed)
         YouTubeRequestError.NotConfigured -> stringResource(Res.string.octo_not_configured)

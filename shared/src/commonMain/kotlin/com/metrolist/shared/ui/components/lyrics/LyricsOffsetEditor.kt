@@ -26,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
@@ -72,6 +73,7 @@ import com.metrolist.shared.generated.resources.settings_reset_to_default
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.playback.retainPlaybackKeyFocus
+import com.metrolist.shared.ui.theme.dimmed
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.abs
@@ -88,6 +90,14 @@ fun LyricsOffsetEditor(
     modifier: Modifier = Modifier,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     title: String = stringResource(Res.string.lyrics_offset),
+    sliderColors: SliderColors =
+        SliderDefaults.colors(
+            thumbColor = contentColor,
+            activeTrackColor = contentColor,
+            inactiveTrackColor = contentColor.copy(alpha = 0.24f),
+            activeTickColor = Color.Transparent,
+            inactiveTickColor = Color.Transparent,
+        ),
 ) {
     var input by remember(offsetMs) { mutableStateOf(offsetMs.toString()) }
     val textFieldState = remember { TextFieldState(offsetMs.toString(), TextRange.Zero) }
@@ -205,7 +215,7 @@ fun LyricsOffsetEditor(
                             Modifier
                                 .weight(1f, fill = false)
                                 .semantics { contentDescription = title }
-                                .tvFocusHighlight()
+                                .tvFocusHighlight(outlined = true)
                                 .onFocusChanged { if (!it.isFocused) tvKeyboardRequested = false }
                                 .onInterceptKeyBeforeSoftKeyboard { event ->
                                     if (isTv && tvKeyboardRequested && event.key == Key.Back) {
@@ -245,7 +255,7 @@ fun LyricsOffsetEditor(
                     Text(
                         text = stringResource(Res.string.milliseconds_unit),
                         style = MaterialTheme.typography.titleMedium,
-                        color = contentColor.copy(alpha = 0.7f),
+                        color = contentColor.dimmed(0.7f),
                         modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
                     )
                 }
@@ -257,7 +267,7 @@ fun LyricsOffsetEditor(
                             else -> stringResource(Res.string.lyrics_offset_in_sync)
                         },
                     style = MaterialTheme.typography.labelLarge,
-                    color = contentColor.copy(alpha = 0.7f),
+                    color = contentColor.dimmed(0.7f),
                 )
             }
             FilledTonalIconButton(
@@ -279,14 +289,7 @@ fun LyricsOffsetEditor(
                 sliderState.value = it
                 setOffset((it / OFFSET_STEP_MS).roundToInt() * OFFSET_STEP_MS)
             },
-            colors =
-                SliderDefaults.colors(
-                    thumbColor = contentColor,
-                    activeTrackColor = contentColor,
-                    inactiveTrackColor = contentColor.copy(alpha = 0.24f),
-                    activeTickColor = Color.Transparent,
-                    inactiveTickColor = Color.Transparent,
-                ),
+            colors = sliderColors,
             modifier = Modifier.retainPlaybackKeyFocus().fillMaxWidth().semantics { contentDescription = title },
         )
     }

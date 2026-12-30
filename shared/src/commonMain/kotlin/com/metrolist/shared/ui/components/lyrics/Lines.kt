@@ -91,6 +91,9 @@ private const val MULTI_SINGER_PADDING_RATIO = 0.10f
 
 private const val AUTO_SIZE_STEP_SP = 0.25f
 
+// White text at this opacity keeps a 7:1 ratio on black.
+private const val HIGH_CONTRAST_UNLIT_ALPHA = 0.7f
+
 /**
  * Word animations cannot autosize, so pick the largest step that fits like [TextAutoSize.StepBased] does.
  * Returns null when the text overflows even at [minFontSize].
@@ -338,7 +341,6 @@ fun ActiveLyricsLineContent(
     maxLines: Int = Int.MAX_VALUE,
     fillWidth: Boolean = true,
     mainLineOnly: Boolean = false,
-    useFixedTone: Boolean = true,
     mainLineMinFontSize: TextUnit? = null,
     animateWords: Boolean = !mainLineOnly,
 ) {
@@ -346,7 +348,7 @@ fun ActiveLyricsLineContent(
     val romanizationEnabled = Settings.shared.isLyricsRomanizationActive
     val romanizeAsMainSetting = Settings.shared.lyricsRomanizeAsMain
     val showOriginalLyrics = Settings.shared.lyricsShowOriginalLyrics
-    val animationStyleSetting = Settings.shared.lyricsAnimationStyle
+    val animationStyle = LyricsAnimationStyle.current()
     val showTranslations = Settings.shared.lyricsShowTranslations
     val syllableRomanizationSetting = Settings.shared.lyricsSyllableRomanizationEnabled
     val prep =
@@ -356,7 +358,7 @@ fun ActiveLyricsLineContent(
             romanizationEnabled,
             romanizeAsMainSetting,
             showOriginalLyrics,
-            animationStyleSetting,
+            animationStyle,
             showTranslations,
             syllableRomanizationSetting,
         ) {
@@ -366,16 +368,16 @@ fun ActiveLyricsLineContent(
                 romanizationEnabled = romanizationEnabled,
                 romanizeAsMainSetting = romanizeAsMainSetting,
                 showOriginalLyrics = showOriginalLyrics,
-                animationStyleSetting = animationStyleSetting,
+                animationStyle = animationStyle,
                 showTranslations = showTranslations,
                 syllableRomanizationSetting = syllableRomanizationSetting,
             )
         }
     val mainWords = prep.mainWords
     val secondaryWords = prep.secondaryWords
-    val animationStyle = prep.animationStyle
     val isWordAnimationEnabled = prep.isWordAnimationEnabled
-    val color = if (isActive) textColor else textColor.copy(alpha = 0.35f)
+    val unlitAlpha = if (Settings.shared.usesHighContrast) HIGH_CONTRAST_UNLIT_ALPHA else 0.35f
+    val color = if (isActive) textColor else textColor.copy(alpha = unlitAlpha)
     val secondaryText = prep.secondaryText
     val translation = prep.translation
     val displayText = prep.displayText
@@ -508,12 +510,11 @@ fun ActiveLyricsLineContent(
                     lineColor = { color },
                     expressiveAccent = textColor,
                     isBackground = false,
-                    focusedAlpha = { 0.35f },
+                    focusedAlpha = { unlitAlpha },
                     alignment = alignment,
                     textMeasurer = textMeasurer,
                     isPlaying = isPlaying,
                     animationStyle = animationStyle,
-                    useFixedTone = useFixedTone,
                     romanizedWords = secondaryWords,
                     romanizedText = secondaryText,
                     showSyllableRomanization = showSyllableRomanization,
@@ -549,12 +550,11 @@ fun ActiveLyricsLineContent(
                         lineColor = { secondaryColor },
                         expressiveAccent = textColor,
                         isBackground = false,
-                        focusedAlpha = { 0.35f },
+                        focusedAlpha = { unlitAlpha },
                         alignment = alignment,
                         textMeasurer = textMeasurer,
                         isPlaying = isPlaying,
                         animationStyle = animationStyle,
-                        useFixedTone = useFixedTone,
                         showSyllableRomanization = false,
                     )
                 } else if (remember(displayedSecondary) { isJoiningScript(displayedSecondary) }) {
@@ -581,7 +581,18 @@ fun ActiveLyricsLineContent(
         if (!mainLineOnly) {
             translation?.let { translation ->
                 val transStyle = prep.translationStyle ?: secondaryStyle
-                val transColor = textColor.copy(alpha = if (isActive) 0.7f else 0.3f)
+                val transColor =
+                    textColor
+                        .copy(
+                            alpha =
+                                if (Settings.shared.usesHighContrast) {
+                                    HIGH_CONTRAST_UNLIT_ALPHA
+                                } else if (isActive) {
+                                    0.7f
+                                } else {
+                                    0.3f
+                                },
+                        )
                 if (remember(translation) { isJoiningScript(translation) }) {
                     AlphaSafeText(
                         text = translation,
@@ -659,7 +670,7 @@ private class ActiveLinePrep(
             romanizationEnabled: Boolean,
             romanizeAsMainSetting: Boolean,
             showOriginalLyrics: Boolean = true,
-            animationStyleSetting: String?,
+            animationStyle: LyricsAnimationStyle,
             showTranslations: Boolean,
             syllableRomanizationSetting: Boolean,
         ): ActiveLinePrep {
@@ -671,7 +682,6 @@ private class ActiveLinePrep(
             val mainText = if (romanizeAsMain) romanized else entry.text
             val mainWords = if (romanizeAsMain) timedRomanizedWords else originalWords
             val secondaryWords = if (romanizeAsMain) originalWords.takeIf { showOriginalLyrics } else timedRomanizedWords
-            val animationStyle = LyricsAnimationStyle.fromString(animationStyleSetting)
             val isWordAnimationEnabled =
                 animationStyle != LyricsAnimationStyle.NONE &&
                     mainWords?.any { !it.isLineTimed && it.endTime > it.startTime } == true
@@ -805,10 +815,7 @@ internal fun InlineLyricsLine(
     translationShimmer: State<Float>? = null,
     backgroundTranslationShimmer: State<Float>? = null,
 ) {
-    val animStyle =
-        remember(Settings.shared.lyricsAnimationStyle) {
-            LyricsAnimationStyle.fromString(Settings.shared.lyricsAnimationStyle)
-        }
+    val animStyle = LyricsAnimationStyle.current()
     val isRomanizationEnabled = Settings.shared.isLyricsRomanizationActive
     val showOriginalLyrics = Settings.shared.lyricsShowOriginalLyrics
     val hasTimedRoman = remember(entry) { entry.hasTimedRomanization() }
@@ -889,8 +896,11 @@ internal fun InlineLyricsLine(
 
     // Word-by-word highlighting needs lower line opacity for readability.
     val compactLines = LocalCompactPlayerLyrics.current
+    val highContrast = Settings.shared.usesHighContrast
     val unlitAlpha =
-        if (compactLines) {
+        if (highContrast) {
+            HIGH_CONTRAST_UNLIT_ALPHA
+        } else if (compactLines) {
             0.58f
         } else if (isPlusLighter) {
             0.2f
@@ -899,12 +909,12 @@ internal fun InlineLyricsLine(
         }
     val targetFocusedAlpha = unlitAlpha
     val targetAlpha = if (isActive) 1f else unlitAlpha
-    val targetTranslationAlpha = if (isActive) 0.5f else unlitAlpha
+    val targetTranslationAlpha = if (isActive && !highContrast) 0.5f else unlitAlpha
 
     val staggerDurationMs = (750 + staggerDelayMs).toInt()
     val scaleStaggerDurationMs = (800 + staggerDelayMs * 2).toInt()
     val targetScale =
-        if (isActive || !isAutoScrollEnabled || isSelectionMode) {
+        if (isActive || !isAutoScrollEnabled || isSelectionMode || Settings.shared.reducesMotion) {
             1.0f
         } else if (isLrcSynced) {
             when (distance) {
@@ -1060,7 +1070,7 @@ internal fun InlineLyricsLine(
                     } else {
                         Modifier
                     },
-                ).padding(horizontal = LYRICS_LINE_HORIZONTAL_PADDING, vertical = if (compactLines) 2.dp else 12.dp),
+                ).padding(horizontal = LYRICS_LINE_HORIZONTAL_PADDING, vertical = 12.dp),
         contentAlignment =
             when (visualAlignment) {
                 TextAlign.Center -> Alignment.Center

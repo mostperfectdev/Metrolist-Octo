@@ -39,7 +39,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -77,12 +76,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
@@ -93,7 +90,10 @@ import com.metrolist.shared.generated.resources.drag_to_reorder_x
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.theme.scaleMotion
+import com.metrolist.shared.ui.theme.spatialMotion
 import com.metrolist.shared.ui.utils.DragScrollableColumn
+import com.metrolist.shared.ui.utils.verticalScrollWithDrag
 import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -302,7 +302,6 @@ fun <T> AdaptiveNavigationScaffold(
     containerColor: Color = Color.Transparent,
     navigationItemVerticalArrangement: Arrangement.Vertical = Arrangement.Top,
     itemModifier: @Composable (T) -> Modifier = { Modifier },
-    railFooter: @Composable () -> Unit = {},
     railEditingHeader: @Composable () -> Unit = {},
     isEditing: Boolean = false,
     onReorderFinished: ((List<T>) -> Unit)? = null,
@@ -320,8 +319,8 @@ fun <T> AdaptiveNavigationScaffold(
                     AnimatedContent(
                         targetState = selected,
                         transitionSpec = {
-                            (fadeIn() + scaleIn(initialScale = 0.8f)) togetherWith
-                                (fadeOut() + scaleOut(targetScale = 0.8f))
+                            (fadeIn() + scaleIn(animationSpec = scaleMotion(), initialScale = 0.8f)) togetherWith
+                                (fadeOut() + scaleOut(animationSpec = scaleMotion(), targetScale = 0.8f))
                         },
                         contentKey = { it },
                     ) { isSelected ->
@@ -376,7 +375,6 @@ fun <T> AdaptiveNavigationScaffold(
                     visibleItems = visibleItems,
                     selectedKey = selectedKey,
                     onSelect = onSelect,
-                    footer = railFooter,
                     editingHeader = railEditingHeader,
                     isEditing = isEditing,
                     onReorderFinished = onReorderFinished,
@@ -436,7 +434,6 @@ private fun <T> DesktopWideNavigationRail(
     visibleItems: List<AdaptiveNavigationItem<T>>,
     selectedKey: T?,
     onSelect: (T) -> Unit,
-    footer: @Composable () -> Unit,
     editingHeader: @Composable () -> Unit,
     isEditing: Boolean,
     onReorderFinished: ((List<T>) -> Unit)?,
@@ -446,9 +443,11 @@ private fun <T> DesktopWideNavigationRail(
     val animatedWidth by animateDpAsState(
         targetValue = if (showEditor) WideNavigationRailExpandedWidth else WideNavigationRailCollapsedWidth,
         animationSpec =
-            spring(
-                dampingRatio = 0.82f,
-                stiffness = 380f,
+            spatialMotion(
+                spring(
+                    dampingRatio = 0.82f,
+                    stiffness = 380f,
+                ),
             ),
         label = "sidebarWidth",
     )
@@ -460,9 +459,9 @@ private fun <T> DesktopWideNavigationRail(
                 .fillMaxHeight(),
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        CenteredRailLayout(
+        Box(
             modifier = Modifier.fillMaxSize().windowInsetsPadding(WideNavigationRailDefaults.windowInsets),
-            footer = footer,
+            contentAlignment = Alignment.TopCenter,
         ) {
             if (showEditor) {
                 Column(Modifier.fillMaxSize()) {
@@ -476,7 +475,7 @@ private fun <T> DesktopWideNavigationRail(
                 }
             } else {
                 Column(
-                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).selectableGroup(),
+                    modifier = Modifier.fillMaxWidth().verticalScrollWithDrag(rememberScrollState()).selectableGroup(),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -489,37 +488,6 @@ private fun <T> DesktopWideNavigationRail(
                     }
                 }
             }
-        }
-    }
-}
-
-/** Centers [content] on the full rail height, and moves it up only when it would overlap [footer]. */
-@Composable
-private fun CenteredRailLayout(
-    footer: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    Layout(
-        contents =
-            listOf(
-                { Box(propagateMinConstraints = true) { content() } },
-                { Box(contentAlignment = Alignment.Center) { footer() } },
-            ),
-        modifier = modifier,
-    ) { (contentMeasurables, footerMeasurables), constraints ->
-        val width = constraints.maxWidth
-        val height = constraints.maxHeight
-        // Keep the footer in the collapsed rail's column while the rail widens for editing.
-        val footerWidth = WideNavigationRailCollapsedWidth.roundToPx().coerceAtMost(width)
-        val footerPlaceable =
-            footerMeasurables.first().measure(Constraints(minWidth = footerWidth, maxWidth = footerWidth, maxHeight = height))
-        val availableHeight = height - footerPlaceable.height
-        val contentPlaceable =
-            contentMeasurables.first().measure(Constraints(minWidth = width, maxWidth = width, maxHeight = availableHeight))
-        layout(width, height) {
-            contentPlaceable.place(0, ((height - contentPlaceable.height) / 2).coerceAtMost(availableHeight - contentPlaceable.height))
-            footerPlaceable.placeRelative(0, availableHeight)
         }
     }
 }
@@ -543,16 +511,18 @@ private fun <T> RailItem(
                             scaleIn(
                                 initialScale = 0.8f,
                                 animationSpec =
-                                    spring(
-                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                        stiffness = Spring.StiffnessMediumLow,
+                                    spatialMotion(
+                                        spring(
+                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                            stiffness = Spring.StiffnessMediumLow,
+                                        ),
                                     ),
                             )
                     ) togetherWith (
                         fadeOut(animationSpec = tween(120)) +
                             scaleOut(
                                 targetScale = 0.85f,
-                                animationSpec = tween(120),
+                                animationSpec = spatialMotion(tween(120)),
                             )
                     )
                 },
@@ -646,12 +616,12 @@ private fun <T> ColumnScope.SlimNavigationBar(
         visible = navigationVisible,
         enter =
             expandVertically(
-                animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f),
+                animationSpec = spatialMotion(spring(dampingRatio = 0.9f, stiffness = 700f)),
                 expandFrom = Alignment.Bottom,
             ),
         exit =
             shrinkVertically(
-                animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f),
+                animationSpec = spatialMotion(spring(dampingRatio = 0.9f, stiffness = 700f)),
                 shrinkTowards = Alignment.Bottom,
             ),
     ) {
