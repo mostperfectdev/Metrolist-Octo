@@ -1759,8 +1759,9 @@ class DeviceConnectManagerIntegrationTest {
                 withTimeout(TEST_TIMEOUT_MS.milliseconds) {
                     left.remote.state.first { it.sessionId == null }
                     right.remote.state.first { it.sessionId == null }
+                    // The output comes back just after the session ends.
+                    leftPort.audioOutputEnabled.first { it }
                 }
-                assertTrue(leftPort.audioOutputEnabled.value)
                 assertFalse(leftPort.state.value.playing)
                 assertTrue(rightPort.state.value.playing)
                 assertTrue(
