@@ -111,6 +111,19 @@ class OctoConnect(
 
     private val devicesById = mutableMapOf<String, OctoConnectDevice>()
 
+    /** Computers show what the person's other devices play while nothing plays here; phones wait to be asked to. */
+    val followsPlayingDevices: Boolean
+        get() =
+            DeviceConnectDeviceType.fromWireName(localInfo().deviceType) == DeviceConnectDeviceType.DESKTOP &&
+                !Settings.shared.octoConnectPlaySeparately
+
+    /** Shows what another device plays, if this one is idle and follows them. */
+    fun followPlayingDevices() {
+        if (!followsPlayingDevices) return
+        val playing = view.value.devices.filter { it.playsSharedSong }
+        if (playing.isNotEmpty()) remote.discoverPlayback(playing.mapTo(mutableSetOf()) { octoConnectPeerId(it.deviceId) })
+    }
+
     fun start() {
         scope.launch {
             combine(OctoSession.clientFlow, snapshotFlow { Settings.shared.octoConnectEnabled }) { client, enabled ->
@@ -428,6 +441,8 @@ class OctoConnect(
                 if (reason == "transferred" || !Settings.shared.octoConnectPlaySeparately) {
                     externalChange()
                     remote.applyExternal(DcPlaybackCommand(DcPlaybackAction.PAUSE))
+                    // The device that started may have been reported while this one still played.
+                    followPlayingDevices()
                 }
             }
 

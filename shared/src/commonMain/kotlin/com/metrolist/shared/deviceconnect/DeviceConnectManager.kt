@@ -313,6 +313,7 @@ class DeviceConnectManager
                 _state.value = _state.value.copy(localDeviceId = _state.value.localDeviceId.ifBlank { localInfoProvider().deviceId })
                 connect.start()
                 scope.launch {
+                    var playing = emptySet<String>()
                     connect.view.collect { view ->
                         val devices = view.devices.filter { it.capabilities.canReceivePlayback }
                         val ids = devices.mapTo(mutableSetOf()) { octoConnectPeerId(it.deviceId) }
@@ -321,6 +322,9 @@ class DeviceConnectManager
                         (previous - ids).forEach { remote.onPeerDisconnected(it, intentional = false) }
                         (ids - previous).forEach { remote.onPeerConnected(it, inProcess = true) }
                         stateMutex.withLock { _state.value = _state.value.copy(octoDevices = devices) }
+                        val previouslyPlaying = playing
+                        playing = devices.filter { it.playsSharedSong }.mapTo(mutableSetOf()) { it.deviceId }
+                        if ((playing - previouslyPlaying).isNotEmpty()) connect.followPlayingDevices()
                     }
                 }
             }
