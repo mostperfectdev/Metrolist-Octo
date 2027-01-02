@@ -704,7 +704,7 @@ private fun buildIntegrationsRegistry(
 
     host.deviceConnect?.let {
         if (DEVICE_PAIRING_OFFERED) builder.deviceConnectPage(it)
-        builder.musicAssistantPage(it)
+        builder.musicAssistantPage(it, host.onRequestLocalNetworkAccess)
     }
     if (remoteApiSupported) {
         builder.remoteApiPage(host.onCopyText, host.onCopySensitiveText, host.onRequestLocalNetworkAccess, host.onMessage)
