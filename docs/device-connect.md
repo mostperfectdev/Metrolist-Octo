@@ -110,7 +110,11 @@ A seed-only explicit Radio transfer requests recommendations even when it replac
 
 ## Music Assistant
 
-`shared/src/commonMain/kotlin/com/metrolist/shared/musicassistant/` connects to a [Music Assistant](https://www.music-assistant.io/) server over its WebSocket API. Sign in under Integrations, Music Assistant; the app stores the server address, username and the session token from `auth/login`, never the password. One connection stays open while the app runs, reconnects with backoff from 2 to 60 seconds, and marks the sign-in as expired on authentication errors.
+`shared/src/commonMain/kotlin/com/metrolist/shared/musicassistant/` connects to a [Music Assistant](https://www.music-assistant.io/) server over its WebSocket API. Sign in under Integrations, Music Assistant; the app stores the server address, username and the session token, never the password. One connection stays open while the app runs, reconnects with backoff from 2 to 60 seconds, and marks the sign-in as expired on authentication errors.
+
+`discoverMusicAssistantServers` fills in the address on Android and desktop from the `_mass._tcp` service the server announces. It uses the resolved LAN address, or the announced URL when that is HTTPS.
+
+A password sign-in uses `auth/login`. On Android and desktop, `signInWithBrowser` instead opens the server's `/login` page, which also offers Home Assistant. The page returns to a one-time path on a loopback port, which Music Assistant trusts as a return address. Servers that support code challenges return a one-time code with a `state`, which the app trades for the token with `auth/exchange`; older servers return the token itself.
 
 Each selectable Music Assistant player or group becomes a virtual Device Connect target with the peer id `musicassistant:<player_id>`. `DeviceConnectManager` routes playback messages for those ids to `MusicAssistantBridge` instead of the network, so the device picker, player controls, queue and pull-back work as they do for a Metro Octo target. Music Assistant owns the queue: transferring replaces its queue with the current song and up to 150 upcoming songs as `opensubsonic://track/<id>` URIs, and the bridge adds more while 20 or fewer remain. Earlier songs stay on the device, and because a hand-off to a speaker never leaves the app, the 8 MB network message limit does not apply to it. Speed and pitch changes are refused.
 

@@ -6736,7 +6736,15 @@
         <item quantity="other">%1$d speakers</item>
     </plurals>
     <string name="music_assistant_unreachable">Could not reach Music Assistant. Its speakers come back when the server is reachable again.</string>
-    <string name="music_assistant_signed_out">Music Assistant no longer accepts this sign-in. Enter the password and connect again.</string>
+    <string name="music_assistant_signed_out">Music Assistant no longer accepts this sign-in. Sign in again.</string>
+    <string name="music_assistant_find_servers">Find servers on my network</string>
+    <string name="music_assistant_servers_found">Found on your network</string>
+    <string name="music_assistant_browser_sign_in">Sign in with browser</string>
+    <string name="music_assistant_browser_description">Opens the sign-in page of your server, where you can use Home Assistant or a password saved in your browser.</string>
+    <string name="music_assistant_browser_waiting">Finish signing in in your browser.</string>
+    <string name="music_assistant_browser_done">You can close this page and go back to the app.</string>
+    <string name="music_assistant_no_browser">Could not open a browser.</string>
+    <string name="music_assistant_password_description">Or use the username and password of your Music Assistant account.</string>
     <string name="music_assistant_bad_address">Enter the address of your Music Assistant server.</string>
     <string name="music_assistant_no_subsonic">Music Assistant has no OpenSubsonic provider, so it cannot play your Octo songs. Add one for your Octo server in Music Assistant.</string>
     <string name="music_assistant_songs_unavailable">Music Assistant could not load these songs. Check that its OpenSubsonic provider uses your Octo server.</string>

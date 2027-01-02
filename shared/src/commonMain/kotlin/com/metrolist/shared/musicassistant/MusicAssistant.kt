@@ -6,6 +6,7 @@
 package com.metrolist.shared.musicassistant
 
 import androidx.compose.runtime.snapshotFlow
+import com.metrolist.shared.deviceconnect.DeviceCrypto
 import com.metrolist.shared.network.createHttpClient
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.utils.Logger
@@ -36,6 +37,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.concurrent.Volatile
+import kotlin.io.encoding.Base64
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -138,13 +140,97 @@ object MusicAssistant {
                 if (login?.boolean("success") != true || token.isNullOrBlank()) {
                     throw MusicAssistantException(AUTH_FAILED, login?.string("error").orEmpty())
                 }
-                Settings.shared.musicAssistantServerUrl = url
-                Settings.shared.musicAssistantUsername = username.trim()
-                Settings.shared.musicAssistantToken = token
+                storeSignIn(url, username.trim(), token)
             } finally {
                 probe.close()
             }
         }
+    }
+
+    /**
+     * Signs in on the server's own login page, which also offers Home Assistant and the other sign-in methods of the
+     * server. The browser shows [donePage] once it returns to this device.
+     */
+    internal suspend fun signInWithBrowser(
+        serverUrl: String,
+        deviceName: String,
+        donePage: String,
+        openBrowser: suspend (url: String) -> Boolean,
+    ): Result<Unit> {
+        val url = normalizeMusicAssistantUrl(serverUrl) ?: return Result.failure(IllegalArgumentException(serverUrl))
+        return runCatching {
+            // An unreachable server is reported here instead of as an error page in the browser.
+            MusicAssistantConnection.open(http, webSocketUrl(url), scope).close()
+            val verifier = base64Url(DeviceCrypto.secureRandomBytes(32))
+            val answer =
+                withTimeoutOrNull(BROWSER_SIGN_IN_MS.milliseconds) {
+                    awaitBrowserReturn(donePage) { returnUrl ->
+                        if (!openBrowser(loginPageUrl(url, returnUrl, deviceName, verifier))) {
+                            throw MusicAssistantException(NO_BROWSER, "No browser could be opened")
+                        }
+                    }
+                } ?: throw MusicAssistantException(BROWSER_TIMED_OUT, "The browser did not finish signing in")
+            val code = answer["code"]
+            if (code.isNullOrBlank()) {
+                throw MusicAssistantException(BROWSER_REFUSED, answer["error_description"] ?: answer["error"].orEmpty())
+            }
+            val probe = MusicAssistantConnection.open(http, webSocketUrl(url), scope)
+            try {
+                // Servers that support code challenges return a one-time code with a state; older ones return the token.
+                val token = answer["state"]?.let { probe.exchangeCode(it, code, verifier, deviceName) } ?: code
+                val session = probe.command("auth", buildJsonObject { put("token", token) }) as? JsonObject
+                storeSignIn(url, (session?.get("user") as? JsonObject)?.string("username").orEmpty(), token)
+            } finally {
+                probe.close()
+            }
+        }
+    }
+
+    private suspend fun MusicAssistantConnection.exchangeCode(
+        state: String,
+        code: String,
+        verifier: String,
+        deviceName: String,
+    ): String {
+        val login =
+            command(
+                "auth/exchange",
+                buildJsonObject {
+                    put("state", state)
+                    put("code", code)
+                    put("code_verifier", verifier)
+                    put("device_name", deviceName)
+                },
+            ) as? JsonObject
+        return login?.string("access_token")?.takeIf(String::isNotBlank)
+            ?: throw MusicAssistantException(BROWSER_REFUSED, login?.string("error").orEmpty())
+    }
+
+    private fun loginPageUrl(
+        serverUrl: String,
+        returnUrl: String,
+        deviceName: String,
+        verifier: String,
+    ): String =
+        URLBuilder(serverUrl)
+            .apply {
+                appendPathSegments("login")
+                parameters.append("return_url", returnUrl)
+                parameters.append("device_name", deviceName)
+                parameters.append("code_challenge", base64Url(DeviceCrypto.sha256(verifier.encodeToByteArray())))
+                parameters.append("code_challenge_method", "S256")
+            }.buildString()
+
+    private fun base64Url(bytes: ByteArray): String = Base64.UrlSafe.encode(bytes).trimEnd('=')
+
+    private fun storeSignIn(
+        url: String,
+        username: String,
+        token: String,
+    ) {
+        Settings.shared.musicAssistantServerUrl = url
+        Settings.shared.musicAssistantUsername = username
+        Settings.shared.musicAssistantToken = token
     }
 
     fun signOut() {
@@ -367,7 +453,11 @@ object MusicAssistant {
     private const val INITIAL_BACKOFF_MS = 2_000L
     private const val MAX_BACKOFF_MS = 60_000L
     private const val KEEPALIVE_MS = 20_000L
+    private const val BROWSER_SIGN_IN_MS = 600_000L
     private const val NOT_CONNECTED = -1
+    private const val BROWSER_REFUSED = -3
+    private const val BROWSER_TIMED_OUT = -4
+    internal const val NO_BROWSER = -5
     internal const val AUTH_FAILED = 21
 
     // AuthenticationRequired, AuthenticationFailed and InvalidToken in Music Assistant's error codes.
